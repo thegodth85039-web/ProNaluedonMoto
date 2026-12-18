@@ -1,0 +1,10 @@
+node_modules/
+release/
+dist-web/
+private-keys/
+data/garage.json
+*.log
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+*.ipa

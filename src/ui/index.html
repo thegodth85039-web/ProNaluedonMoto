@@ -1,0 +1,1436 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ProNaluedon Moto – ค่าสดมอเตอร์ไซค์</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="ProNaluedon" />
+  <link rel="apple-touch-icon" href="assets/icon.png?v=28" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=28" />
+  <link rel="icon" type="image/png" sizes="256x256" href="assets/icon.png?v=28" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600&family=Prompt:wght@500;600&display=swap" />
+  <link rel="stylesheet" href="styles.css?v=28" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <img src="assets/logo.svg?v=28" alt="ProNaluedon Moto" class="brand-logo" width="32" height="32" />
+        ProNaluedon
+        <span class="brand-badge">MOTO</span>
+      </div>
+
+      <nav class="nav-tabs" aria-label="เมนูหลัก">
+        <button type="button" class="nv on" data-tab="dashboard" aria-current="page">ค่าสด</button>
+        <button type="button" class="nv" data-tab="logger">กราฟ Log</button>
+        <button type="button" class="nv" data-tab="dtc">โค้ด DTC</button>
+        <button type="button" class="nv" data-tab="health">สุขภาพรถ</button>
+        <button type="button" class="nv" data-tab="garage">สมุดรถ</button>
+        <button type="button" class="nv" data-tab="settings">เชื่อมต่อสาย</button>
+        <button type="button" class="nv" data-tab="download">ดาวน์โหลด .exe</button>
+        <button type="button" class="nv desktop-only" data-tab="flash">อัดไฟล์ FTDI</button>
+      </nav>
+
+      <div class="row">
+        <span class="pill" title="สถานะการเชื่อมต่อสายวินิจฉัย">
+          <span class="d" id="connStatusDot"></span>
+          <span id="connStatusText">ยังไม่เชื่อมต่อสายจูน</span>
+        </span>
+
+        <label class="sw" title="ทดลองเปิดข้อมูลจำลองเพื่อดูหน้าปัด">
+          <input type="checkbox" id="quickSimCheckbox" />
+          ทดลอง
+        </label>
+
+        <button type="button" class="btn sm desktop-only license-pill hidden" id="topbarLicenseBtn" title="ดูรายละเอียด License Key และวันหมดอายุ">★ ถาวร</button>
+        <span class="pill web-only web-user-pill hidden" id="webUserPill" title="บัญชีผู้ใช้งานเว็บ"></span>
+        <a class="btn sm web-only hidden" id="webAdminLinkBtn" href="/admin">จัดการผู้ใช้</a>
+        <button type="button" class="btn sm web-only hidden" id="webLogoutBtn">ออกจากระบบ</button>
+        <button type="button" class="btn sm update-top-btn" id="topbarUpdateBtn" title="ดูเวอร์ชันปัจจุบัน แนะนำการอัปเดต และเช็กอัปเดตโปรแกรม">
+          <span class="upd-dot hidden" id="topbarUpdateDot"></span>
+          <span id="topbarUpdateLabel">v1.2.1 • อัปเดต</span>
+        </button>
+        <button type="button" class="btn sm" id="themeToggleBtn">โหมดมืด</button>
+        <button type="button" class="btn p sm" id="quickConnectBtn">เชื่อมต่อสาย</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Desktop-Only License Expiring-Soon Banner (<= 7 days) -->
+  <div class="update-banner license-expiry-banner desktop-only hidden" id="licenseExpiryBanner" role="status">
+    <div class="update-banner-inner">
+      <div class="update-banner-text">
+        <strong id="licenseExpiryBannerText">License Key ของคุณใกล้หมดอายุแล้ว</strong>
+      </div>
+      <div class="row" style="gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn p sm" id="expiryRenewOpenBtn">ใส่คีย์ต่ออายุ</button>
+        <button type="button" class="btn sm" id="expiryBannerDismissBtn">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Desktop-Only In-App Auto-Update Banner -->
+  <div class="update-banner desktop-only hidden" id="appUpdateBanner" role="status">
+    <div class="update-banner-inner">
+      <div class="update-banner-text">
+        <strong id="updateBannerText">พบอัปเดตเวอร์ชันใหม่ของ ProNaluedon Moto</strong>
+        <div class="update-bar-track hidden" id="updateBannerBarWrap">
+          <div class="update-bar-fill" id="updateBannerBarFill"></div>
+        </div>
+      </div>
+      <div class="row" style="gap:8px; flex-wrap:wrap;">
+        <button type="button" class="btn p sm hidden" id="updateBannerDownloadBtn">ดาวน์โหลดอัปเดต</button>
+        <button type="button" class="btn p sm hidden" id="updateBannerInstallBtn">รีสตาร์ตเพื่อติดตั้ง</button>
+        <button type="button" class="btn sm" id="updateBannerDismissBtn">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="content">
+    <div class="page-intro">
+      <h1 id="pageTitle">ProNaluedon Moto – ค่าสดมอเตอร์ไซค์</h1>
+      <p id="pageSub">อ่านค่าจากกล่อง PGM-FI / OBD-II Euro 5 ไม่มีการแต่งค่าเพิ่ม</p>
+    </div>
+
+    <div class="alert-banner" id="globalAlertBanner" role="alert">
+      <span id="globalAlertText">พบค่าผิดปกติ</span>
+      <button type="button" class="btn sm" id="ackAlertBtn">รับทราบ</button>
+    </div>
+
+    <!-- Tab 1: Dashboard -->
+    <section class="tab-pane active" id="tab-dashboard">
+      <div class="subbar">
+        <div class="row">
+          <label for="motoProfileSelect" class="pill" style="padding:3px 6px 3px 12px;">
+            โปรไฟล์รถ
+            <select id="motoProfileSelect">
+              <option value="all" selected>แสดงค่าทั้งหมด (ทุกเซนเซอร์)</option>
+              <option value="scooter">สกู๊ตเตอร์ 125 (CVT)</option>
+              <option value="geared">รถเกียร์ 125–150 cc</option>
+              <option value="big">บิ๊กไบค์ระบายน้ำ</option>
+            </select>
+          </label>
+          <span class="pill">
+            รถที่เลือก: <strong id="activeGarageName">ยังไม่เลือกโปรไฟล์รถ</strong>
+          </span>
+        </div>
+
+        <div class="row">
+          <button type="button" class="btn ghost" id="toggleLiveStreamBtn">หยุดชั่วคราว</button>
+          <button type="button" class="btn ghost" id="resetMinMaxBtn">รีเซ็ตต่ำสุด/สูงสุด</button>
+          <button type="button" class="btn ghost" id="openHudBtn">Sport HUD</button>
+          <button type="button" class="btn ghost" id="wakeLockBtn" aria-pressed="false" title="ป้องกันหน้าจอ iPad / มือถือดับขณะดูค่าสด">กันจอดับ: ปิด</button>
+          <button type="button" class="btn ghost" id="alertBellBtn" title="ประวัติแจ้งเตือน">
+            แจ้งเตือน <span class="badge-count" id="alertCountBadge">0</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="conn-hint" id="disconnectedHintBanner">
+        <span>ยังไม่ได้เชื่อมต่อสายจูน — เสียบสายแล้วกด <b>เชื่อมต่อสาย</b> หรือกด <b>เปิดโหมดทดลอง</b> เพื่อดูตัวเลขและกราฟตัวอย่าง</span>
+        <div class="row">
+          <button type="button" class="btn sm" id="hintConnectBtn">เชื่อมต่อสายจูน</button>
+          <button type="button" class="btn p sm" id="hintDemoBtn">เปิดโหมดทดลอง (Demo)</button>
+        </div>
+      </div>
+
+      <div class="scenario-bar hidden" id="scenarioPills">
+        <span class="sc-label">โหมดทดลอง (Demo):</span>
+        <button type="button" class="sc-pill" data-scenario="idle">เดินเบา</button>
+        <button type="button" class="sc-pill active" data-scenario="city">ขี่ในเมือง</button>
+        <button type="button" class="sc-pill" data-scenario="highway">วิ่งทางไกล</button>
+        <button type="button" class="sc-pill" data-scenario="wot">บิดเต็มคันเร่ง</button>
+        <button type="button" class="sc-pill" data-scenario="fault">จำลองรถมีปัญหา</button>
+      </div>
+
+      <!-- Connected Real ECU Identity Live Banner -->
+      <div class="card ecu-live-banner hidden" id="ecuLiveBanner">
+        <div class="ecu-banner-left">
+          <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+            <strong id="liveBannerModel" style="font-size:15.5px;">กำลังอ่านรุ่นรถ...</strong>
+            <span class="tag mono" id="liveBannerPart">-</span>
+            <span class="tag mono" id="liveBannerEcmid">ECMID: -</span>
+          </div>
+          <div class="muted" id="liveBannerStats" style="font-size:12.5px; margin-top:4px;">รอสแกนตาราง K-Line...</div>
+        </div>
+        <div class="row" style="gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn sm hidden" id="dashOpenBindBtn" style="border-color:var(--warn); color:var(--warn);">ลงทะเบียนรุ่นรถ/รหัสกล่องนี้</button>
+          <button type="button" class="btn sm" id="dashInspectTablesBtn">ดูตาราง Raw K-Line</button>
+        </div>
+      </div>
+
+      <!-- Inline Bind Unknown ECMID Drawer on Dashboard -->
+      <div class="bind-ecmid-box hidden" id="dashBindEcmidBox">
+        <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>ลงทะเบียนรุ่นรถและรหัสพาร์ทกล่อง ECU (แชร์ฐานข้อมูลกับหน้าอัดไฟล์)</strong>
+            <div class="muted" style="font-size:12px;">ระบุรหัสพาร์ทข้างกล่องจริงเพื่อให้โปรแกรมจำชื่อรุ่นรถและรหัสกล่องนี้อัตโนมัติทุกครั้งที่เสียบสาย</div>
+          </div>
+          <span class="tag mono">ECMID: <b id="dashBindEcmidValue">-</b></span>
+        </div>
+        <div class="form-grid" style="margin-top:8px;">
+          <div class="field">
+            <label for="dashBindPartInput">รหัสพาร์ทข้างกล่อง (เช่น 30400-K3MH-T71 หรือ 38770-K58-T81)</label>
+            <input type="text" id="dashBindPartInput" placeholder="30400-K3MH-T71" />
+          </div>
+          <div class="field">
+            <label for="dashBindModelInput">รุ่นรถจักรยานยนต์</label>
+            <input type="text" id="dashBindModelInput" placeholder="เช่น Honda Giorno 125" />
+          </div>
+          <div class="field">
+            <label for="dashBindRomKbSelect">ขนาด Flash มาตรฐาน</label>
+            <select id="dashBindRomKbSelect">
+              <option value="">ไม่ระบุ</option>
+              <option value="48">48 KB</option>
+              <option value="56">56 KB</option>
+              <option value="64">64 KB</option>
+              <option value="96">96 KB</option>
+              <option value="128">128 KB</option>
+              <option value="256" selected>256 KB</option>
+              <option value="384">384 KB</option>
+              <option value="512">512 KB</option>
+              <option value="1024">1024 KB</option>
+            </select>
+          </div>
+          <div class="row" style="align-self:flex-end; gap:8px;">
+            <button type="button" class="btn p" id="dashBindSaveBtn">บันทึกลงทะเบียน</button>
+            <button type="button" class="btn" id="dashBindCancelBtn">ปิด</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero">
+        <div class="card rpmc selected" data-hero-pid="rpm" tabindex="0">
+          <svg id="g-rpm" viewBox="0 0 240 190" role="img" aria-label="รอบเครื่องยนต์"></svg>
+          <div class="segs" id="rpmShiftSegs" aria-label="ไฟเตือนเปลี่ยนเกียร์"></div>
+        </div>
+        <div class="card spd" id="heroSpdCard">
+          <div class="big-stat" data-hero-pid="speed" tabindex="0">
+            <span id="heroSpeedVal">–</span>
+            <small>กม./ชม.</small>
+          </div>
+          <div class="big-stat gear-col" id="heroGearWrap">
+            <span id="heroGearVal">–</span>
+            <small id="heroGearLabel">เกียร์</small>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-title">
+        <div class="row" style="gap:10px; flex-wrap:wrap; align-items:center;">
+          <h2>ค่าเซนเซอร์เครื่องยนต์และส่วนผสม</h2>
+          <span class="tag hidden" id="supportedCountPill">0 ค่าจริง</span>
+        </div>
+        <div class="row" style="gap:12px; flex-wrap:wrap;">
+          <label class="sw hidden" id="onlySupportedWrap" title="ซ่อนการ์ดเซนเซอร์ที่กล่อง ECU รุ่นนี้ไม่ส่งค่า เพื่อไม่ให้สับสนหรือแสดงค่าซ้ำซ้อน">
+            <input type="checkbox" id="onlySupportedToggle" checked />
+            เฉพาะค่าที่กล่องนี้ส่งจริง
+          </label>
+          <span class="muted">คลิกที่การ์ดเพื่อดูคำอธิบาย</span>
+        </div>
+      </div>
+      <div class="tile-groups" id="telemetryTilesGrid"></div>
+
+      <div class="card ex" id="pidGuideBox" aria-live="polite">
+        <h2 id="pidGuideTitle">คำอธิบายค่า: รอบเครื่องยนต์</h2>
+        <p id="pidGuideBody">ความเร็วในการหมุนของเพลาข้อเหวี่ยงเครื่องยนต์ต่อนาที</p>
+        <p style="margin-top:6px;">
+          <span class="tag" id="pidGuideBadge">PID 010C · RPM</span>
+          <span id="pidGuideNorm">ช่วงค่าปกติ: เดินเบา 1,200–1,600 RPM</span>
+        </p>
+      </div>
+
+      <details class="fold-card" id="ecuDetails">
+        <summary>
+          <span>ข้อมูลรถและรหัสกล่อง ECU (Mode 09)</span>
+          <span class="fold-right">
+            <span id="idProtocol">ยังไม่เชื่อมต่อ</span>
+            <span class="chev">▼</span>
+          </span>
+        </summary>
+        <div class="fold-body" id="vehicleIdentityCard">
+          <div class="info">
+            <div>
+              <span>รุ่นรถ / ยี่ห้อ / ประเทศผู้ผลิต</span>
+              <b id="idMakeSummary">รอเชื่อมต่อสายจูน</b>
+            </div>
+            <div>
+              <span>เลขตัวถัง (VIN)</span>
+              <b id="idVin" class="mono">—</b>
+            </div>
+            <div>
+              <span>รหัสกล่อง (Calibration ID)</span>
+              <b id="idCalId" class="mono">—</b>
+            </div>
+            <div>
+              <span>รหัสตรวจสอบ (CVN)</span>
+              <b id="idCvn" class="mono">—</b>
+            </div>
+            <div>
+              <span>ชื่อกล่อง ECU</span>
+              <b id="idEcuName" class="mono">—</b>
+            </div>
+          </div>
+
+          <div class="info-actions">
+            <span class="muted">อ่านรหัสกล่องจากสายจริงเท่านั้น</span>
+            <div class="row">
+              <button type="button" class="btn sm" id="readVehicleInfoBtn">อ่านรหัสกล่อง (Mode 09 / ECU ID)</button>
+              <button type="button" class="btn sm" id="toggleRawLogBtn">แสดง Raw Response</button>
+            </div>
+          </div>
+          <pre id="rawIdLog" class="raw-log hidden">ยังไม่มีข้อมูลตอบกลับจากกล่อง ECU</pre>
+
+          <div class="kline-inspector-wrap" id="klineInspectorWrap">
+            <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+              <strong>Raw K-Line Table Inspector (ตรวจสอบ Hex ดิบทีละตาราง)</strong>
+              <div class="row" style="gap:6px;">
+                <button type="button" class="btn sm" id="rescanKlineTablesBtn">สแกนตารางใหม่</button>
+                <button type="button" class="btn sm" id="copyKlineHexBtn">คัดลอก Hex ทั้งหมด</button>
+              </div>
+            </div>
+            <div id="klineInspectorTable" class="kline-inspector-scroll">
+              <span class="muted">เชื่อมต่อสายจูน Honda K-Line / FTDI เพื่อดู Hex ดิบของแต่ละตาราง (0x00, 0x11, 0x17, 0x20, 0xD1, DTC)</span>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <section class="card ftdi-diag-card" id="ftdiSensorDiagCard">
+        <div class="card-head" style="margin-bottom:10px;">
+          <div>
+            <h2>ตรวจเช็กเซนเซอร์ 0–5V และสถานะเครื่องยนต์จริง</h2>
+            <span class="muted">วิเคราะห์สถานะเครื่องยนต์ แรงดันเซนเซอร์ 0–5V ตรวจสายขาด/ช็อตกราวด์ และทดสอบลิ้นเร่ง TPS แบบเรียลไทม์</span>
+          </div>
+          <span class="badge accent">รองรับสาย FTDI 100%</span>
+        </div>
+
+        <div class="eng-state-grid" id="engStateGrid"></div>
+
+        <div class="ftdi-diag-subhead">
+          <strong>แรงดันเซนเซอร์ &amp; ระบบไฟ (0–5V Rail / O2 / แบตเตอรี่)</strong>
+          <span class="muted" style="font-size:12px;">ต่ำกว่า 0.12V = เสี่ยงช็อตกราวด์ • สูงกว่า 4.88V = เสี่ยงสายขาด</span>
+        </div>
+        <div class="sensor-volt-grid" id="sensorVoltGrid"></div>
+
+        <div class="tps-sweep-box" id="tpsSweepBox">
+          <div class="row" style="justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div>
+              <strong style="font-size:14px;">โหมดทดสอบลิ้นเร่ง (TPS Sweep Test — เช็กจุดสะดุด 0→100%)</strong>
+              <div class="muted" style="font-size:12px;">เปิดสวิตช์กุญแจ (ดับเครื่อง RPM = 0) กดเริ่มแล้วบิดคันเร่งช้าๆ จาก 0% ไป 100%</div>
+            </div>
+            <div class="row" style="gap:8px;">
+              <button type="button" class="btn p sm" id="tpsSweepToggleBtn">เริ่มเช็กลิ้นเร่ง</button>
+              <button type="button" class="btn sm" id="tpsSweepResetBtn">รีเซ็ตผล</button>
+            </div>
+          </div>
+
+          <div class="tps-stats-row">
+            <div class="tps-stat"><span>ปิดสุด (Min)</span><strong class="mono" id="tpsSweepMin">–</strong></div>
+            <div class="tps-stat"><span>บิดสุด (Max)</span><strong class="mono" id="tpsSweepMax">–</strong></div>
+            <div class="tps-stat"><span>ความครอบคลุม</span><strong class="mono" id="tpsSweepCov">0%</strong></div>
+            <div class="tps-stat"><span>จุดสะดุด / ไฟตก</span><strong class="mono" id="tpsSweepGlitch">0 จุด</strong></div>
+          </div>
+
+          <svg id="tpsSweepSvg" class="tps-sweep-svg" viewBox="0 0 400 96" preserveAspectRatio="none" aria-label="กราฟทดสอบลิ้นเร่ง TPS"></svg>
+          <div class="row" style="justify-content:space-between; font-size:11px; color:var(--mute);">
+            <span>0% (ปิดสุด ~0.5V)</span>
+            <span>แกนตั้ง 0–5.0V • แกนนอน 0–100%</span>
+            <span>100% (บิดสุด ~4.5V)</span>
+          </div>
+          <div class="tps-buckets" id="tpsSweepBuckets" title="ความครอบคลุมช่วงเปิดคันเร่ง 0–100% (ช่องละ 5%)"></div>
+          <div class="tps-verdict is-idle" id="tpsSweepVerdict">กด "เริ่มเช็กลิ้นเร่ง" แล้วบิดคันเร่งช้าๆ 0→100% (แนะนำทำตอนดับเครื่อง)</div>
+        </div>
+
+        <div class="d1-compact-bar hidden" id="klineD1CompactBar">
+          <span class="muted" style="font-size:12px; font-weight:600;">สวิตช์จริงจากกล่อง (Table 0xD1):</span>
+          <div class="d1-pills" id="klineD1Pills"></div>
+        </div>
+      </section>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h2 style="margin:0;">รหัสปัญหา (DTC)</h2>
+          <div class="row">
+            <span class="pill">ไฟ MIL: <b id="dashMilStatus">–</b></span>
+            <button type="button" class="btn sm" id="dashReadDtcBtn">สแกนโค้ด</button>
+            <button type="button" class="btn sm" id="dashOpenDtcBtn">เปิดหน้า DTC เต็ม</button>
+          </div>
+        </div>
+        <div id="dashDtcList" style="margin-top:10px;"></div>
+      </div>
+    </section>
+
+    <!-- Tab 2: Logger & Live Chart -->
+    <section class="tab-pane" id="tab-logger">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>กราฟเส้นย้อนหลังและบันทึก Log</h2>
+            <span class="muted">ชี้เมาส์หรือแตะบนกราฟเพื่อดูค่าทุกตัว ณ จุดเวลา • บันทึกแล้ว <strong id="logRowCount" class="mono">0</strong> แถว</span>
+          </div>
+          <div class="row">
+            <div class="seg-ctrl" role="group" aria-label="รูปแบบกราฟ">
+              <button type="button" class="seg-btn active" id="chartModeOverlay">กราฟซ้อนรวม</button>
+              <button type="button" class="seg-btn" id="chartModeSplit">แยกช่องรายตัว</button>
+            </div>
+            <div class="seg-ctrl" role="group" aria-label="ช่วงเวลาแสดงกราฟ">
+              <button type="button" class="seg-btn" data-chart-win="60">15 วิ</button>
+              <button type="button" class="seg-btn active" data-chart-win="120">30 วิ</button>
+              <button type="button" class="seg-btn" data-chart-win="300">ทั้งหมด</button>
+            </div>
+            <button type="button" class="btn p sm" id="toggleRecordBtn">เริ่มบันทึก Log</button>
+            <button type="button" class="btn sm" id="clearLogBtn">ล้างข้อมูล</button>
+            <button type="button" class="btn sm" id="exportCsvBtn">ส่งออก CSV</button>
+          </div>
+        </div>
+        <div class="chip-row" id="chartPidChecks" style="margin-bottom:12px;"></div>
+        <div class="chart-wrap" id="liveChartWrap">
+          <canvas id="liveLineCanvas"></canvas>
+        </div>
+        <div class="chart-stats-bar" id="chartStatsBar"></div>
+      </div>
+    </section>
+
+    <!-- Tab 3: DTC -->
+    <section class="tab-pane" id="tab-dtc">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>โค้ดปัญหาจากกล่อง ECU <span class="tag" id="liveDtcCount">-</span></h2>
+            <div class="row">
+              <button type="button" class="btn p sm" id="readDtcBtn">สแกนโค้ด (Mode 03)</button>
+              <button type="button" class="btn danger sm" id="clearDtcBtn">ลบโค้ด (Mode 04)</button>
+            </div>
+          </div>
+          <div class="stack" id="liveDtcList">
+            <div class="muted">ยังไม่ได้เชื่อมต่อสายจูน</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>ค้นหาความหมายรหัสโค้ด (ไทย)</h2>
+          </div>
+          <div class="row" style="margin-bottom:12px;">
+            <div class="field" style="flex:1;">
+              <input type="text" id="dtcSearchInput" placeholder="พิมพ์รหัสโค้ด เช่น P0107, P0118, P1600..." />
+            </div>
+            <button type="button" class="btn p" id="dtcSearchBtn">ค้นหา</button>
+          </div>
+          <div id="dtcSearchResult" class="dtc-card">
+            <span class="muted">พิมพ์รหัส DTC ด้านบนแล้วกดค้นหา เพื่อดูคำอธิบาย สาเหตุ และวิธีตรวจเช็กเบื้องต้น</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Health Check & Performance Timer -->
+    <section class="tab-pane" id="tab-health">
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>รายงานสุขภาพเครื่องยนต์</h2>
+              <span class="tag" id="healthScorePill">รอตรวจ</span>
+            </div>
+            <div class="row">
+              <button type="button" class="btn p sm" id="runHealthCheckBtn">ตรวจสุขภาพรถ</button>
+              <button type="button" class="btn sm" id="saveHealthToGarageBtn">บันทึกลงสมุดรถ</button>
+              <button type="button" class="btn sm" id="exportHealthReportBtn">ส่งออก HTML</button>
+            </div>
+          </div>
+          <div class="stack" id="healthChecksList">
+            <div class="muted">กดปุ่ม “ตรวจสุขภาพรถ” เพื่อวิเคราะห์ค่าเซนเซอร์และโค้ดปัญหาทั้งหมด</div>
+          </div>
+        </div>
+
+        <div class="card stack">
+          <div class="card-head" style="margin-bottom:4px;">
+            <div>
+              <h2>จับเวลาอัตราเร่ง (GPS/OBD Speed)</h2>
+              <span class="tag" id="perfTimerStatusBadge">รอรถหยุดนิ่ง (0 km/h)</span>
+            </div>
+            <div class="row">
+              <button type="button" class="btn sm" id="resetTimerBtn">รีเซ็ตตัวจับเวลา</button>
+              <button type="button" class="btn sm" id="resetPeaksBtn">รีเซ็ตค่าสูงสุด</button>
+            </div>
+          </div>
+
+          <div class="timer-grid">
+            <div class="timer-box">
+              <span>0–60 km/h (ล่าสุด / ดีที่สุด)</span>
+              <strong id="perf060Val">- / -</strong>
+            </div>
+            <div class="timer-box">
+              <span>0–100 km/h (ล่าสุด / ดีที่สุด)</span>
+              <strong id="perf0100Val">- / -</strong>
+            </div>
+            <div class="timer-box">
+              <span>เวลาวิ่งปัจจุบัน</span>
+              <strong id="perfElapsedLive">0.00 s</strong>
+            </div>
+          </div>
+
+          <div>
+            <div class="muted" style="margin-bottom:8px;">Peak Recall (ค่าสูงสุดระหว่างขับขี่)</div>
+            <div class="peak-grid">
+              <div class="timer-box"><span>รอบสูงสุด</span><strong id="peakRpm">-</strong></div>
+              <div class="timer-box"><span>ความเร็วสูงสุด</span><strong id="peakSpeed">-</strong></div>
+              <div class="timer-box"><span>อุณหภูมิสูงสุด</span><strong id="peakCoolant">-</strong></div>
+              <div class="timer-box"><span>โหลดสูงสุด</span><strong id="peakLoad">-</strong></div>
+              <div class="timer-box"><span>MAF สูงสุด</span><strong id="peakMaf">-</strong></div>
+              <div class="timer-box"><span>แบตเตอรี่ต่ำสุด</span><strong id="peakVoltage">-</strong></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 5: My Garage -->
+    <section class="tab-pane" id="tab-garage">
+      <div class="card">
+        <div class="card-head">
+          <h2>เพิ่มรถจักรยานยนต์เข้าสมุดรถ (My Garage)</h2>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="garageNameInput">ชื่อรุ่นรถ</label>
+            <input type="text" id="garageNameInput" placeholder="เช่น Honda Forza 350 / Wave 125i" />
+          </div>
+          <div class="field">
+            <label for="garagePlateInput">ทะเบียน / โน้ต</label>
+            <input type="text" id="garagePlateInput" placeholder="เช่น 1กข-1234" />
+          </div>
+          <div class="field">
+            <label for="garageShiftRpmInput">รอบ Shift Light (RPM)</label>
+            <input type="number" id="garageShiftRpmInput" value="9500" min="3000" max="16000" step="100" />
+          </div>
+          <div class="field">
+            <label for="garageVinInput">เลขตัวถัง (VIN)</label>
+            <input type="text" id="garageVinInput" placeholder="ดึงจากสายจริงได้" />
+          </div>
+          <div class="row">
+            <button type="button" class="btn" id="fillVinFromCableBtn">ดึง VIN จากสายจริง</button>
+            <button type="button" class="btn p" id="addGarageVehicleBtn">เพิ่มเข้าสมุดรถ</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head"><h2>รายการรถของฉัน</h2></div>
+          <div class="stack" id="garageVehicleList"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2 id="garageHistoryTitle">ประวัติการตรวจเช็กล่าสุด</h2></div>
+          <div class="stack" id="garageHistoryList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 6: Settings & Connections -->
+    <section class="tab-pane" id="tab-settings">
+      <div class="card">
+        <div class="card-head">
+          <h2>เชื่อมต่อสายจูนและโปรโตคอลรถจักรยานยนต์</h2>
+          <div class="row">
+            <button type="button" class="btn" id="useDemoModeBtn">เปิดโหมดจำลอง (Demo)</button>
+            <button type="button" class="btn danger" id="disconnectAllBtn">ตัดการเชื่อมต่อ</button>
+          </div>
+        </div>
+
+        <!-- Primary Native FTDI D2XX Live Telemetry Connection (Desktop Only) -->
+        <div class="card desktop-only ftdi-live-card" id="ftdiLiveCard" style="margin-bottom:14px;">
+          <div class="card-head" style="margin-bottom:8px;">
+            <div>
+              <h3 style="margin:0; font-size:15.5px;">สายจูนตรง FTDI D2XX (แนะนำสำหรับ Honda PGM-FI — Fast-Init แม่นยำสูงสุด)</h3>
+              <div class="muted" id="liveFtdiStatusMeta" style="font-size:12.5px; margin-top:3px;">สื่อสารตรงผ่าน ftd2xx.dll (2ms Latency) อ่านค่าสด + แรงดัน 0-5V + สวิตช์ 0xD1 + โค้ด Honda และระบุรุ่นรถอัตโนมัติ</div>
+            </div>
+            <span class="tag mono" id="liveFtdiModeBadge">READY</span>
+          </div>
+          <div class="row" style="flex-wrap:wrap; gap:8px;">
+            <div class="field" style="flex:1; min-width:240px;">
+              <select id="liveFtdiDeviceSelect">
+                <option value="0">กำลังค้นหาสาย FTDI...</option>
+              </select>
+            </div>
+            <button type="button" class="btn" id="liveFtdiScanBtn">สแกนหาสาย FTDI</button>
+            <button type="button" class="btn p" id="connectFtdiLiveBtn">เชื่อมต่อสาย FTDI อ่านค่าสดทั้งหมด</button>
+            <button type="button" class="btn danger hidden" id="disconnectFtdiLiveBtn">ตัดสาย FTDI</button>
+          </div>
+        </div>
+
+        <div class="form-grid" style="margin-bottom:14px;">
+          <div class="field">
+            <label for="obdProtocolSelect">ชนิดสาย / โปรโตคอลรถจักรยานยนต์</label>
+            <select id="obdProtocolSelect">
+              <option value="obd2-auto">อัตโนมัติ (ELM327 Euro 5 / ตรวจจับ K-Line อัตโนมัติ)</option>
+              <option value="honda-kline-raw">สายจูนตรง Honda 4-Pin K-Line (KKL / FTDI / CH340 — 10400 baud)</option>
+              <option value="honda-kline">Honda 4-Pin K-Line ผ่านกล่อง ELM327 (ATSP5 / ATIB10)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="serialBaudSelect">ความเร็วพอร์ต (Baud Rate)</label>
+            <select id="serialBaudSelect">
+              <option value="auto">อัตโนมัติ (38400 / 115200 / 9600 / 10400)</option>
+              <option value="38400">38400 (ELM327 มาตรฐาน)</option>
+              <option value="115200">115200 (ELM327 ความเร็วสูง)</option>
+              <option value="9600">9600 (ELM327 / Bluetooth รุ่นเก่า)</option>
+              <option value="10400">10400 (สายจูนตรง Honda K-Line)</option>
+              <option value="500000">500000 (OBDLink / STN)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- ELM327 Bluetooth BLE 4.0/5.0 (iPhone / iPad Native App & Web Bluetooth) -->
+        <div class="card" id="elmBleCard" style="background:var(--panel2); box-shadow:none; margin-bottom:14px; border:1.5px solid rgba(2,132,199,0.4);">
+          <div class="card-head" style="margin-bottom:8px;">
+            <div>
+              <h3 style="margin:0; font-size:15.5px;">ELM327 Bluetooth (BLE 4.0 — เชื่อมผ่านเว็บ &amp; แอป iOS)</h3>
+              <div class="muted" id="bleStatusMeta" style="font-size:12.5px; margin-top:3px;">รองรับตัวเสียบ ELM327 BLE 4.0/5.0 (เช่น Vgate iCar Pro BLE, Viecar BLE, OBDLink CX, Konnwei BLE) — หมายเหตุ: iOS ไม่รองรับหัวสีฟ้า Bluetooth 2.0/3.0 Classic</div>
+            </div>
+            <span class="tag mono" id="bleModeBadge">BLE 4.0+</span>
+          </div>
+          <div class="row" style="flex-wrap:wrap; gap:8px;">
+            <div class="field" style="flex:1; min-width:240px;">
+              <select id="bleDeviceSelect">
+                <option value="">กด "สแกนหาตัวเสียบ BLE" หรือกดเชื่อมต่อทันที</option>
+              </select>
+            </div>
+            <button type="button" class="btn" id="scanElmBleBtn">สแกนหาตัวเสียบ BLE</button>
+            <button type="button" class="btn p" id="connectElmBleBtn">เชื่อมต่อ Bluetooth</button>
+            <button type="button" class="btn danger hidden" id="disconnectElmBleBtn">ตัด Bluetooth</button>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <div class="card" style="background:var(--panel2); box-shadow:none;">
+            <h3 style="margin:0 0 10px; font-size:15px;">ELM327 USB / สายจูน Serial (COM Port)</h3>
+            <div class="row">
+              <div class="field" style="flex:1;">
+                <select id="comPortSelect"></select>
+              </div>
+              <button type="button" class="btn" id="refreshPortsBtn">รีเฟรชพอร์ต</button>
+              <button type="button" class="btn p" id="connectElmSerialBtn">เชื่อมต่อ COM</button>
+            </div>
+            <div style="margin-top:12px;">
+              <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+                <span class="muted">บันทึกสัญญาณสายจูนสด (Serial TX/RX Log)</span>
+                <button type="button" class="btn sm" id="clearSerialLogBtn">ล้าง Log</button>
+              </div>
+              <pre id="serialDiagLog" class="raw-log">ยังไม่มีการเชื่อมต่อสาย USB/Serial</pre>
+            </div>
+          </div>
+
+          <div class="card" style="background:var(--panel2); box-shadow:none;">
+            <h3 style="margin:0 0 10px; font-size:15px;">ELM327 Wi-Fi (TCP)</h3>
+            <div class="row">
+              <div class="field" style="flex:1;">
+                <input type="text" id="wifiHostInput" value="192.168.0.10" placeholder="Host IP" />
+              </div>
+              <div class="field" style="width:96px;">
+                <input type="number" id="wifiPortInput" value="35000" placeholder="Port" />
+              </div>
+              <button type="button" class="btn p" id="connectElmWifiBtn">เชื่อมต่อ Wi-Fi</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" style="background:var(--panel2); box-shadow:none; margin-top:12px;">
+          <div class="card-head" style="margin-bottom:8px;">
+            <h3 style="margin:0; font-size:15px;">J2534 PassThru (OpenPort / Scanmatik / Tactrix)</h3>
+            <button type="button" class="btn sm" id="scanJ2534Btn">ค้นหาไดรเวอร์ J2534</button>
+          </div>
+          <div class="stack" id="j2534DriverList">
+            <span class="muted">กดค้นหาไดรเวอร์เพื่อตรวจสาย J2534 ใน Windows Registry</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>ตั้งค่าเกณฑ์แจ้งเตือนค่าผิดปกติ</h2>
+            <label class="sw">
+              <input type="checkbox" id="alertSoundToggle" checked /> เสียงเตือน
+            </label>
+          </div>
+          <div class="alert-grid" id="alertThresholdForm"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>ประวัติการแจ้งเตือน</h2>
+            <button type="button" class="btn sm" id="clearAlertHistoryBtn">ล้างประวัติ</button>
+          </div>
+          <div class="stack" id="alertHistoryList">
+            <span class="muted">ยังไม่มีประวัติแจ้งเตือน</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop-Only App Auto-Update Card -->
+      <div class="card stack desktop-only" id="desktopUpdaterCard" style="margin-top:14px;">
+        <div class="card-head" style="margin-bottom:2px;">
+          <div>
+            <h2>อัปเดตโปรแกรมอัตโนมัติ (App Auto-Update)</h2>
+            <div class="muted" id="appUpdateStatusText">กำลังตรวจสอบสถานะระบบอัปเดต...</div>
+          </div>
+          <span class="tag mono" id="appCurrentVersionLabel">v1.0.0</span>
+        </div>
+        <div class="flash-progress-wrap hidden" id="settingsUpdateProgressWrap">
+          <div class="row" style="justify-content:space-between;">
+            <span class="muted">กำลังดาวน์โหลดตัวอัปเดต...</span>
+            <strong class="mono" id="settingsUpdateProgressPct">0%</strong>
+          </div>
+          <div class="flash-progress-bar">
+            <div class="flash-progress-fill" id="settingsUpdateProgressFill"></div>
+          </div>
+        </div>
+        <div class="row" style="flex-wrap:wrap; gap:8px;">
+          <button type="button" class="btn" id="checkUpdateBtn">ตรวจหาอัปเดตตอนนี้</button>
+          <button type="button" class="btn p hidden" id="downloadUpdateBtn">ดาวน์โหลดอัปเดต</button>
+          <button type="button" class="btn p hidden" id="installUpdateBtn">รีสตาร์ตเพื่อติดตั้ง</button>
+          <button type="button" class="btn sm" id="openReleasesBtn">หน้า GitHub Releases</button>
+          <button type="button" class="btn sm" id="reopenWelcomeModalBtn">เปิดหน้าต้อนรับ / เช็กไดรเวอร์ FTDI</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Download Center Tab (Web & Desktop) -->
+    <section class="tab-pane" id="tab-download">
+      <div class="card dl-hero">
+        <div class="dl-hero-left">
+          <img src="assets/logo.svg?v=28" alt="ProNaluedon Moto" class="dl-hero-logo" width="76" height="76" />
+          <div class="stack" style="gap:6px;">
+            <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+              <h2 style="margin:0;">ProNaluedon Moto สำหรับ Windows (64-bit)</h2>
+              <span class="tag mono" id="dlVersionBadge">v1.0.0</span>
+            </div>
+            <div class="muted" id="dlSourceMeta">กำลังตรวจสอบไฟล์ตัวติดตั้งล่าสุด...</div>
+            <div class="muted" id="dlStatusHint" style="font-size:12.5px;">ติดตั้งครั้งเดียวใช้งานเต็มระบบ ทั้งดูค่าสด 6 หน้า + อัดไฟล์ FTDI กันกล่องดับ + อัปเดตเวอร์ชันใหม่ภายในแอปได้เลย</div>
+          </div>
+        </div>
+        <div class="row" style="flex-wrap:wrap; gap:8px;">
+          <a class="btn p" id="dlPrimaryExeBtn" href="#tab-download" aria-disabled="true">ดาวน์โหลดตัวติดตั้ง Windows (.exe)</a>
+          <a class="btn hidden" id="dlGithubReleasesLink" href="#" target="_blank" rel="noopener">เปิดหน้า GitHub Releases</a>
+        </div>
+      </div>
+
+      <div class="dl-steps-grid">
+        <div class="card dl-step-card">
+          <h3>1. โหลดและติดตั้งไฟล์ .exe</h3>
+          <p class="muted">ส่งลิงก์เว็บนี้ให้เพื่อนกดโหลด <code>ProNaluedon-Moto-Setup.exe</code> แล้วดับเบิลคลิกติดตั้งตามขั้นตอน (สร้างไอคอนหน้าจออัตโนมัติ)</p>
+          <p class="muted" style="font-size:12px;"><strong>Windows SmartScreen:</strong> หากขึ้นหน้าต่างฟ้าเตือนครั้งแรก ให้กด <b>More info</b> → <b>Run anyway</b> (ข้อมูลรถและกล่องที่ลงทะเบียนไว้ไม่หาย)</p>
+        </div>
+
+        <div class="card dl-step-card">
+          <h3>2. ไดรเวอร์สายจูน FTDI D2XX</h3>
+          <p class="muted">สำหรับการดูด/อัดไฟล์กล่อง Honda Keihin &amp; Shindengen ผ่านสาย FTDI USB K-Line แนะนำลงไดรเวอร์ D2XX ของแท้บน Windows</p>
+          <div style="margin-top:auto;">
+            <a class="btn sm" href="https://ftdichip.com/drivers/d2xx-drivers/" target="_blank" rel="noopener">ดาวน์โหลดไดรเวอร์ FTDI D2XX ↗</a>
+          </div>
+        </div>
+
+        <div class="card dl-step-card">
+          <h3>3. อัปเดตในโปรแกรมอัตโนมัติ</h3>
+          <p class="muted">เมื่อมีเวอร์ชันใหม่ เปิดโปรแกรมขึ้นมาจะเด้งแจ้งเตือนทันที กด <b>ดาวน์โหลดอัปเดต</b> → <b>รีสตาร์ตเพื่อติดตั้ง</b> โดยไม่ต้องลบโปรแกรมเดิมหรือติดตั้งใหม่</p>
+        </div>
+      </div>
+
+      <div class="card stack">
+        <div class="card-head" style="margin-bottom:2px;">
+          <h2>บันทึกการอัปเดตเวอร์ชัน (Changelog)</h2>
+          <span class="muted" style="font-size:12px;">อัปเดตล่าสุดพร้อมระบบ Auto-Update</span>
+        </div>
+        <div class="stack" id="dlChangelogList"></div>
+      </div>
+    </section>
+
+    <!-- Tab 7: Desktop-Only FTDI & HondaECU Flasher -->
+    <section class="tab-pane desktop-only" id="tab-flash">
+      <div class="card stack">
+        <div class="card-head" style="margin-bottom:4px;">
+          <div>
+            <h2>อัดไฟล์จูนเข้ากล่อง Honda Keihin ผ่านสาย FTDI</h2>
+            <div class="muted" id="flashRomStatus">ยังไม่ได้เลือกไฟล์ .bin ที่จะอัดลงกล่อง</div>
+          </div>
+          <div class="seg-ctrl" role="group" aria-label="เครื่องมืออัดไฟล์">
+            <button type="button" class="seg-btn active" id="flashEngineFtdi">สาย FTDI D2XX ในโปรแกรม</button>
+            <button type="button" class="seg-btn" id="flashEngineCli">โปรแกรม HondaECU ภายนอก</button>
+          </div>
+        </div>
+
+        <div class="flash-file-bar">
+          <div class="field" style="flex:1; min-width:260px;">
+            <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:4px;">
+              <label for="flashFileSelect" style="margin:0;">เลือกไฟล์ .bin ที่จะอัดลงกล่อง (อ่านจากไฟล์จริงบนดิสก์ • ลากไฟล์ .bin มาวางในหน้านี้ได้)</label>
+              <div class="row" style="gap:8px; flex-wrap:wrap;">
+                <input type="text" id="flashSearchInput" placeholder="กรองไฟล์หรือรหัสกล่อง..." style="width:175px; padding:4px 9px; border-radius:8px; border:1px solid var(--line); background:var(--panel); font-size:12px;" />
+                <div class="seg-ctrl" role="group" aria-label="กรองไฟล์อัด">
+                  <button type="button" class="seg-btn active" data-flash-variant="all">ทั้งหมด</button>
+                  <button type="button" class="seg-btn" data-flash-variant="stock">Stock</button>
+                  <button type="button" class="seg-btn" data-flash-variant="modified">Modified</button>
+                </div>
+              </div>
+            </div>
+            <select id="flashFileSelect">
+              <option value="">-- ยังไม่มีไฟล์ .bin กรุณาเลือกไฟล์จากเครื่องหรือเลือกโฟลเดอร์คลังไฟล์ --</option>
+            </select>
+          </div>
+          <div class="row" style="align-self:flex-end;">
+            <button type="button" class="btn sm" id="flashBrowseBinBtn">เลือกไฟล์ .bin จากเครื่อง...</button>
+            <button type="button" class="btn sm" id="flashPickFolderBtn">เลือกโฟลเดอร์คลังไฟล์</button>
+            <button type="button" class="btn sm" id="flashRefreshLibBtn">รีเฟรชรายการ</button>
+          </div>
+        </div>
+
+        <!-- Pre-Flight Safety & Anti-Brick Readiness Dashboard -->
+        <div class="preflight-box stack">
+          <div class="preflight-banner verdict-pending" id="preFlightBanner">
+            <div class="preflight-banner-main">
+              <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+                <span class="pf-verdict-pill" id="preFlightVerdictBadge">รอตรวจสอบ</span>
+                <strong id="preFlightVerdictTitle">กรุณากดตรวจสอบความพร้อมก่อนอัดไฟล์ (Pre-Flight Check)</strong>
+                <span class="tag mono hidden" id="preFlightExpiry">หมดอายุ 02:00</span>
+              </div>
+              <div class="muted" id="preFlightVerdictDesc">ระบบจะตรวจ ECMID จริงจากกล่อง, รหัสพาร์ท, รุ่นรถ, ขนาด Flash, แบต &gt;= 12.2V และเครื่องยนต์ต้องดับสนิท (RPM = 0) ก่อนปลดล็อกปุ่มอัดจริง</div>
+            </div>
+            <div class="row" style="flex-wrap:wrap; gap:8px;">
+              <button type="button" class="btn p" id="runPreFlightBtn">ตรวจสอบความพร้อมก่อนอัด (Pre-Flight Check)</button>
+            </div>
+          </div>
+
+          <div class="preflight-compare">
+            <div class="preflight-side" id="pfLiveSide">
+              <div class="pf-side-head">กล่อง ECU จริงที่ต่อสายอยู่</div>
+              <div class="pf-model" id="pfLiveModel">รอตรวจสอบกล่องจากสาย FTDI...</div>
+              <div class="pf-meta">
+                <span>รหัสพาร์ท: <strong id="pfLivePart">-</strong> (<span id="pfLiveVendor">-</span>)</span>
+                <span>ECMID: <strong class="mono" id="pfLiveEcmid">-</strong></span>
+                <span id="pfLiveTelemetry">แบต: - • รอบ: - • Ping: -/3</span>
+              </div>
+            </div>
+
+            <div class="pf-match-col">
+              <span class="preflight-match-pill status-pending" id="pfMatchBadge">รอเทียบ</span>
+            </div>
+
+            <div class="preflight-side" id="pfFileSide">
+              <div class="pf-side-head">ไฟล์ .bin ที่เลือกจะอัดลงกล่อง</div>
+              <div class="pf-model" id="pfFileModel">ยังไม่ได้เลือกไฟล์ .bin</div>
+              <div class="pf-meta">
+                <span>รหัสจากไฟล์: <strong id="pfFilePart">-</strong> (<span id="pfFileVendor">-</span>)</span>
+                <span>ขนาด/CRC32: <strong class="mono" id="pfFileSize">-</strong></span>
+                <span id="pfFileChk">Checksum: -</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bind Unknown ECMID Drawer -->
+          <div class="bind-ecmid-box hidden" id="bindEcmidBox">
+            <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+              <div>
+                <strong>พบกล่องรุ่นใหม่ที่ยังไม่มีในฐานข้อมูล — ลงทะเบียนรหัสกล่อง (Bind ECMID)</strong>
+                <div class="muted" style="font-size:12px;">ระบุรหัสพาร์ทจากสติกเกอร์ข้างกล่องจริง เพื่อล็อกให้ตรงรุ่นและบันทึกใช้ถาวรในเครื่อง</div>
+              </div>
+              <span class="tag mono">ECMID: <b id="bindEcmidValue">-</b></span>
+            </div>
+            <div class="form-grid" style="margin-top:8px;">
+              <div class="field">
+                <label for="bindPartNumberInput">รหัสพาร์ทข้างกล่อง (เช่น 30400-K3MH-T71 หรือ 38770-K58-T81)</label>
+                <input type="text" id="bindPartNumberInput" placeholder="30400-K3MH-T71" />
+              </div>
+              <div class="field">
+                <label for="bindModelInput">รุ่นรถจักรยานยนต์</label>
+                <input type="text" id="bindModelInput" placeholder="เช่น Honda Giorno 125" />
+              </div>
+              <div class="field">
+                <label for="bindRomKbSelect">ขนาด Flash มาตรฐานของกล่องนี้</label>
+                <select id="bindRomKbSelect">
+                  <option value="">ไม่ระบุ (ใช้มาตรฐานจากไฟล์)</option>
+                  <option value="48">48 KB</option>
+                  <option value="56">56 KB</option>
+                  <option value="64">64 KB</option>
+                  <option value="96">96 KB</option>
+                  <option value="128">128 KB</option>
+                  <option value="256" selected>256 KB</option>
+                  <option value="384">384 KB</option>
+                  <option value="512">512 KB</option>
+                  <option value="1024">1024 KB</option>
+                </select>
+              </div>
+              <div class="row" style="align-self:flex-end;">
+                <button type="button" class="btn p" id="saveBindEcmidBtn">บันทึกลงทะเบียนกล่องนี้</button>
+              </div>
+            </div>
+          </div>
+
+          <details id="registeredEcmidDetails" class="pf-registered-details">
+            <summary class="muted" style="cursor:pointer; font-size:12.5px;">รายการกล่องที่ลงทะเบียนไว้ในเครื่อง (<span id="registeredEcmidCount">0</span> รายการ)</summary>
+            <div class="stack" id="registeredEcmidList" style="margin-top:8px;"></div>
+          </details>
+
+          <div class="chips pf-checklist" id="flashSafetyChecklist"></div>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <!-- FTDI D2XX Native Panel -->
+        <div class="card stack" id="ftdiPanel">
+          <div class="card-head" style="margin-bottom:2px;">
+            <h2>FTDI D2XX Direct K-Line (ftd2xx.dll)</h2>
+            <button type="button" class="btn sm" id="scanFtdiBtn">สแกนหาสาย FTDI</button>
+          </div>
+          <div class="muted" id="ftdiDriverStatus">กำลังตรวจสอบไดรเวอร์ ftd2xx.dll...</div>
+
+          <div class="field">
+            <label for="ftdiDeviceSelect">อุปกรณ์ FTDI USB ที่ตรวจพบ</label>
+            <select id="ftdiDeviceSelect"></select>
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="ftdiBlockSizeSelect">ขนาดบล็อกเขียน (Block Size)</label>
+              <select id="ftdiBlockSizeSelect">
+                <option value="128">128 bytes (Keihin มาตรฐาน)</option>
+                <option value="64">64 bytes (ปลอดภัย/สายช้า)</option>
+                <option value="256">256 bytes (ความเร็วสูง)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="ftdiSecurityKeyInput">Security Key Unlock (Hex, ถ้ามี)</label>
+              <input type="text" id="ftdiSecurityKeyInput" placeholder="เช่น E0 12 34 56" />
+            </div>
+            <div class="field">
+              <label for="ftdiChecksumOffsetInput">Checksum Offset (Hex)</label>
+              <input type="text" id="ftdiChecksumOffsetInput" value="0x3FFF8" data-auto="1" placeholder="0x3FFF8" />
+            </div>
+          </div>
+
+          <div class="row" style="flex-wrap:wrap; gap:12px;">
+            <label class="sw">
+              <input type="checkbox" id="ftdiDryRunCheckbox" checked /> ทดลองจำลองก่อนเขียนจริง (Dry-Run ปลอดภัย)
+            </label>
+            <label class="sw">
+              <input type="checkbox" id="ftdiFixChkCheckbox" /> คำนวณ Checksum อัตโนมัติตอนอัด (ปกติส่งตรงตามไฟล์เดิม)
+            </label>
+          </div>
+
+          <div class="row">
+            <button type="button" class="btn" id="probeFtdiBtn">ทดสอบปลุกกล่อง / อ่านแบต (Read-Only)</button>
+            <button type="button" class="btn p" id="flashFtdiBtn">เริ่มอัดไฟล์เข้ากล่อง (Flash)</button>
+          </div>
+        </div>
+
+        <!-- External HondaECU CLI Panel -->
+        <div class="card stack hidden" id="hondaEcuPanel">
+          <div class="card-head" style="margin-bottom:2px;">
+            <h2>HondaECU CLI Bridge (HondaECU.exe / .py)</h2>
+            <div class="row">
+              <button type="button" class="btn sm" id="detectHondaEcuBtn">ค้นหาอัตโนมัติ</button>
+              <button type="button" class="btn sm" id="browseHondaEcuBtn">เลือกไฟล์...</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="hondaEcuPathInput">ตำแหน่งโปรแกรม HondaECU.exe หรือ HondaECU.py</label>
+            <input type="text" id="hondaEcuPathInput" placeholder="C:\HondaECU\HondaECU.exe หรือ HondaECU.py" />
+          </div>
+
+          <div class="form-grid">
+            <div class="field">
+              <label for="hondaEcuActionSelect">คำสั่งที่ต้องการรัน</label>
+              <select id="hondaEcuActionSelect">
+                <option value="validate_checksum">ตรวจสอบ Checksum (validate_checksum)</option>
+                <option value="read">ดูดไฟล์สำรองจากกล่อง (read)</option>
+                <option value="write">อัดไฟล์เข้ากล่อง (write)</option>
+                <option value="recover">กู้กล่องหลับ (recover)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="hondaEcuChkOffsetInput">Checksum Offset</label>
+              <input type="text" id="hondaEcuChkOffsetInput" value="0x3FFF8" />
+            </div>
+            <div class="field">
+              <label for="hondaEcuRomKbInput">ขนาด ROM (KB)</label>
+              <input type="number" id="hondaEcuRomKbInput" value="256" />
+            </div>
+          </div>
+
+          <div class="row">
+            <label class="sw">
+              <input type="checkbox" id="hondaEcuFixChkCheckbox" /> ส่ง --fix-checksum ให้ HondaECU (ปกติส่งตรงตามไฟล์เดิม)
+            </label>
+          </div>
+
+          <div class="row">
+            <button type="button" class="btn p" id="runHondaEcuBtn">สั่งทำงานผ่าน HondaECU</button>
+          </div>
+        </div>
+
+        <!-- Live Progress & Log -->
+        <div class="card stack">
+          <div class="card-head" style="margin-bottom:2px;">
+            <h2>ความคืบหน้าและบันทึกการทำงาน (Flash Log)</h2>
+            <button type="button" class="btn sm" id="clearFlashLogBtn">ล้าง Log</button>
+          </div>
+          <div class="flash-progress-wrap">
+            <div class="row" style="justify-content:space-between;">
+              <span class="muted" id="flashProgressText">พร้อมทำงาน</span>
+              <strong class="mono" id="flashProgressPct">0%</strong>
+            </div>
+            <div class="flash-progress-bar">
+              <div class="flash-progress-fill" id="flashProgressFill"></div>
+            </div>
+          </div>
+          <pre id="flashLogBox" class="raw-log" style="min-height:220px; max-height:320px;">รอคำสั่งทดสอบหรืออัดไฟล์...</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Fullscreen Dual-Mode Sport HUD -->
+  <div class="sport-hud hud-theme-racing hud-mode-track" id="sportHudOverlay" aria-hidden="true">
+    <!-- Top Control Bar -->
+    <div class="hud-top">
+      <div class="hud-top-left">
+        <img src="assets/logo.svg?v=28" alt="" class="brand-logo hud-brand-logo" width="26" height="26" />
+        <strong id="hudVehicleTitle" class="hud-title">ProNaluedon Sport HUD</strong>
+        <span class="hud-pill mono" id="hudShiftTargetLabel">Shift: 9,500 RPM</span>
+        <div class="hud-alert-pills" id="hudAlertPills"></div>
+      </div>
+
+      <div class="hud-top-controls">
+        <div class="hud-seg" role="group" aria-label="โหมดหน้าจอ HUD">
+          <button type="button" class="hud-seg-btn active" id="hudModeTrackBtn">Track TFT</button>
+          <button type="button" class="hud-seg-btn" id="hudModeTunerBtn">Tuner Pro (16 ค่า + กราฟ)</button>
+        </div>
+        <div class="hud-seg" role="group" aria-label="ธีมสี HUD">
+          <button type="button" class="hud-seg-btn active" data-hud-theme="racing">Racing</button>
+          <button type="button" class="hud-seg-btn" data-hud-theme="cyber">Cyber</button>
+          <button type="button" class="hud-seg-btn" data-hud-theme="day">Day</button>
+        </div>
+        <button type="button" class="hud-btn" id="hudFullscreenBtn">เต็มจอ</button>
+        <button type="button" class="hud-btn" id="hudResetPeaksBtn">รีเซ็ต Peak/0-100</button>
+        <span class="hud-pill" id="hudConnBadge">-</span>
+        <button type="button" class="hud-btn danger" id="closeHudBtn">ปิด HUD</button>
+      </div>
+    </div>
+
+    <!-- Top Stage: 16-LED Shift Light + Curved Hockey-Stick Superbike Tachometer + TP% Bar -->
+    <div class="hud-tach-stage">
+      <div class="hud-leds" id="hudShiftLeds"></div>
+      <div class="hud-tach-wrap">
+        <svg id="hudTachSvg" viewBox="0 0 1320 128" preserveAspectRatio="xMidYMid meet" role="img" aria-label="มาตรวัดรอบเครื่องยนต์แบบโค้ง"></svg>
+      </div>
+      <div class="hud-tp-top-row">
+        <span class="hud-tp-label">THROTTLE (TP)</span>
+        <div class="hud-tp-track">
+          <div class="hud-tp-fill" id="hudTpTopFill"></div>
+        </div>
+        <strong class="mono hud-tp-val" id="hudTpTopVal">- %</strong>
+      </div>
+    </div>
+
+    <!-- Mode A: Superbike Track TFT (3-Column Cockpit) -->
+    <div class="hud-track-stage">
+      <!-- Left Column: Air, Throttle & Temperatures -->
+      <div class="hud-side-col">
+        <div class="hud-stat-card" id="hudCardTp">
+          <div class="hud-stat-head"><span>ตำแหน่งลิ้นเร่ง (TP)</span><strong class="mono" id="hudTrackTp">- %</strong></div>
+          <div class="hud-meter-track"><div class="hud-meter-fill" id="hudTrackTpBar"></div></div>
+        </div>
+        <div class="hud-stat-card" id="hudCardMap">
+          <div class="hud-stat-head"><span>แรงดันท่อไอดี (MAP)</span><strong class="mono" id="hudTrackMap">- kPa</strong></div>
+          <div class="hud-meter-track"><div class="hud-meter-fill" id="hudTrackMapBar"></div></div>
+        </div>
+        <div class="hud-stat-card" id="hudCardCoolant">
+          <div class="hud-stat-head"><span>น้ำหล่อเย็น (ECT)</span><strong class="mono" id="hudTrackCoolant">- °C</strong></div>
+          <div class="hud-meter-track"><div class="hud-meter-fill" id="hudTrackCoolantBar"></div></div>
+        </div>
+        <div class="hud-stat-card hud-stat-pair" id="hudCardOilAir">
+          <div><span>น้ำมันเครื่อง (EOT)</span><strong class="mono" id="hudTrackEot">- °C</strong></div>
+          <div><span>อากาศไอดี (IAT)</span><strong class="mono" id="hudTrackIat">- °C</strong></div>
+        </div>
+        <div class="hud-stat-card hud-stat-pair">
+          <div><span>วาล์วเดินเบา (IACV)</span><strong class="mono" id="hudTrackIacv">- %</strong></div>
+          <div><span>ความดันบรรยากาศ</span><strong class="mono" id="hudTrackBaro">- kPa</strong></div>
+        </div>
+      </div>
+
+      <!-- Center Hero: Speed + Gear + RPM + Perf Strip -->
+      <div class="hud-hero-col">
+        <div class="hud-hero-card">
+          <div class="hud-speed-gear-row">
+            <div class="hud-speed-block">
+              <div class="hud-speed-num mono" id="hudSpeedNum">-</div>
+              <div class="hud-unit">ความเร็ว (km/h)</div>
+            </div>
+            <div class="hud-gear-box" id="hudGearBox">
+              <span class="hud-unit">GEAR</span>
+              <strong class="hud-gear-num mono" id="hudGearNum">-</strong>
+            </div>
+          </div>
+
+          <div class="hud-rpm-hero-row">
+            <div>
+              <span class="hud-unit">รอบเครื่องยนต์</span>
+              <div class="hud-rpm-num mono" id="hudRpmNum">-</div>
+            </div>
+            <span class="hud-zone-badge" id="hudRpmZoneLabel">รอสัญญาณ</span>
+          </div>
+        </div>
+
+        <div class="hud-perf-strip">
+          <div class="hud-perf-cell"><span>Peak RPM</span><strong class="mono" id="hudPeakRpm">-</strong></div>
+          <div class="hud-perf-cell"><span>Top Speed</span><strong class="mono" id="hudPeakSpeed">-</strong></div>
+          <div class="hud-perf-cell"><span>0–60 km/h</span><strong class="mono" id="hudTimer060">-</strong></div>
+          <div class="hud-perf-cell"><span>0–100 km/h</span><strong class="mono" id="hudTimer100">-</strong></div>
+        </div>
+      </div>
+
+      <!-- Right Column: Fuel, O2 AFR, Ignition & Battery -->
+      <div class="hud-side-col">
+        <div class="hud-stat-card" id="hudCardO2">
+          <div class="hud-stat-head">
+            <span>เซนเซอร์ O2 (AFR)</span>
+            <span class="hud-mix-row">
+              <strong class="mono" id="hudO2Volt">- V</strong>
+              <span class="hud-mix-pill" id="hudO2Mix">-</span>
+            </span>
+          </div>
+          <div class="hud-o2-bar">
+            <span class="hud-o2-zone z-lean">บาง</span>
+            <span class="hud-o2-zone z-stoich">พอดี</span>
+            <span class="hud-o2-zone z-rich">หนา</span>
+            <span class="hud-o2-needle" id="hudO2Needle"></span>
+          </div>
+        </div>
+
+        <div class="hud-stat-card" id="hudCardDuty">
+          <div class="hud-stat-head">
+            <span>โหลดหัวฉีด / เวลาฉีด</span>
+            <span class="hud-mix-row">
+              <strong class="mono" id="hudInjDuty">- %</strong>
+              <small class="mono muted" id="hudInjMs">- ms</small>
+            </span>
+          </div>
+          <div class="hud-meter-track"><div class="hud-meter-fill" id="hudInjDutyBar"></div></div>
+        </div>
+
+        <div class="hud-stat-card" id="hudCardLoad">
+          <div class="hud-stat-head">
+            <span>ไฟจุดระเบิด / ภาระเครื่อง</span>
+            <span class="hud-mix-row">
+              <strong class="mono" id="hudTiming">-°</strong>
+              <small class="mono muted" id="hudLoad">- %</small>
+            </span>
+          </div>
+          <div class="hud-meter-track"><div class="hud-meter-fill" id="hudLoadBar"></div></div>
+        </div>
+
+        <div class="hud-stat-card hud-stat-pair" id="hudCardTrim">
+          <div><span>ชดเชยสั้น (STFT)</span><strong class="mono" id="hudStft">- %</strong></div>
+          <div><span>ชดเชยยาว (LTFT)</span><strong class="mono" id="hudLtft">- %</strong></div>
+        </div>
+
+        <div class="hud-stat-card" id="hudCardVolt">
+          <div class="hud-stat-head">
+            <span>แบตเตอรี่ / แผ่นชาร์จ</span>
+            <span class="hud-mix-row">
+              <strong class="mono" id="hudVoltage">- V</strong>
+              <span class="hud-mix-pill" id="hudVoltState">-</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mode B: Tuner Pro Full 16-Sensor Telemetry + Live Oscilloscope -->
+    <div class="hud-tuner-stage">
+      <div class="hud-tuner-ribbon">
+        <div class="hud-ribbon-cell"><span>RPM</span><strong class="mono" id="hudTunerRpm">-</strong></div>
+        <div class="hud-ribbon-cell"><span>ความเร็ว</span><strong class="mono" id="hudTunerSpeed">-</strong></div>
+        <div class="hud-ribbon-cell"><span>เกียร์</span><strong class="mono" id="hudTunerGear">-</strong></div>
+        <div class="hud-ribbon-cell"><span>ส่วนผสม O2</span><strong class="mono" id="hudTunerO2">-</strong></div>
+        <div class="hud-ribbon-cell"><span>โหลดหัวฉีด</span><strong class="mono" id="hudTunerDuty">-</strong></div>
+        <div class="hud-ribbon-cell"><span>Peak RPM</span><strong class="mono" id="hudTunerPeakRpm">-</strong></div>
+      </div>
+
+      <div class="hud-tuner-grid" id="hudTunerGrid"></div>
+
+      <div class="hud-wave-card">
+        <div class="hud-wave-head">
+          <strong>กราฟสัญญาณสด (Live Oscilloscope)</strong>
+          <div class="hud-wave-legend">
+            <span><i id="hudWaveRpmDot" style="background:#ef4444;"></i>RPM</span>
+            <span><i style="background:#eab308;"></i>ลิ้นเร่ง TP (%)</span>
+            <span><i style="background:#22d3ee;"></i>O2 (V)</span>
+          </div>
+        </div>
+        <div class="hud-wave-canvas-wrap">
+          <canvas id="hudWaveCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-Run Welcome & FTDI Readiness Modal (Desktop) -->
+  <div class="welcome-modal-backdrop hidden" id="firstRunModal" role="dialog" aria-modal="true" aria-labelledby="frHeroTitle">
+    <div class="welcome-modal">
+      <div class="welcome-hero">
+        <img src="assets/logo.svg?v=28" alt="ProNaluedon Moto" class="welcome-hero-logo" width="72" height="72" />
+        <div class="welcome-hero-copy">
+          <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+            <h2 id="frHeroTitle">ยินดีต้อนรับสู่ ProNaluedon Moto</h2>
+            <span class="welcome-ver-pill mono" id="frVersionBadge">v1.1.0</span>
+          </div>
+          <p>โปรแกรมดูค่าสดมอเตอร์ไซค์ Honda PGM-FI / OBD-II Euro 5 &amp; อัดไฟล์จูน FTDI D2XX อย่างปลอดภัย</p>
+        </div>
+      </div>
+
+      <div class="welcome-body">
+        <div class="welcome-ftdi-box" id="frFtdiCard">
+          <div class="row" style="justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px;">
+            <div style="flex:1; min-width:220px;">
+              <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
+                <strong>สถานะไดรเวอร์สายจูน FTDI D2XX (ftd2xx.dll)</strong>
+                <span class="st-pill st-mute" id="frFtdiBadge">กำลังตรวจสอบ...</span>
+              </div>
+              <div class="muted" id="frFtdiMsg" style="font-size:12.5px; margin-top:4px;">กำลังตรวจเช็กไดรเวอร์และสาย FTDI USB ในเครื่อง...</div>
+            </div>
+            <div class="row" style="gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn sm" id="frRecheckFtdiBtn">ตรวจเช็กอีกครั้ง</button>
+              <a class="btn sm p hidden" id="frDownloadDriverBtn" href="https://ftdichip.com/drivers/d2xx-drivers/" target="_blank" rel="noopener">ดาวน์โหลดไดรเวอร์ FTDI D2XX ↗</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="welcome-theme-row">
+          <span class="muted" style="font-size:13px;">เลือกธีมหน้าจอที่คุณชอบ:</span>
+          <div class="row" style="gap:8px;">
+            <button type="button" class="btn sm" id="frThemeLightBtn">โหมดสว่าง (Clean Light)</button>
+            <button type="button" class="btn sm" id="frThemeDarkBtn">โหมดมืด (Racing Dark)</button>
+          </div>
+        </div>
+
+        <div class="welcome-steps-grid">
+          <div class="welcome-step-card">
+            <span class="welcome-step-num">1</span>
+            <strong>เสียบสายเข้าคอมและรถ</strong>
+            <p class="muted">เสียบสายจูน FTDI USB เข้าคอมพิวเตอร์ และต่อปลั๊กสีแดง 4-Pin (K-Line) เข้ากับตัวรถ</p>
+          </div>
+          <div class="welcome-step-card">
+            <span class="welcome-step-num">2</span>
+            <strong>บิดสวิตช์กุญแจ ON</strong>
+            <p class="muted">บิดกุญแจรถไปตำแหน่ง ON เพื่อจ่ายไฟเลี้ยงให้กล่อง ECU พร้อมสื่อสาร</p>
+          </div>
+          <div class="welcome-step-card">
+            <span class="welcome-step-num">3</span>
+            <strong>กดเชื่อมต่ออ่านค่าสด</strong>
+            <p class="muted">เข้าแท็บ “เชื่อมต่อสาย” แล้วกดปุ่ม “เชื่อมต่อสาย FTDI อ่านค่าสดทั้งหมด”</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="welcome-footer">
+        <label class="sw" style="font-size:12.5px;">
+          <input type="checkbox" id="frDontShowAgain" checked />
+          ไม่ต้องแสดงหน้านี้อีกในครั้งถัดไป
+        </label>
+        <div class="row" style="gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn sm" id="frStartDemoBtn">ทดลองดูหน้าปัด (Demo)</button>
+          <button type="button" class="btn sm" id="frGoConnectBtn">ไปหน้าเชื่อมต่อสาย FTDI</button>
+          <button type="button" class="btn p" id="frCloseStartBtn">เริ่มใช้งานเลย →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Desktop HWID License Lock Screen -->
+  <div class="lock-screen-overlay desktop-only hidden" id="hwidLockScreen" role="dialog" aria-modal="true" aria-labelledby="lockTitle">
+    <div class="lock-card">
+      <div class="welcome-hero" style="padding:20px 24px;">
+        <img src="assets/logo.svg?v=28" alt="ProNaluedon Moto" class="welcome-hero-logo" width="78" height="78" />
+        <div class="welcome-hero-copy">
+          <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
+            <h2 id="lockTitle">ProNaluedon Moto — ล็อกอินด้วยรหัสเครื่อง (HWID)</h2>
+            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.2.1</span>
+          </div>
+          <p>คัดลอกรหัส HWID เครื่องของคุณส่งให้แอดมินเพื่อขอรับ License Key (รายเดือน หรือ ถาวร)</p>
+        </div>
+      </div>
+
+      <div class="welcome-body" style="padding:20px 24px; gap:14px;">
+        <div class="lock-hwid-box">
+          <div class="row" style="justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div>
+              <span class="muted" style="font-size:12px;">รหัสเครื่องของคุณ (Machine HWID)</span>
+              <div class="mono lock-hwid-val" id="lockHwidValue">กำลังอ่าน HWID...</div>
+              <div class="muted" id="lockMachineLabel" style="font-size:12px; margin-top:2px;">-</div>
+            </div>
+            <button type="button" class="btn sm p" id="lockCopyHwidBtn">คัดลอกรหัส HWID ส่งแอดมิน</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="lockKeyInput">วางรหัส License Key ที่ได้รับจากแอดมิน</label>
+          <textarea id="lockKeyInput" rows="3" class="mono" placeholder="PND1...." style="resize:vertical;"></textarea>
+        </div>
+
+        <div class="lock-error-box hidden" id="lockErrorMsg" role="alert"></div>
+
+        <button type="button" class="btn p" id="lockActivateBtn" style="padding:11px; font-size:15px;">เข้าสู่ระบบ / Activate Key</button>
+      </div>
+
+      <div class="welcome-footer" style="padding:12px 24px 16px;">
+        <span class="muted" style="font-size:12px;">ทำงาน Offline 100% แม้ร้านซ่อมไม่มีอินเทอร์เน็ต</span>
+        <div class="row" style="gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn sm" id="lockOpenUpdateBtn">ตรวจสอบเวอร์ชัน / อัปเดตโปรแกรม</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- License Info & Renew Modal (Desktop) -->
+  <div class="welcome-modal-backdrop hidden" id="licenseInfoModal" role="dialog" aria-modal="true" aria-labelledby="licModalTitle">
+    <div class="welcome-modal" style="max-width:600px;">
+      <div class="welcome-hero" style="padding:18px 22px;">
+        <img src="assets/logo.svg?v=28" alt="" class="welcome-hero-logo" width="56" height="56" />
+        <div class="welcome-hero-copy">
+          <div class="row" style="gap:8px; align-items:center;">
+            <h2 id="licModalTitle">ข้อมูลสิทธิ์การใช้งาน (License Key)</h2>
+            <span class="st-pill st-ok" id="licModalStatusPill">ใช้งานปกติ</span>
+          </div>
+          <p id="licModalSubtitle">ผูกสิทธิ์แบบ Offline ลายเซ็น Ed25519 ตาม HWID ของเครื่อง</p>
+        </div>
+      </div>
+
+      <div class="welcome-body" style="padding:18px 22px;">
+        <div class="lic-info-grid">
+          <div class="lic-info-cell"><span>ชื่อลูกค้า / ร้าน</span><strong id="licModalCustomer">-</strong></div>
+          <div class="lic-info-cell"><span>รหัสใบอนุญาต (ID)</span><strong class="mono" id="licModalId">-</strong></div>
+          <div class="lic-info-cell"><span>แพ็กเกจ / ระยะเวลา</span><strong id="licModalPlan">-</strong></div>
+          <div class="lic-info-cell"><span>วันหมดอายุ / คงเหลือ</span><strong id="licModalExpiry">-</strong></div>
+        </div>
+
+        <div class="lock-hwid-box" style="padding:10px 14px;">
+          <div class="row" style="justify-content:space-between; align-items:center; gap:8px;">
+            <div>
+              <span class="muted" style="font-size:11.5px;">HWID เครื่องนี้</span>
+              <div class="mono" id="licModalHwid" style="font-weight:700;">-</div>
+            </div>
+            <button type="button" class="btn sm" id="licModalCopyHwidBtn">คัดลอก HWID</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="licRenewInput">ต่ออายุ / เปลี่ยน License Key ใหม่</label>
+          <div class="row">
+            <input type="text" id="licRenewInput" class="mono" placeholder="วางคีย์ใหม่ PND1...." style="flex:1;" />
+            <button type="button" class="btn p" id="licRenewBtn">ยืนยันต่ออายุ</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="welcome-footer" style="padding:12px 22px 16px;">
+        <button type="button" class="btn sm danger" id="licDeactivateBtn">ออกจากระบบ / ถอดคีย์จากเครื่องนี้</button>
+        <button type="button" class="btn p sm" id="licModalCloseBtn">ปิดหน้าต่าง</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Update & Version Center Modal (Desktop & Web) -->
+  <div class="welcome-modal-backdrop hidden" id="updateCenterModal" role="dialog" aria-modal="true" aria-labelledby="updModalTitle">
+    <div class="welcome-modal" style="max-width:680px;">
+      <div class="welcome-hero" style="padding:18px 22px;">
+        <img src="assets/logo.svg?v=28" alt="" class="welcome-hero-logo" width="56" height="56" />
+        <div class="welcome-hero-copy">
+          <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
+            <h2 id="updModalTitle">ศูนย์อัปเดตและเวอร์ชันโปรแกรม</h2>
+            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.2.1</span>
+          </div>
+          <p id="updModalSubtitle">ตรวจสอบเวอร์ชันล่าสุด แนะนำการอัปเดต และอัปเกรดภายในโปรแกรมอัตโนมัติ</p>
+        </div>
+      </div>
+
+      <div class="welcome-body" style="padding:18px 22px;">
+        <div class="upd-ver-compare">
+          <div class="lic-info-cell">
+            <span>เวอร์ชันที่ติดตั้งอยู่</span>
+            <strong class="mono" id="updModalCurVer">v1.2.1</strong>
+          </div>
+          <div class="lic-info-cell">
+            <span>เวอร์ชันล่าสุดที่พบ</span>
+            <strong class="mono" id="updModalLatestVer">ยังไม่ได้ตรวจสอบ</strong>
+          </div>
+        </div>
+
+        <div class="upd-recommend-box" id="updRecommendCard">
+          <strong id="updRecommendTitle">สถานะเวอร์ชันโปรแกรม</strong>
+          <div class="muted" id="updRecommendMsg" style="font-size:13px; margin-top:4px;">กดปุ่ม "ตรวจหาอัปเดตตอนนี้" เพื่อเช็กเวอร์ชันล่าสุดและรับคำแนะนำ</div>
+        </div>
+
+        <div class="flash-progress-wrap hidden" id="updModalProgWrap">
+          <div class="row" style="justify-content:space-between;">
+            <span class="muted">กำลังดาวน์โหลดอัปเดต...</span>
+            <strong class="mono" id="updModalProgPct">0%</strong>
+          </div>
+          <div class="flash-progress-bar">
+            <div class="flash-progress-fill" id="updModalProgFill"></div>
+          </div>
+        </div>
+
+        <div class="row" style="gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn p" id="updModalCheckBtn">ตรวจหาอัปเดตตอนนี้</button>
+          <button type="button" class="btn p hidden" id="updModalDownloadBtn">ดาวน์โหลดอัปเดต</button>
+          <button type="button" class="btn p hidden" id="updModalCustomDlBtn">ดาวน์โหลด .exe จากเซิร์ฟเวอร์ ↗</button>
+          <button type="button" class="btn p hidden" id="updModalInstallBtn">รีสตาร์ตเพื่อติดตั้ง</button>
+          <button type="button" class="btn sm" id="updModalGhBtn">หน้า GitHub Releases</button>
+        </div>
+
+        <details class="pf-registered-details desktop-only" id="updCustomUrlDetails">
+          <summary class="muted" style="cursor:pointer; font-size:12.5px;">ตั้งค่า URL เซิร์ฟเวอร์เช็กอัปเดตกำหนดเอง (LAN / Cloudflare / Hosting)</summary>
+          <div class="row" style="margin-top:8px; gap:8px;">
+            <input type="text" id="updCustomUrlInput" placeholder="เช่น http://192.168.1.184:3000 หรือ https://your-domain.com" style="flex:1;" />
+            <button type="button" class="btn sm" id="updSaveUrlBtn">บันทึก URL</button>
+          </div>
+        </details>
+
+        <div>
+          <strong style="font-size:13.5px; display:block; margin-bottom:6px;">สิ่งใหม่และคำแนะนำให้อัปเดต (Changelog)</strong>
+          <div class="stack" id="updChangelogList" style="max-height:190px; overflow-y:auto;"></div>
+        </div>
+      </div>
+
+      <div class="welcome-footer" style="padding:12px 22px 16px;">
+        <span class="muted" style="font-size:12px;">ข้อมูลรถและ License Key จะไม่หายเมื่ออัปเดตเวอร์ชัน</span>
+        <button type="button" class="btn p sm" id="updModalCloseBtn">ปิด</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toastBox" role="status" aria-live="polite"></div>
+
+  <script src="../core/thaiDictionary.js?v=28"></script>
+  <script src="../core/obdProtocol.js?v=28"></script>
+  <script src="../core/elmBleTransport.js?v=28"></script>
+  <script src="../core/simulator.js?v=28"></script>
+  <script src="../core/diagnosticsEngine.js?v=28"></script>
+  <script src="../core/xdfParser.js?v=28"></script>
+  <script src="../core/cuwParser.js?v=28"></script>
+  <script src="../core/hondaRom.js?v=28"></script>
+  <script src="../core/hondaEcuDb.js?v=28"></script>
+  <script src="../core/releaseConfig.js?v=28"></script>
+  <script src="charts.js?v=28"></script>
+  <script src="webBridge.js?v=28"></script>
+  <script src="app.js?v=28"></script>
+  <script src="tuneStudio.js?v=28"></script>
+</body>
+</html>

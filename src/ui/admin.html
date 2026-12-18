@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>ProNaluedon Moto — ระบบจัดการผู้ใช้เว็บ (Web Admin)</title>
+  <link rel="icon" type="image/svg+xml" href="/src/ui/assets/logo.svg" />
+  <link rel="icon" type="image/png" sizes="256x256" href="/src/ui/assets/icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Prompt:wght@500;600;700&display=swap" />
+  <style>
+    :root {
+      --bg: #070B14;
+      --panel: #111827;
+      --panel2: #0B1220;
+      --ink: #F8FAFC;
+      --mute: #94A3B8;
+      --line: rgba(148, 163, 184, 0.2);
+      --acc: #E11D48;
+      --acc-h: #BE123C;
+      --ok: #10B981;
+      --warn: #F59E0B;
+      --bad: #EF4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Noto Sans Thai', 'Segoe UI', system-ui, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 86% 6%, rgba(225, 29, 72, 0.16), transparent 40%),
+        linear-gradient(160deg, #060913 0%, #0B1120 60%, #131126 100%);
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(11, 17, 32, 0.9);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar-in {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand h1 {
+      margin: 0;
+      font-family: 'Prompt', 'Noto Sans Thai', sans-serif;
+      font-size: 18px;
+      color: #fff;
+    }
+    .brand span { font-size: 12px; color: var(--mute); }
+    .wrap {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 18px 20px 42px;
+      display: grid;
+      gap: 16px;
+    }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 600;
+      font-family: inherit;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .btn:hover { background: rgba(255, 255, 255, 0.12); }
+    .btn.p { background: var(--acc); border-color: var(--acc); color: #fff; }
+    .btn.p:hover { background: var(--acc-h); }
+    .btn.sm { padding: 6px 10px; font-size: 12px; }
+    .btn.danger { border-color: rgba(239, 68, 68, 0.45); color: #FCA5A5; background: rgba(239, 68, 68, 0.12); }
+    .btn.danger:hover { background: rgba(239, 68, 68, 0.24); }
+    .btn.ok { border-color: rgba(16, 185, 129, 0.45); color: #6EE7B7; background: rgba(16, 185, 129, 0.12); }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .kpi-card, .card {
+      background: rgba(17, 24, 39, 0.92);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px 18px;
+    }
+    .kpi-card span { font-size: 12px; color: var(--mute); display: block; }
+    .kpi-card strong { font-size: 24px; font-family: 'Prompt', sans-serif; display: block; margin-top: 4px; }
+    .card h2 {
+      margin: 0 0 12px;
+      font-family: 'Prompt', 'Noto Sans Thai', sans-serif;
+      font-size: 16px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .field { display: grid; gap: 5px; }
+    .field label { font-size: 12.5px; color: #CBD5E1; font-weight: 600; }
+    input, select, textarea {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--panel2);
+      color: var(--ink);
+      font-size: 13.5px;
+      font-family: inherit;
+      outline: none;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--acc);
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .share-box {
+      margin-top: 14px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      background: rgba(16, 185, 129, 0.08);
+      display: none;
+      gap: 10px;
+    }
+    .share-box.show { display: grid; }
+    .table-scroll {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 10px 11px;
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      vertical-align: middle;
+    }
+    th {
+      background: var(--panel2);
+      color: var(--mute);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    tr:last-child td { border-bottom: none; }
+    .st-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 99px;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .st-active { background: rgba(16, 185, 129, 0.16); color: #6EE7B7; }
+    .st-expiring_soon { background: rgba(245, 158, 11, 0.18); color: #FCD34D; }
+    .st-expired { background: rgba(239, 68, 68, 0.18); color: #FCA5A5; }
+    .st-disabled { background: rgba(148, 163, 184, 0.18); color: #CBD5E1; }
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(2, 6, 23, 0.78);
+      backdrop-filter: blur(5px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal-box {
+      width: 100%;
+      max-width: 520px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 20px 22px;
+      display: grid;
+      gap: 13px;
+    }
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%);
+      background: #F8FAFC;
+      color: #0B1120;
+      padding: 10px 18px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 200;
+    }
+    .toast.show { opacity: 1; }
+    @media (max-width: 900px) {
+      .kpi-grid, .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .kpi-grid, .form-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-in">
+      <div class="brand">
+        <img src="/src/ui/assets/logo.svg" alt="ProNaluedon Moto" width="40" height="40" />
+        <div>
+          <h1>ProNaluedon Moto — Web Admin</h1>
+          <span>จัดการรหัสเข้าสู่ระบบเว็บ วันหมดอายุ และจำกัดจำนวนเครื่องต่อบัญชี</span>
+        </div>
+      </div>
+      <div class="row">
+        <a class="btn sm" href="/src/ui/index.html">← กลับหน้าดูค่าสด</a>
+        <button type="button" class="btn sm" id="openChangePwBtn">เปลี่ยนรหัสแอดมิน</button>
+        <button type="button" class="btn sm danger" id="adminLogoutBtn">ออกจากระบบ</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="kpi-grid">
+      <div class="kpi-card"><span>ผู้ใช้ทั้งหมด</span><strong id="kpiTotal">0</strong></div>
+      <div class="kpi-card"><span>สิทธิ์ใช้งานปกติ</span><strong id="kpiActive" style="color:var(--ok);">0</strong></div>
+      <div class="kpi-card"><span>เครื่องที่ล็อกอินอยู่ตอนนี้</span><strong id="kpiSessions" style="color:#38BDF8;">0</strong></div>
+      <div class="kpi-card"><span>หมดอายุ / ปิดใช้งาน</span><strong id="kpiExpired" style="color:var(--warn);">0</strong></div>
+    </section>
+
+    <section class="card">
+      <h2>สร้างบัญชี / รหัสเข้าเว็บให้ลูกค้าใหม่</h2>
+      <form id="createUserForm">
+        <div class="form-grid">
+          <div class="field">
+            <label for="newUsername">ชื่อผู้ใช้ (Username)*</label>
+            <input type="text" id="newUsername" placeholder="เช่น shop_ek หรือ somchai" required />
+          </div>
+          <div class="field">
+            <label for="newDisplayName">ชื่อลูกค้า / ชื่อร้าน</label>
+            <input type="text" id="newDisplayName" placeholder="เช่น ช่างเอก บางใหญ่" />
+          </div>
+          <div class="field">
+            <label for="newPassword">รหัสผ่าน (เว้นว่างให้สุ่มอัตโนมัติ)</label>
+            <div class="row" style="flex-wrap:nowrap;">
+              <input type="text" id="newPassword" class="mono" placeholder="PND-XXXX-XXXX" />
+              <button type="button" class="btn sm" id="genPwBtn">สุ่ม</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="newPlan">ระยะเวลาใช้งาน</label>
+            <select id="newPlan">
+              <option value="1">ราย 1 เดือน</option>
+              <option value="3">ราย 3 เดือน</option>
+              <option value="6">ราย 6 เดือน</option>
+              <option value="12">ราย 12 เดือน (1 ปี)</option>
+              <option value="lifetime">ถาวร (Lifetime)</option>
+              <option value="custom">กำหนดเดือนเอง...</option>
+            </select>
+          </div>
+          <div class="field" id="customMonthsWrap" style="display:none;">
+            <label for="newCustomMonths">จำนวนเดือน (1–120)</label>
+            <input type="number" id="newCustomMonths" min="1" max="120" value="2" />
+          </div>
+          <div class="field">
+            <label for="newMaxDevices">จำกัดเครื่องล็อกอินพร้อมกัน</label>
+            <select id="newMaxDevices">
+              <option value="1" selected>1 เครื่อง (ล็อกอินซ้อนเครื่องเก่าหลุดทันที)</option>
+              <option value="2">2 เครื่อง (เช่น มือถือ + iPad)</option>
+              <option value="3">3 เครื่อง</option>
+              <option value="5">5 เครื่อง</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="newRole">ระดับสิทธิ์</label>
+            <select id="newRole">
+              <option value="member" selected>สมาชิกทั่วไป (Member)</option>
+              <option value="admin">ผู้ดูแลระบบ (Admin)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="newNote">หมายเหตุ</label>
+            <input type="text" id="newNote" placeholder="เช่น โอนแล้ว / iPad ช่าง" />
+          </div>
+        </div>
+        <div class="row" style="margin-top:14px; justify-content:flex-end;">
+          <button type="submit" class="btn p">+ สร้างบัญชีผู้ใช้งานเว็บ</button>
+        </div>
+      </form>
+
+      <div class="share-box" id="shareCredBox">
+        <div class="row" style="justify-content:space-between;">
+          <strong style="color:#6EE7B7;">สร้างข้อมูลล็อกอินเรียบร้อย! คัดลอกส่งให้ลูกค้าทาง Line / FB ได้เลย</strong>
+          <button type="button" class="btn ok sm" id="copyShareMsgBtn">คัดลอกข้อความส่งลูกค้า</button>
+        </div>
+        <textarea id="shareMsgArea" rows="5" class="mono" readonly></textarea>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between; margin-bottom:12px;">
+        <h2 style="margin:0;">รายชื่อผู้ใช้งานเว็บทั้งหมด (<span id="userCountLbl">0</span>)</h2>
+        <div class="row">
+          <input type="text" id="searchUserInput" placeholder="ค้นหา Username / ชื่อร้าน..." style="width:240px;" />
+          <button type="button" class="btn sm" id="refreshUsersBtn">รีเฟรช</button>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>ผู้ใช้</th>
+              <th>ชื่อร้าน / หมายเหตุ</th>
+              <th>สิทธิ์</th>
+              <th>สถานะ</th>
+              <th>แพ็กเกจ / หมดอายุ</th>
+              <th>เครื่องที่ใช้</th>
+              <th>ล็อกอินล่าสุด</th>
+              <th>จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="usersTbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Edit / Renew User Modal -->
+  <div class="modal-bg" id="editUserModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h2 style="margin:0;">แก้ไข / ต่ออายุบัญชี: <span id="editUserTitle" class="mono"></span></h2>
+      <input type="hidden" id="editUserId" />
+      <div class="field">
+        <label for="editDisplayName">ชื่อลูกค้า / ร้าน</label>
+        <input type="text" id="editDisplayName" />
+      </div>
+      <div class="row" style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+        <div class="field">
+          <label for="editMaxDevices">จำนวนเครื่องสูงสุด</label>
+          <select id="editMaxDevices">
+            <option value="1">1 เครื่อง</option>
+            <option value="2">2 เครื่อง</option>
+            <option value="3">3 เครื่อง</option>
+            <option value="5">5 เครื่อง</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="editRole">ระดับสิทธิ์</label>
+          <select id="editRole">
+            <option value="member">Member</option>
+            <option value="admin">Admin</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="editPlanAction">ต่ออายุ / เปลี่ยนแพ็กเกจ</label>
+        <select id="editPlanAction">
+          <option value="keep">คงวันหมดอายุเดิม</option>
+          <option value="1">+ ต่อเพิ่ม 1 เดือน</option>
+          <option value="3">+ ต่อเพิ่ม 3 เดือน</option>
+          <option value="6">+ ต่อเพิ่ม 6 เดือน</option>
+          <option value="12">+ ต่อเพิ่ม 12 เดือน</option>
+          <option value="lifetime">เปลี่ยนเป็นถาวร (Lifetime)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="editNewPw">ตั้งรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)</label>
+        <input type="text" id="editNewPw" class="mono" placeholder="กรอกรหัสผ่านใหม่หากต้องการรีเซ็ต" />
+      </div>
+      <div class="field">
+        <label for="editNote">หมายเหตุ</label>
+        <input type="text" id="editNote" />
+      </div>
+      <div class="row" style="justify-content:flex-end; margin-top:4px;">
+        <button type="button" class="btn sm" id="editCancelBtn">ยกเลิก</button>
+        <button type="button" class="btn p sm" id="editSaveBtn">บันทึกการเปลี่ยนแปลง</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Change Admin Own Password Modal -->
+  <div class="modal-bg" id="changePwModal" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h2 style="margin:0;">เปลี่ยนรหัสผ่านของคุณ</h2>
+      <div class="field">
+        <label for="curPwInput">รหัสผ่านเดิม</label>
+        <input type="password" id="curPwInput" />
+      </div>
+      <div class="field">
+        <label for="newOwnPwInput">รหัสผ่านใหม่ (อย่างน้อย 4 ตัวอักษร)</label>
+        <input type="password" id="newOwnPwInput" />
+      </div>
+      <div class="row" style="justify-content:flex-end; margin-top:4px;">
+        <button type="button" class="btn sm" id="cpwCancelBtn">ยกเลิก</button>
+        <button type="button" class="btn p sm" id="cpwSaveBtn">บันทึกรหัสผ่านใหม่</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toastBox"></div>
+
+  <script>
+    (function () {
+      const $ = (id) => document.getElementById(id);
+      let allUsers = [];
+
+      function showToast(msg) {
+        const box = $('toastBox');
+        box.textContent = msg;
+        box.classList.add('show');
+        clearTimeout(box._t);
+        box._t = setTimeout(() => box.classList.remove('show'), 2800);
+      }
+
+      function esc(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function fmtDate(ms) {
+        if (!ms) return '-';
+        try {
+          return new Date(ms).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
+        } catch (_) {
+          return new Date(ms).toISOString().slice(0, 10);
+        }
+      }
+
+      function genPwText() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let s = '';
+        for (let i = 0; i < 8; i++) s += chars[Math.floor(Math.random() * chars.length)];
+        return `PND-${s.slice(0, 4)}-${s.slice(4, 8)}`;
+      }
+
+      async function api(url, opts) {
+        const res = await fetch(url, Object.assign({
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' }
+        }, opts || {}));
+        if (res.status === 401) {
+          window.location.replace('/login?next=/admin&reason=kicked');
+          return null;
+        }
+        return res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+      }
+
+      function showShareBox(user, plainPassword) {
+        const planText = user.isLifetime
+          ? 'ถาวร (Lifetime)'
+          : `ราย ${user.months || 1} เดือน (หมดอายุ ${fmtDate(user.expiresAt)})`;
+        const url = `${window.location.origin}/login`;
+        const msg = [
+          `ข้อมูลเข้าใช้งานระบบ ProNaluedon Moto Web`,
+          `ลิงก์เข้าใช้งาน: ${url}`,
+          `ชื่อผู้ใช้ (Username): ${user.username}`,
+          `รหัสผ่าน (Password): ${plainPassword}`,
+          `สิทธิ์: ${planText} • ล็อกอินได้พร้อมกันสูงสุด ${user.maxDevices} เครื่อง`
+        ].join('\n');
+        $('shareMsgArea').value = msg;
+        $('shareCredBox').classList.add('show');
+      }
+
+      function renderUsers() {
+        const q = ($('searchUserInput').value || '').trim().toLowerCase();
+        const filtered = allUsers.filter((u) => {
+          if (!q) return true;
+          return u.username.toLowerCase().includes(q)
+            || (u.displayName || '').toLowerCase().includes(q)
+            || (u.note || '').toLowerCase().includes(q);
+        });
+
+        $('userCountLbl').textContent = String(allUsers.length);
+        $('kpiTotal').textContent = String(allUsers.length);
+        $('kpiActive').textContent = String(allUsers.filter((u) => u.status === 'active' || u.status === 'expiring_soon').length);
+        $('kpiSessions').textContent = String(allUsers.reduce((acc, u) => acc + (u.activeSessionCount || 0), 0));
+        $('kpiExpired').textContent = String(allUsers.filter((u) => u.status === 'expired' || u.status === 'disabled').length);
+
+        const statusMap = {
+          active: 'ปกติ',
+          expiring_soon: 'ใกล้หมดอายุ',
+          expired: 'หมดอายุ',
+          disabled: 'ปิดใช้งาน'
+        };
+
+        $('usersTbody').innerHTML = filtered.map((u) => {
+          const planText = u.isLifetime
+            ? '★ ถาวร (Lifetime)'
+            : `${u.months || '-'} เดือน • ${fmtDate(u.expiresAt)} (${u.daysRemaining} วัน)`;
+          const lastLogin = u.lastLoginAt ? `${fmtDate(u.lastLoginAt)} (${esc(u.lastLoginIp || '-')})` : 'ยังไม่เคยล็อกอิน';
+          return `
+            <tr>
+              <td><strong class="mono">${esc(u.username)}</strong></td>
+              <td>
+                <div>${esc(u.displayName)}</div>
+                ${u.note ? `<div style="font-size:11.5px; color:var(--mute);">${esc(u.note)}</div>` : ''}
+              </td>
+              <td>${u.role === 'admin' ? '<span class="st-pill st-expiring_soon">Admin</span>' : 'Member'}</td>
+              <td><span class="st-pill st-${esc(u.status)}">${statusMap[u.status] || esc(u.status)}</span></td>
+              <td style="font-size:12.5px;">${esc(planText)}</td>
+              <td class="mono">${u.activeSessionCount} / ${u.maxDevices}</td>
+              <td style="font-size:12px; color:var(--mute);">${lastLogin}</td>
+              <td>
+                <div class="row" style="gap:5px;">
+                  <button type="button" class="btn sm" data-edit="${esc(u.id)}">แก้ไข/ต่ออายุ</button>
+                  <button type="button" class="btn sm" data-kick="${esc(u.id)}" title="เตะทุกเครื่องที่ล็อกอินบัญชีนี้ออกทันที">เตะออก</button>
+                  <button type="button" class="btn sm" data-toggle="${esc(u.id)}">${u.enabled ? 'ปิด' : 'เปิด'}</button>
+                  <button type="button" class="btn sm danger" data-del="${esc(u.id)}">ลบ</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('') || '<tr><td colspan="8" style="text-align:center; color:var(--mute); padding:20px;">ไม่พบรายชื่อผู้ใช้</td></tr>';
+      }
+
+      async function loadUsers() {
+        const res = await api('/api/admin/users', { method: 'GET' });
+        if (res && res.ok) {
+          allUsers = res.users || [];
+          renderUsers();
+        }
+      }
+
+      $('newPlan').addEventListener('change', () => {
+        $('customMonthsWrap').style.display = $('newPlan').value === 'custom' ? 'grid' : 'none';
+      });
+      $('genPwBtn').addEventListener('click', () => {
+        $('newPassword').value = genPwText();
+      });
+
+      $('createUserForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const planVal = $('newPlan').value;
+        const isLife = planVal === 'lifetime';
+        const months = isLife ? null : (planVal === 'custom' ? Number($('newCustomMonths').value) : Number(planVal));
+        const res = await api('/api/admin/users', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: $('newUsername').value.trim(),
+            displayName: $('newDisplayName').value.trim(),
+            password: $('newPassword').value.trim(),
+            plan: isLife ? 'lifetime' : 'months',
+            months,
+            maxDevices: Number($('newMaxDevices').value) || 1,
+            role: $('newRole').value,
+            note: $('newNote').value.trim()
+          })
+        });
+        if (!res || !res.ok) {
+          showToast((res && res.error) || 'สร้างผู้ใช้ไม่สำเร็จ');
+          return;
+        }
+        showShareBox(res.user, res.plainPassword);
+        $('newUsername').value = '';
+        $('newDisplayName').value = '';
+        $('newPassword').value = '';
+        $('newNote').value = '';
+        showToast(`สร้างบัญชี ${res.user.username} สำเร็จ!`);
+        await loadUsers();
+      });
+
+      $('copyShareMsgBtn').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText($('shareMsgArea').value);
+          showToast('คัดลอกข้อความส่งลูกค้าลงคลิปบอร์ดแล้ว!');
+        } catch (_) {
+          showToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณากด Ctrl+C');
+        }
+      });
+
+      $('searchUserInput').addEventListener('input', renderUsers);
+      $('refreshUsersBtn').addEventListener('click', loadUsers);
+
+      $('usersTbody').addEventListener('click', async (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        const editId = btn.dataset.edit;
+        const kickId = btn.dataset.kick;
+        const toggleId = btn.dataset.toggle;
+        const delId = btn.dataset.del;
+
+        if (editId) {
+          const u = allUsers.find((x) => x.id === editId);
+          if (!u) return;
+          $('editUserId').value = u.id;
+          $('editUserTitle').textContent = u.username;
+          $('editDisplayName').value = u.displayName || '';
+          $('editMaxDevices').value = String(u.maxDevices || 1);
+          $('editRole').value = u.role || 'member';
+          $('editPlanAction').value = 'keep';
+          $('editNewPw').value = '';
+          $('editNote').value = u.note || '';
+          $('editUserModal').classList.add('open');
+        } else if (kickId) {
+          const res = await api('/api/admin/users/kick', { method: 'POST', body: JSON.stringify({ id: kickId }) });
+          if (res && res.ok) {
+            showToast(`เตะออกจากระบบแล้ว ${res.kickedCount || 0} เครื่อง`);
+            await loadUsers();
+          }
+        } else if (toggleId) {
+          const u = allUsers.find((x) => x.id === toggleId);
+          if (!u) return;
+          const res = await api('/api/admin/users/update', {
+            method: 'POST',
+            body: JSON.stringify({ id: u.id, enabled: !u.enabled })
+          });
+          if (res && res.ok) {
+            showToast(res.user.enabled ? `เปิดใช้งาน ${res.user.username} แล้ว` : `ปิดใช้งาน ${res.user.username} แล้ว`);
+            await loadUsers();
+          }
+        } else if (delId) {
+          const u = allUsers.find((x) => x.id === delId);
+          if (!u || !window.confirm(`ต้องการลบบัญชี "${u.username}" ถาวรหรือไม่?`)) return;
+          const res = await api('/api/admin/users/delete', { method: 'POST', body: JSON.stringify({ id: delId }) });
+          if (res && res.ok) {
+            showToast(`ลบบัญชี ${u.username} แล้ว`);
+            await loadUsers();
+          } else {
+            showToast((res && res.error) || 'ลบบัญชีไม่สำเร็จ');
+          }
+        }
+      });
+
+      $('editCancelBtn').addEventListener('click', () => $('editUserModal').classList.remove('open'));
+      $('editSaveBtn').addEventListener('click', async () => {
+        const id = $('editUserId').value;
+        const planAct = $('editPlanAction').value;
+        const payload = {
+          id,
+          displayName: $('editDisplayName').value.trim(),
+          maxDevices: Number($('editMaxDevices').value) || 1,
+          role: $('editRole').value,
+          note: $('editNote').value.trim()
+        };
+        const np = $('editNewPw').value.trim();
+        if (np) payload.newPassword = np;
+        if (planAct === 'lifetime') {
+          payload.plan = 'lifetime';
+        } else if (planAct !== 'keep') {
+          payload.plan = 'months';
+          payload.months = Number(planAct);
+        }
+
+        const res = await api('/api/admin/users/update', { method: 'POST', body: JSON.stringify(payload) });
+        if (!res || !res.ok) {
+          showToast((res && res.error) || 'บันทึกไม่สำเร็จ');
+          return;
+        }
+        $('editUserModal').classList.remove('open');
+        if (res.plainPassword) showShareBox(res.user, res.plainPassword);
+        showToast(`อัปเดตบัญชี ${res.user.username} เรียบร้อย`);
+        await loadUsers();
+      });
+
+      $('openChangePwBtn').addEventListener('click', () => {
+        $('curPwInput').value = '';
+        $('newOwnPwInput').value = '';
+        $('changePwModal').classList.add('open');
+      });
+      $('cpwCancelBtn').addEventListener('click', () => $('changePwModal').classList.remove('open'));
+      $('cpwSaveBtn').addEventListener('click', async () => {
+        const res = await api('/api/auth/change-password', {
+          method: 'POST',
+          body: JSON.stringify({
+            currentPassword: $('curPwInput').value,
+            newPassword: $('newOwnPwInput').value
+          })
+        });
+        if (!res || !res.ok) {
+          showToast((res && res.error) || 'เปลี่ยนรหัสไม่สำเร็จ');
+          return;
+        }
+        $('changePwModal').classList.remove('open');
+        showToast('เปลี่ยนรหัสผ่านของคุณเรียบร้อยแล้ว!');
+      });
+
+      $('adminLogoutBtn').addEventListener('click', async () => {
+        await api('/api/auth/logout', { method: 'POST' });
+        window.location.replace('/login?reason=logged_out');
+      });
+
+      loadUsers();
+    }());
+  </script>
+</body>
+</html>

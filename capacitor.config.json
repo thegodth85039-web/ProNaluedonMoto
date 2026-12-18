@@ -1,0 +1,8 @@
+{
+  "appId": "com.pronaluedon.moto",
+  "appName": "ProNaluedon Moto",
+  "webDir": "dist-web",
+  "ios": {
+    "contentInset": "automatic"
+  }
+}

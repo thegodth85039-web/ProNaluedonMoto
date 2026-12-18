@@ -1,0 +1,1345 @@
+const assert = require('assert');
+const Cuw = require('../src/core/cuwParser');
+const Xdf = require('../src/core/xdfParser');
+const Obd = require('../src/core/obdProtocol');
+const os = require('os');
+const path = require('path');
+const fs = require('fs');
+const HondaRom = require('../src/core/hondaRom');
+const HondaEcuDb = require('../src/core/hondaEcuDb');
+const ReleaseConfig = require('../src/core/releaseConfig');
+const FtdiFlasher = require('../src/main/ftdiFlasher');
+const AppUpdater = require('../src/main/autoUpdater');
+const LicenseCrypto = require('../src/core/licenseCrypto');
+const { PUBLIC_KEY_PEM } = require('../src/core/licensePublicKey');
+const LicenseManager = require('../src/main/licenseManager');
+const Diag = require('../src/core/diagnosticsEngine');
+const WebAuth = require('../src/server/webAuth');
+const ElmBle = require('../src/core/elmBleTransport');
+const { CarSimulator, SCENARIO_PROFILES } = require('../src/core/simulator');
+const Thai = require('../src/core/thaiDictionary');
+
+async function runTests() {
+  console.log('1. Testing Demo .cuw generation & .cwdef parsing...');
+  const stock = Cuw.createDemoCuw('stock');
+  const stage1 = Cuw.createDemoCuw('stage1');
+
+  assert.strictEqual(stock.tables.length, 7, 'Expected 7 tables in DEMO_CWDEF_TEXT');
+  assert.strictEqual(stock.parsed.meta.calibrationId, '89663-53082-DEMO');
+  assert.strictEqual(stock.parsed.meta.checksumValid, true, 'Demo checksum must be valid');
+
+  console.log('2. Testing table reads, cell editing, checksum & export round-trip...');
+  const revDef = stock.tables.find((t) => t.id === 'example_rev_limit');
+  assert.ok(revDef, 'Rev limit table should exist');
+  const revBefore = Cuw.readTable(stock.parsed.romBytes, revDef);
+  assert.strictEqual(revBefore.values[0][0], 6800, 'Stock rev limit should be 6800 RPM');
+
+  const stage1Rev = Cuw.readTable(stage1.parsed.romBytes, revDef);
+  assert.strictEqual(stage1Rev.values[0][0], 7200, 'Stage 1 rev limit should be 7200 RPM');
+
+  // Edit rev limit and verify export round-trip
+  Cuw.writeTableCell(stock.parsed.romBytes, revDef, 0, 0, 7000);
+  const exportedBytes = Cuw.exportCuwBuffer(stock.parsed);
+  const reparsed = Cuw.parseCuwBuffer(exportedBytes, 'roundtrip.cuw');
+  assert.strictEqual(reparsed.meta.checksumValid, true, 'Exported checksum must validate');
+  const revAfter = Cuw.readTable(reparsed.romBytes, revDef);
+  assert.strictEqual(revAfter.values[0][0], 7000, 'Round-trip rev limit should persist at 7000');
+
+  // Restore original stock for compare test
+  const freshStock = Cuw.createDemoCuw('stock');
+
+  console.log('3. Testing compareCuw between stock and stage1...');
+  const diff = Cuw.compareCuw(freshStock.parsed, stage1.parsed, freshStock.tables);
+  assert.ok(diff.rawDiffBytes > 0, 'Stock and Stage 1 should differ in raw bytes');
+  assert.ok(diff.totalTablesChanged >= 4, 'Expected at least 4 changed tables between stock and stage1');
+
+  console.log('4. Testing OBD-II PID and DTC decoding...');
+  const rpmRes = Obd.decodePidResponse('010C', '41 0C 1A F8');
+  assert.deepStrictEqual(rpmRes, { key: 'rpm', value: 1726 });
+
+  const coolantRes = Obd.decodePidResponse('0105', '41 05 7B');
+  assert.deepStrictEqual(coolantRes, { key: 'coolant', value: 83 });
+
+  const speedRes = Obd.decodePidResponse('010D', '41 0D 50');
+  assert.deepStrictEqual(speedRes, { key: 'speed', value: 80 });
+
+  const timingRes = Obd.decodePidResponse('010E', '41 0E A0');
+  assert.deepStrictEqual(timingRes, { key: 'timing', value: 16 });
+
+  const stftRes = Obd.decodePidResponse('0106', '41 06 80');
+  assert.deepStrictEqual(stftRes, { key: 'stft', value: 0 });
+
+  const voltRes = Obd.decodePidResponse('ATRV', '14.2V\r\n>');
+  assert.deepStrictEqual(voltRes, { key: 'voltage', value: 14.2 });
+
+  const dtcs = Obd.decodeDtcResponse('43 01 33 13 49');
+  assert.deepStrictEqual(dtcs, ['P0133', 'P1349']);
+
+  console.log('5. Testing CarSimulator scenarios...');
+  const sim = new CarSimulator();
+  for (const scenario of Object.keys(SCENARIO_PROFILES)) {
+    sim.setScenario(scenario);
+    const s = sim.step();
+    assert.ok(s.rpm >= 600 && s.rpm <= 8000, `Invalid RPM in ${scenario}: ${s.rpm}`);
+    assert.ok(s.coolant >= -20 && s.coolant <= 140, `Invalid coolant in ${scenario}`);
+    assert.ok(s.voltage > 10 && s.voltage < 16, `Invalid voltage in ${scenario}`);
+  }
+  assert.ok(sim.getDtcs().includes('P1349'), 'Simulator should start with P1349');
+  sim.clearDtcs();
+  assert.strictEqual(sim.getDtcs().length, 0, 'Simulator DTCs should clear');
+
+  console.log('6. Testing Thai Dictionary lookups...');
+  const p1349 = Thai.lookupDtc('p1349');
+  assert.strictEqual(p1349.known, true);
+  assert.ok(p1349.title.includes('VVT-i'));
+  const unknown = Thai.lookupDtc('U0100');
+  assert.strictEqual(unknown.known, false);
+  assert.ok(unknown.title.includes('U0100'));
+
+  console.log('7. Testing TunerPro XDF XML parser, math equations, constants & flags...');
+  assert.ok(Math.abs(Xdf.evalMathEquation('X*0.004128', 1000) - 4.128) < 1e-6);
+  assert.ok(Math.abs(Xdf.evalMathEquation('(X*0.5)-40', 200) - 60) < 1e-6);
+  assert.ok(Math.abs(Xdf.evalMathEquation('X/256', 512) - 2) < 1e-6);
+  assert.ok(Math.abs(Xdf.invertMathEquation('(X*0.5)-40', 60) - 200) < 1e-6);
+
+  const sampleXdf = `
+    <XDFFORMAT version="1.60">
+      <XDFHEADER>
+        <deftitle>GM LS Sample XDF</deftitle>
+        <BASEOFFSET offset="0x10" subtract="0" />
+        <DEFAULTS datasizeinbits="16" signed="0" lsbfirst="0" float="0" />
+        <CATEGORY index="0x0" name="Spark" />
+        <CATEGORY index="0x1" name="Rev Limiter" />
+        <CATEGORY index="0x2" name="System" />
+      </XDFHEADER>
+      <XDFTABLE uniqueid="0x100">
+        <title>High Octane Spark</title>
+        <description>Main spark table&#013;&#010;Line 2</description>
+        <CATEGORYMEM index="0" category="1" />
+        <XDFAXIS id="x">
+          <indexcount>2</indexcount>
+          <units>g/cyl</units>
+          <LABEL index="0" value="0.20" />
+          <LABEL index="1" value="0.40" />
+        </XDFAXIS>
+        <XDFAXIS id="y">
+          <indexcount>2</indexcount>
+          <units>RPM</units>
+          <LABEL index="0" value="1000" />
+          <LABEL index="1" value="2000" />
+        </XDFAXIS>
+        <XDFAXIS id="z">
+          <EMBEDDEDDATA mmedaddress="0x100" mmedelementsizebits="16" mmedrowcount="2" mmedcolcount="2" />
+          <units>deg</units>
+          <decimalpl>1</decimalpl>
+          <MATH equation="X*0.5-64"><VAR id="X" /></MATH>
+        </XDFAXIS>
+      </XDFTABLE>
+      <XDFCONSTANT uniqueid="0x200">
+        <title>Fuel Cutoff RPM</title>
+        <CATEGORYMEM index="0" category="2" />
+        <EMBEDDEDDATA mmedaddress="0x200" mmedelementsizebits="16" />
+        <units>RPM</units>
+        <decimalpl>0</decimalpl>
+        <MATH equation="X*1"><VAR id="X" /></MATH>
+      </XDFCONSTANT>
+      <XDFFLAG uniqueid="0x300">
+        <title>Cat Overtemp Enable</title>
+        <CATEGORYMEM index="0" category="3" />
+        <EMBEDDEDDATA mmedaddress="0x300" mmedelementsizebits="8" />
+        <mask>0x04</mask>
+      </XDFFLAG>
+    </XDFFORMAT>
+  `;
+
+  const parsedXdf = Xdf.parseXdf(sampleXdf);
+  assert.strictEqual(parsedXdf.meta.deftitle, 'GM LS Sample XDF');
+  assert.strictEqual(parsedXdf.tables.length, 2, 'Expected 1 XDFTABLE + 1 XDFCONSTANT');
+  assert.strictEqual(parsedXdf.flags.length, 1, 'Expected 1 XDFFLAG');
+
+  const sparkTbl = parsedXdf.tables[0];
+  assert.strictEqual(sparkTbl.category, 'Spark');
+  assert.strictEqual(sparkTbl.address, 0x110, 'BASEOFFSET 0x10 should apply');
+  assert.strictEqual(sparkTbl.type, 'u16be', 'lsbfirst=0 default should yield u16be');
+  assert.deepStrictEqual(sparkTbl.staticXAxis, [0.2, 0.4]);
+  assert.deepStrictEqual(sparkTbl.staticYAxis, [1000, 2000]);
+
+  const binRom = new Uint8Array(1024);
+  Cuw.writeTableCell(binRom, sparkTbl, 1, 1, 22.5);
+  const readBackTbl = Cuw.readTable(binRom, sparkTbl);
+  assert.strictEqual(readBackTbl.values[1][1], 22.5);
+
+  const revConst = parsedXdf.tables[1];
+  assert.strictEqual(revConst.kind, 'constant');
+  assert.strictEqual(revConst.category, 'Rev Limiter');
+  Cuw.writeTableCell(binRom, revConst, 0, 0, 6500);
+  assert.strictEqual(Cuw.readTable(binRom, revConst).values[0][0], 6500);
+
+  const catFlag = parsedXdf.flags[0];
+  assert.strictEqual(catFlag.address, 0x310);
+  assert.strictEqual(Cuw.readFlag(binRom, catFlag), false);
+  Cuw.writeFlag(binRom, catFlag, true);
+  assert.strictEqual(Cuw.readFlag(binRom, catFlag), true);
+  assert.strictEqual(binRom[0x310], 0x04);
+  Cuw.writeFlag(binRom, catFlag, false);
+  assert.strictEqual(Cuw.readFlag(binRom, catFlag), false);
+
+  console.log('8. Testing OBD-II Mode 09 (VIN, CAL ID, CVN, ECU Name) & ISO 3779 VIN decoding...');
+  // CAN ISO-TP multi-frame VIN: "JTHBD192010012345"
+  const canVinResp = [
+    '014',
+    '0: 49 02 01 4A 54 48',
+    '1: 42 44 31 39 32 30 31',
+    '2: 30 30 31 32 33 34 35'
+  ].join('\r\n');
+  assert.strictEqual(Obd.decodeVinResponse(canVinResp), 'JTHBD192010012345');
+
+  // K-Line multi-line VIN: "MRHGM6640GP123456"
+  const klineVinResp = [
+    '49 02 01 00 00 00 4D',
+    '49 02 02 52 48 47 4D',
+    '49 02 03 36 36 34 30',
+    '49 02 04 47 50 31 32',
+    '49 02 05 33 34 35 36'
+  ].join('\n');
+  assert.strictEqual(Obd.decodeVinResponse(klineVinResp), 'MRHGM6640GP123456');
+  assert.strictEqual(Obd.decodeVinResponse('NO DATA'), null);
+
+  // ISO 3779 VIN Info lookup
+  const lexusInfo = Obd.decodeVinInfo('JTHBD192010012345');
+  assert.strictEqual(lexusInfo.valid, true);
+  assert.strictEqual(lexusInfo.make, 'Lexus');
+  assert.ok(lexusInfo.country.includes('ญี่ปุ่น'));
+
+  const hondaThInfo = Obd.decodeVinInfo('MRHGM6640GP123456');
+  assert.strictEqual(hondaThInfo.valid, true);
+  assert.strictEqual(hondaThInfo.make, 'Honda');
+  assert.strictEqual(hondaThInfo.modelYear, '2016');
+  assert.ok(hondaThInfo.country.includes('ไทย'));
+
+  const isuzuThInfo = Obd.decodeVinInfo('MP1TFR86JMT000001');
+  assert.strictEqual(isuzuThInfo.valid, true);
+  assert.strictEqual(isuzuThInfo.make, 'Isuzu');
+  assert.strictEqual(isuzuThInfo.modelYear, '2021');
+
+  assert.strictEqual(Obd.decodeVinInfo('BAD').valid, false);
+
+  // Mode 09 04 CAL ID: "89663-53082" (16-byte null-padded)
+  const calBytes = Array.from('89663-53082').map((c) => c.charCodeAt(0).toString(16).padStart(2, '0'));
+  while (calBytes.length < 16) calBytes.push('00');
+  const rawCalResp = '49 04 01 ' + calBytes.join(' ');
+  assert.deepStrictEqual(Obd.decodeCalIdResponse(rawCalResp), ['89663-53082']);
+
+  // Mode 09 06 CVN: 0xA1B2C3D4
+  assert.deepStrictEqual(Obd.decodeCvnResponse('49 06 01 A1 B2 C3 D4'), ['A1B2C3D4']);
+
+  // Mode 09 0A ECU Name: "ECM-EngineControl"
+  const nameHex = Array.from('ECM-EngineControl').map((c) => c.charCodeAt(0).toString(16).padStart(2, '0')).join(' ');
+  assert.strictEqual(Obd.decodeEcuNameResponse('49 0A 01 ' + nameHex + ' 00 00 00'), 'ECM-EngineControl');
+
+  console.log('9. Testing DiagnosticsEngine (Health Check, HTML Report, PerformanceTracker)...');
+  const emptyHealth = Diag.evaluateHealthReport({}, []);
+  assert.strictEqual(emptyHealth.ready, false);
+
+  const healthy = Diag.evaluateHealthReport(
+    { rpm: 780, speed: 0, coolant: 89, voltage: 14.1, stft: 1.5, ltft: 2.0, iat: 35 },
+    []
+  );
+  assert.strictEqual(healthy.ready, true);
+  assert.strictEqual(healthy.score, 100);
+  assert.strictEqual(healthy.overallLevel, 'ok');
+
+  const faulty = Diag.evaluateHealthReport(
+    { rpm: 1500, speed: 30, coolant: 110, voltage: 11.8, stft: 18, ltft: 16, iat: 58 },
+    ['P1349', 'P0171', 'P0420']
+  );
+  assert.strictEqual(faulty.ready, true);
+  assert.ok(faulty.score < 50, 'Faulty car should score below 50');
+  assert.strictEqual(faulty.overallLevel, 'fail');
+
+  const reportHtml = Diag.generateHealthReportHtml(healthy, { vin: 'JTHBD192010012345', calId: '89663-53082' }, ['P1349'], Thai.lookupDtc);
+  assert.ok(reportHtml.includes('JTHBD192010012345') && reportHtml.includes('P1349'));
+
+  const tracker = new Diag.PerformanceTracker();
+  tracker.update({ timestamp: 1000, rpm: 800, speed: 0, coolant: 85, load: 20, maf: 3.1, voltage: 14.1 });
+  assert.strictEqual(tracker.getState().timer.status, 'armed');
+  tracker.update({ timestamp: 1200, rpm: 3200, speed: 12, coolant: 86, load: 80, maf: 45, voltage: 13.9 });
+  assert.strictEqual(tracker.getState().timer.status, 'running');
+  tracker.update({ timestamp: 4700, rpm: 5500, speed: 62, coolant: 88, load: 92, maf: 95, voltage: 13.8 });
+  assert.strictEqual(tracker.getState().timer.time0_60, 3.5);
+  tracker.update({ timestamp: 8900, rpm: 6400, speed: 102, coolant: 90, load: 95, maf: 130, voltage: 13.7 });
+  const perfEnd = tracker.getState();
+  assert.strictEqual(perfEnd.timer.status, 'done');
+  assert.strictEqual(perfEnd.timer.time0_100, 7.7);
+  assert.strictEqual(perfEnd.peaks.maxRpm, 6400);
+  assert.strictEqual(perfEnd.peaks.maxSpeed, 102);
+  assert.strictEqual(perfEnd.peaks.minVoltage, 13.7);
+  tracker.resetPeaks();
+  assert.strictEqual(tracker.getState().peaks.maxRpm, null);
+
+  console.log('10. Testing Motorcycle OBD-II, Honda K-Line Table 11, Moto VIN & Simulator...');
+  const o2Res = Obd.decodePidResponse('0114', '41 14 7D FF');
+  assert.deepStrictEqual(o2Res, { key: 'o2Voltage', value: 0.625 });
+
+  // Honda K-Line Table 11 sample (23-byte framed packet with real Honda Checksum):
+  // Header: 02 17 71 11
+  // RPM = 0x11 0x94 (4500), TPSV = 0x40 (1.250V), TPS% = 0x3C (30.0%), ECTV = 0x50 (1.563V), ECT = 0x84 (92C),
+  // IATV = 0x60 (1.875V), IAT = 0x4D (37C), MAPV = 0x50 (1.563V), MAP = 0x37 (55 kPa), pad 00 00,
+  // Batt = 0x8E (14.2V), Speed = 0x3E (62 km/h), Inj = 0x02 0xEE (3.00ms), Ign = 0xAA (21.0 deg)
+  const t11Body = [0x02, 0x17, 0x71, 0x11, 0x11, 0x94, 0x40, 0x3C, 0x50, 0x84, 0x60, 0x4D, 0x50, 0x37, 0x00, 0x00, 0x8E, 0x3E, 0x02, 0xEE, 0xAA, 0x00];
+  t11Body.push(Obd.hondaChecksum(t11Body));
+  const klineHex = t11Body.map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
+  const klineParsed = Obd.decodeHondaKlineTable11(klineHex, { requireChecksum: true });
+  assert.ok(klineParsed, 'Honda K-Line frame should decode');
+  assert.strictEqual(klineParsed.rpm, 4500);
+  assert.strictEqual(klineParsed.throttle, 30);
+  assert.strictEqual(klineParsed.coolant, 92);
+  assert.strictEqual(klineParsed.iat, 37);
+  assert.strictEqual(klineParsed.map, 55);
+  assert.strictEqual(klineParsed.voltage, 14.2);
+  assert.strictEqual(klineParsed.speed, 62);
+  assert.strictEqual(klineParsed.injectorMs, 3);
+  assert.strictEqual(klineParsed.timing, 21);
+  assert.strictEqual(klineParsed.tpVolt, 1.25);
+  assert.strictEqual(klineParsed.o2Voltage, undefined, 'Table 11 must NOT read trailing byte/checksum as O2');
+
+  assert.strictEqual(Obd.HONDA_KLINE_POLL_CMD, '72 05 71 11 07');
+  assert.strictEqual(Obd.hondaChecksum([0x72, 0x05, 0x71, 0x11]), 0x07);
+  assert.strictEqual(Obd.hondaChecksum([0xFE, 0x04, 0x72]), 0x8C);
+  assert.strictEqual(Obd.HONDA_KLINE_FRAMES.TABLE_11[4], 0x07);
+
+  // Raw Uint8Array with echoed TX [72 05 71 17 01] followed by ECU Table 0x17 response + real checksum
+  const t17Resp = [0x02, 0x15, 0x71, 0x17, 0x07, 0xD0, 0x40, 0x20, 0x50, 0x7D, 0x60, 0x4B, 0x50, 0x22, 0x00, 0x8C, 0x00, 0x02, 0x00, 0x80];
+  t17Resp.push(Obd.hondaChecksum(t17Resp));
+  const rawEchoAndT17 = new Uint8Array([0x72, 0x05, 0x71, 0x17, 0x01, ...t17Resp]);
+  const t17Decoded = Obd.decodeHondaKlineTable11(rawEchoAndT17, { requireChecksum: true });
+  assert.ok(t17Decoded, 'Raw K-Line Uint8Array with echo prefix + Table 17 should decode');
+  assert.strictEqual(t17Decoded.rpm, 2000);
+  assert.strictEqual(t17Decoded.throttle, 16);
+  assert.strictEqual(t17Decoded.coolant, 85);
+  assert.strictEqual(t17Decoded.voltage, 14);
+  assert.strictEqual(t17Decoded.tpVolt, 1.25);
+
+  const motoVin = Obd.decodeVinInfo('MLHJC7520K5000001');
+  assert.strictEqual(motoVin.valid, true);
+  assert.strictEqual(motoVin.make, 'Honda Motorcycle');
+  assert.strictEqual(motoVin.modelYear, '2019');
+  assert.ok(motoVin.country.includes('ไทย'));
+
+  sim.setVehicleType('motorcycle');
+  sim.setScenario('wot');
+  const motoSample = sim.step();
+  assert.ok(motoSample.rpm >= 8000 && motoSample.rpm <= 12000, `Expected high moto WOT RPM, got ${motoSample.rpm}`);
+  assert.ok(motoSample.o2Voltage > 0 && motoSample.o2Voltage < 1.2);
+  assert.ok(motoSample.injectorMs > 1 && motoSample.injectorMs < 20);
+  assert.ok(Thai.lookupDtc('P1600').title.includes('Bank Angle'));
+
+  // Rail Pressure 0123: ((0x0D * 256 + 0xA2) * 0.01) = 34.9 MPa
+  assert.deepStrictEqual(Obd.decodePidResponse('0123', '41 23 0D A2'), { key: 'railPressure', value: 34.9 });
+  // Commanded EGR 012C: 0x80 * 100 / 255 = 50.2%
+  assert.deepStrictEqual(Obd.decodePidResponse('012C', '41 2C 80'), { key: 'egr', value: 50.2 });
+  // Barometric Pressure 0133: 0x65 = 101 kPa
+  assert.deepStrictEqual(Obd.decodePidResponse('0133', '41 33 65'), { key: 'baro', value: 101 });
+  // Boost PSI from MAP & Baro
+  assert.strictEqual(Obd.computeBoostPsi(100.6, 101.3), -0.1);
+
+  console.log('11. Testing Encrypted XDF guard, HondaRom checksum & Demo .bin+.xdf edit round-trip...');
+  const encRes = Xdf.parseXdf('\u0005\u0022\u0097\u0000encrypted binary xdf');
+  assert.strictEqual(encRes.encrypted, true);
+  assert.strictEqual(encRes.tables.length, 0);
+
+  const demoRom = HondaRom.buildDemoHondaRomAndXdf();
+  assert.strictEqual(demoRom.romBytes.length, 262144);
+  const romInfo = HondaRom.inspectHondaRom(demoRom.romBytes);
+  assert.strictEqual(romInfo.isStandardSize, true);
+  assert.strictEqual(romInfo.has5A5ATail, true);
+  assert.strictEqual(romInfo.checksumOffset, 0x3FFF8);
+  assert.strictEqual(romInfo.checksumValid, true);
+
+  const demoDef = Xdf.parseXdf(demoRom.xdfXml);
+  assert.strictEqual(demoDef.tables.length, 4); // 2 maps + 2 constants
+  assert.strictEqual(demoDef.flags.length, 2);
+
+  const fuelMap = demoDef.tables.find((t) => t.name.includes('Main Fuel'));
+  const origBytes = demoRom.romBytes.slice();
+  const fuelReadBefore = Cuw.readTable(demoRom.romBytes, fuelMap);
+  const targetVal = Math.round((fuelReadBefore.values[0][0] + 1.2) * 100) / 100;
+  Cuw.writeTableCell(demoRom.romBytes, fuelMap, 0, 0, targetVal);
+  const fuelReadAfter = Cuw.readTable(demoRom.romBytes, fuelMap);
+  assert.ok(Math.abs(fuelReadAfter.values[0][0] - targetVal) <= 0.01);
+
+  const beforeFix = HondaRom.inspectHondaRom(demoRom.romBytes);
+  assert.strictEqual(beforeFix.checksumValid, false);
+  const fixRes = HondaRom.fixHondaChecksum(demoRom.romBytes, 0x3FFF8);
+  assert.strictEqual(fixRes.ok, true);
+  assert.strictEqual(fixRes.sumAfter, 0);
+  assert.strictEqual(HondaRom.validateHondaChecksum(demoRom.romBytes).valid, true);
+
+  const rawDiff = HondaRom.compareRawBins(origBytes, demoRom.romBytes);
+  assert.ok(rawDiff.totalChanged >= 2);
+
+  assert.strictEqual(
+    HondaRom.suggestNextTunedFileName('30400-K3MH-T71-TH-01.bin', []),
+    '30400-K3MH-T71-TH-01_tuned_01.bin'
+  );
+  assert.strictEqual(
+    HondaRom.suggestNextTunedFileName('30400-K3MH-T71-TH-01.bin', ['30400-k3mh-t71-th-01_tuned_01.BIN']),
+    '30400-K3MH-T71-TH-01_tuned_02.bin'
+  );
+  assert.strictEqual(
+    HondaRom.suggestNextTunedFileName('30400-K3MH-T71-TH-01_tuned_01.bin', [
+      '30400-K3MH-T71-TH-01_tuned_01.bin',
+      '30400-K3MH-T71-TH-01_tuned_02.bin'
+    ]),
+    '30400-K3MH-T71-TH-01_tuned_03.bin'
+  );
+
+  assert.strictEqual(typeof FtdiFlasher.discoverFtdiDevices, 'function');
+  assert.strictEqual(typeof FtdiFlasher.ftdiProbeEcu, 'function');
+  assert.strictEqual(typeof FtdiFlasher.ftdiFlashRom, 'function');
+  assert.strictEqual(typeof FtdiFlasher.detectHondaEcuTool, 'function');
+  assert.strictEqual(typeof FtdiFlasher.runHondaEcuCli, 'function');
+
+  const missingFlash = await FtdiFlasher.ftdiFlashRom({ romPath: 'C:/nonexistent/does_not_exist_12345.bin' });
+  assert.strictEqual(missingFlash.ok, false);
+  assert.ok(typeof missingFlash.error === 'string' && missingFlash.error.length > 0);
+
+  // LS-style Repo Architecture helpers
+  const codeFromFile = HondaRom.extractEcuCode('30400-K3MH-T71-TH-01.bin', 'BINs/30400-K3MH-T71/Stock/30400-K3MH-T71-TH-01.bin');
+  assert.strictEqual(codeFromFile.ecuCode, 'K3MH-T71');
+  assert.strictEqual(codeFromFile.ecuGroup, 'K3MH-T71');
+
+  const codeFromFolder = HondaRom.extractEcuCode('orig.bin', 'BINs/30400-K56-N01/Stock/orig.bin');
+  assert.strictEqual(codeFromFolder.ecuCode, 'K56-N01');
+
+  assert.strictEqual(HondaRom.classifyRomVariant('orig.bin', 'BINs/30400-K3MH-T71/Stock/orig.bin'), 'stock');
+  assert.strictEqual(HondaRom.classifyRomVariant('30400-K3MH-T71_tuned_01.bin', 'BINs/30400-K3MH-T71/Modified/30400-K3MH-T71_tuned_01.bin'), 'modified');
+
+  const xdfMatches = HondaRom.findMatchingXdfs(
+    { fileName: '30400-K3MH-T71-TH-01.bin', relativePath: 'BINs/30400-K3MH-T71/Stock/30400-K3MH-T71-TH-01.bin', ecuCode: 'K3MH-T71', relativeDir: 'BINs/30400-K3MH-T71/Stock' },
+    [
+      { fileName: 'K56-N01.xdf', relativePath: 'XDFs/K56-N01.xdf', ecuCode: 'K56-N01', relativeDir: 'XDFs' },
+      { fileName: 'K3MH-T71-TH-01.xdf', relativePath: 'XDFs/K3MH-T71-TH-01.xdf', ecuCode: 'K3MH-T71', relativeDir: 'XDFs' }
+    ]
+  );
+  assert.strictEqual(xdfMatches.length, 1);
+  assert.strictEqual(xdfMatches[0].fileName, 'K3MH-T71-TH-01.xdf');
+
+  const foundStock = HondaRom.findMatchingStockBin(
+    { filePath: 'C:/Repo/BINs/30400-K3MH-T71/Modified/stage1.bin', fileName: 'stage1.bin', ecuCode: 'K3MH-T71', ecuGroup: 'K3MH-T71', variant: 'modified', sizeBytes: 262144 },
+    [
+      { filePath: 'C:/Repo/BINs/30400-K3MH-T71/Stock/orig.bin', fileName: 'orig.bin', ecuCode: 'K3MH-T71', ecuGroup: 'K3MH-T71', variant: 'stock', sizeBytes: 262144 },
+      { filePath: 'C:/Repo/BINs/30400-K3MH-T71/Modified/stage1.bin', fileName: 'stage1.bin', ecuCode: 'K3MH-T71', ecuGroup: 'K3MH-T71', variant: 'modified', sizeBytes: 262144 }
+    ]
+  );
+  assert.ok(foundStock && foundStock.fileName === 'orig.bin');
+
+  assert.strictEqual(
+    HondaRom.resolveModifiedSaveDir('C:\\Repo\\BINs\\30400-K3MH-T71\\Stock\\orig.bin'),
+    'C:\\Repo\\BINs\\30400-K3MH-T71\\Modified'
+  );
+  assert.strictEqual(
+    HondaRom.resolveModifiedSaveDir('C:\\Repo\\CustomFolder\\orig.bin'),
+    'C:\\Repo\\CustomFolder'
+  );
+
+  // Extended TunerPro XDF features: <REGION>, linked axes, <XDFPATCH>, <XDFCHECKSUM>, i32le, Interpolate & ASCII scan
+  const extXdfXml = `<?xml version="1.0" encoding="utf-8"?>
+  <XDFFORMAT version="1.60">
+    <XDFHEADER>
+      <deftitle>Extended TunerPro Test</deftitle>
+      <REGION type="0xFFFFFFFF" startaddress="0x0" size="0x40000" />
+    </XDFHEADER>
+    <XDFTABLE uniqueid="0x501">
+      <title>Shared RPM Axis</title>
+      <XDFAXIS id="x"><indexcount>1</indexcount></XDFAXIS>
+      <XDFAXIS id="y"><indexcount>4</indexcount></XDFAXIS>
+      <XDFAXIS id="z">
+        <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x100" mmedelementsizebits="16" mmedrowcount="4" mmedcolcount="1" />
+        <units>RPM</units>
+        <MATH equation="X"><VAR id="X" /></MATH>
+      </XDFAXIS>
+    </XDFTABLE>
+    <XDFTABLE uniqueid="0x502">
+      <title>Linked Fuel Strip</title>
+      <XDFAXIS id="x"><indexcount>3</indexcount><LABEL index="0" value="0" /><LABEL index="1" value="50" /><LABEL index="2" value="100" /></XDFAXIS>
+      <XDFAXIS id="y">
+        <embedinfo type="3" linkobjid="0x501" />
+        <indexcount>4</indexcount>
+      </XDFAXIS>
+      <XDFAXIS id="z">
+        <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x200" mmedelementsizebits="8" mmedrowcount="4" mmedcolcount="3" />
+        <decimalpl>1</decimalpl>
+        <MATH equation="X"><VAR id="X" /></MATH>
+      </XDFAXIS>
+    </XDFTABLE>
+    <XDFCONSTANT uniqueid="0x503">
+      <title>Signed 32-bit Scalar</title>
+      <EMBEDDEDDATA mmedtypeflags="0x03" mmedaddress="0x300" mmedelementsizebits="32" />
+      <MATH equation="X"><VAR id="X" /></MATH>
+    </XDFCONSTANT>
+    <XDFPATCH uniqueid="0x601">
+      <title>Disable Speed Cut Patch</title>
+      <XDFPATCHENTRY name="Byte 1" address="0x400" datasize="2" patchdata="9090" basedata="1234" />
+    </XDFPATCH>
+    <XDFCHECKSUM uniqueid="0x701">
+      <title>Main Checksum</title>
+      <REGION startaddress="0x0" endaddress="0x3FFFF" storeaddress="0x3FFF8" datasizebits="8" />
+    </XDFCHECKSUM>
+  </XDFFORMAT>`;
+
+  const extDef = Xdf.parseXdf(extXdfXml);
+  assert.strictEqual(extDef.meta.expectedRomSize, 0x40000);
+  assert.strictEqual(extDef.patches.length, 1);
+  assert.strictEqual(extDef.checksums.length, 1);
+  const linkedTbl = extDef.tables.find((t) => t.uniqueId === '0x502');
+  assert.ok(linkedTbl && linkedTbl.y_address === 0x100 && linkedTbl.y_unit === 'RPM', 'Linked Y axis should resolve address & unit');
+  const i32Const = extDef.tables.find((t) => t.uniqueId === '0x503');
+  assert.strictEqual(i32Const.type, 'i32le');
+
+  const testBuf = new Uint8Array(2048);
+  Cuw.writeTypedValue(testBuf, 0x300, 'i32le', -420);
+  assert.strictEqual(Cuw.readTypedValue(testBuf, 0x300, 'i32le'), -420);
+
+  testBuf[0x400] = 0x12;
+  testBuf[0x401] = 0x34;
+  assert.strictEqual(Cuw.readPatchStatus(testBuf, extDef.patches[0]), 'stock');
+  assert.strictEqual(Cuw.applyPatch(testBuf, extDef.patches[0], 'apply').ok, true);
+  assert.strictEqual(Cuw.readPatchStatus(testBuf, extDef.patches[0]), 'applied');
+  assert.strictEqual(Cuw.applyPatch(testBuf, extDef.patches[0], 'revert').ok, true);
+  assert.strictEqual(Cuw.readPatchStatus(testBuf, extDef.patches[0]), 'stock');
+
+  Cuw.writeTableCell(testBuf, linkedTbl, 0, 0, 10);
+  Cuw.writeTableCell(testBuf, linkedTbl, 0, 1, 99);
+  Cuw.writeTableCell(testBuf, linkedTbl, 0, 2, 30);
+  const interpRes = Cuw.interpolateTableSelection(testBuf, linkedTbl, new Set(['0,0', '0,1', '0,2']), 'row');
+  assert.strictEqual(interpRes.ok, true);
+  assert.strictEqual(Cuw.readTable(testBuf, linkedTbl).values[0][1], 20);
+
+  const marker = '30400-K3MH-T71-TH-01';
+  for (let i = 0; i < marker.length; i++) testBuf[0x150 + i] = marker.charCodeAt(i);
+  const asciiHits = HondaRom.scanRomAsciiStrings(testBuf);
+  assert.ok(asciiHits.some((h) => h.text.includes(marker) && h.offset === 0x150));
+
+  // Thai Windows-874 decode + UTF-8 preserve + nested <CATEGORYMEM> + Smooth
+  const win874Thai = Uint8Array.from([0xE4, 0xBF, 0xE0, 0xA1, 0xD5, 0xC2, 0xC3, 0xEC, 0x31, 0x2D, 0x34]); // "ไฟเกียร์1-4"
+  assert.strictEqual(Xdf.decodeXdfBytes(win874Thai), 'ไฟเกียร์1-4');
+  assert.strictEqual(Xdf.decodeXdfBytes(Buffer.from('ตั้งรอบตัด', 'utf-8')), 'ตั้งรอบตัด');
+
+  const nestedCatXdf = `<?xml version="1.0" encoding="utf-8"?>
+  <XDFFORMAT version="1.60">
+    <XDFHEADER>
+      <deftitle>Nested Cat Test</deftitle>
+      <CATEGORY index="0" name="Fuel" />
+      <CATEGORY index="1" name="TPS" />
+    </XDFHEADER>
+    <XDFTABLE uniqueid="0x801">
+      <title>น้ำมันเกียร์1-4</title>
+      <CATEGORYMEM index="1" category="2" />
+      <CATEGORYMEM index="0" category="1" />
+      <XDFAXIS id="x"><indexcount>3</indexcount></XDFAXIS>
+      <XDFAXIS id="y"><indexcount>3</indexcount></XDFAXIS>
+      <XDFAXIS id="z">
+        <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x500" mmedelementsizebits="8" mmedrowcount="3" mmedcolcount="3" />
+        <decimalpl>0</decimalpl>
+        <MATH equation="X"><VAR id="X" /></MATH>
+      </XDFAXIS>
+    </XDFTABLE>
+    <XDFFLAG uniqueid="0x802">
+      <title>Root Flag</title>
+      <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x520" mmedelementsizebits="8" />
+      <mask>0x01</mask>
+    </XDFFLAG>
+  </XDFFORMAT>`;
+  const nestedDef = Xdf.parseXdf(nestedCatXdf);
+  assert.deepStrictEqual(nestedDef.tables[0].categories, ['Fuel', 'TPS']);
+  assert.deepStrictEqual(nestedDef.flags[0].categories, []);
+
+  // Smooth a spiky center cell inside a 3x3 block
+  const smoothTbl = nestedDef.tables[0];
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      Cuw.writeTableCell(testBuf, smoothTbl, r, c, (r === 1 && c === 1) ? 100 : 10);
+    }
+  }
+  const smoothRes = Cuw.smoothTableSelection(testBuf, smoothTbl, new Set(['1,1']), 0.5);
+  assert.strictEqual(smoothRes.ok, true);
+  const smoothedVal = Cuw.readTable(testBuf, smoothTbl).values[1][1];
+  assert.ok(smoothedVal < 100 && smoothedVal > 10, `Expected center cell to smooth toward neighbors, got ${smoothedVal}`);
+
+  console.log('12. Testing Honda ECU Pre-Flight Safety Gate & Anti-Brick Matching...');
+  const k58Info = HondaRom.extractEcuCode('38770-K58-T81-TH-01.bin');
+  assert.strictEqual(k58Info.partPrefix, '38770');
+  assert.strictEqual(k58Info.vendor, 'Keihin');
+  assert.strictEqual(k58Info.ecuCode, 'K58-T81');
+  assert.strictEqual(k58Info.fullPartNumber, '38770-K58-T81');
+
+  const k3mInfo = HondaRom.extractEcuCode('30400-K3MH-T71-TH-01.bin');
+  assert.strictEqual(k3mInfo.partPrefix, '30400');
+  assert.strictEqual(k3mInfo.vendor, 'Shindengen');
+  assert.strictEqual(k3mInfo.ecuCode, 'K3MH-T71');
+  assert.strictEqual(HondaEcuDb.resolveModelFromCode('30400-K3MH-T71').model, 'Honda Giorno+ 125');
+  assert.strictEqual(HondaEcuDb.resolveModelFromCode('38770-K58-T81').model, 'Honda Wave 110i');
+  assert.strictEqual(HondaEcuDb.resolveModelFromCode('38770-K56-N01').model, 'Honda Sonic 150R / Winner 150 / GTR 150');
+
+  // File sanity: blank all-0xFF, blank all-0x00, truncated 16-byte ROMs
+  const allFF = new Uint8Array(262144).fill(0xFF);
+  assert.strictEqual(HondaRom.inspectHondaRom(allFF).isCorruptOrBlank, true);
+  const allZero = new Uint8Array(65536);
+  assert.strictEqual(HondaRom.inspectHondaRom(allZero).isCorruptOrBlank, true);
+  const trunc16 = new Uint8Array(16).fill(0xE0);
+  assert.strictEqual(HondaRom.inspectHondaRom(trunc16).isCorruptOrBlank, true);
+
+  // K-Line Table 0x00 15-byte ECU_ID frame decoding
+  const buildEcuIdFrame = (ecmid5) => {
+    const body = [0x02, 0x0F, 0x71, 0x00, 0x01, 0x00, ...ecmid5, 0x00, 0x00, 0x00];
+    body.push(Obd.hondaChecksum(body));
+    return body;
+  };
+  const validK58Frame = buildEcuIdFrame([0x01, 0x02, 0xB9, 0x0D, 0x01]);
+  const decodedK58 = Obd.decodeHondaKlineEcuId(validK58Frame);
+  assert.strictEqual(decodedK58.valid, true);
+  assert.strictEqual(decodedK58.checksumOk, true);
+  assert.strictEqual(decodedK58.ecmidCompact, '0102B90D01');
+
+  const badChkFrame = validK58Frame.slice();
+  badChkFrame[badChkFrame.length - 1] ^= 0xFF;
+  assert.strictEqual(Obd.decodeHondaKlineEcuId(badChkFrame).valid, false);
+  assert.strictEqual(Obd.decodeHondaKlineEcuId([0x02, 0x05, 0x7F, 0x71, 0x10]).valid, false);
+  assert.strictEqual(Obd.decodeHondaKlineEcuId(buildEcuIdFrame([0xFF, 0xFF, 0xFF, 0xFF, 0xFF])).valid, false);
+
+  // Realistic 256 KB Shindengen K3MH-T71 ROM (non-zero 8-bit sum, > 1% non-trivial bytes)
+  const k3mRomBytes = new Uint8Array(262144).fill(0xFF);
+  k3mRomBytes[0] = 0xE0;
+  k3mRomBytes[1] = 0x02;
+  for (let i = 0x100; i < 0x5000; i++) k3mRomBytes[i] = (i * 13 + 7) & 0xFF;
+  const k3mAnalysis = HondaEcuDb.identifyRomFile(k3mRomBytes, '30400-K3MH-T71-TH-01.bin');
+  assert.strictEqual(k3mAnalysis.isCorruptOrBlank, false);
+  assert.strictEqual(k3mAnalysis.partNumber, '30400-K3MH-T71');
+
+  const k58RomBytes = new Uint8Array(65536).fill(0xFF);
+  k58RomBytes[0] = 0xE0;
+  k58RomBytes[1] = 0x02;
+  for (let i = 0x100; i < 0x2000; i++) k58RomBytes[i] = (i * 7 + 3) & 0xFF;
+  const k58Analysis = HondaEcuDb.identifyRomFile(k58RomBytes, '38770-K58-T81-mod.bin');
+
+  // Case A: MISMATCHED ECU (Wave 125i K58-T81 connected, Giorno 125 K3MH-T71 file selected) -> HARD BLOCK
+  const mismatchEval = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: decodedK58, voltage: 12.6, rpm: 0, speed: 0 },
+    romAnalysis: k3mAnalysis,
+    romBytes: k3mRomBytes
+  });
+  assert.strictEqual(mismatchEval.verdict, 'BLOCKED');
+  assert.strictEqual(mismatchEval.canFlash, false);
+  assert.strictEqual(mismatchEval.matchStatus, 'MISMATCH');
+
+  // Case B: Unknown 5-byte ECMID -> HARD BLOCK + needsRegistration: true
+  const unknownEcmidDecoded = HondaEcuDb.decodeHondaEcuIdFrame(buildEcuIdFrame([0x09, 0x3A, 0x71, 0x02, 0x19]));
+  assert.strictEqual(unknownEcmidDecoded.valid, true);
+  const unknownEval = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: unknownEcmidDecoded, voltage: 12.7, rpm: 0, speed: 0 },
+    romAnalysis: k3mAnalysis,
+    romBytes: k3mRomBytes
+  });
+  assert.strictEqual(unknownEval.verdict, 'BLOCKED');
+  assert.strictEqual(unknownEval.canFlash, false);
+  assert.strictEqual(unknownEval.matchStatus, 'UNKNOWN_ECU');
+  assert.strictEqual(unknownEval.needsRegistration, true);
+
+  // Case C: Bind unknown ECMID in customDb for 30400-K3MH-T71 (256 KB) -> READY even with Shindengen non-zero 8-bit sum!
+  const customDb = {
+    '093A710219': {
+      ecmidCompact: '093A710219',
+      ecmidHex: '09 3A 71 02 19',
+      partNumber: '30400-K3MH-T71',
+      ecuCode: 'K3MH-T71',
+      partPrefix: '30400',
+      vendor: 'Shindengen',
+      model: 'Honda Giorno 125',
+      expectedRomKb: 256
+    }
+  };
+  const readyEval = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: unknownEcmidDecoded, voltage: 12.7, rpm: 0, speed: 0 },
+    romAnalysis: k3mAnalysis,
+    romBytes: k3mRomBytes,
+    customDb
+  });
+  assert.strictEqual(readyEval.verdict, 'READY');
+  assert.strictEqual(readyEval.canFlash, true);
+  assert.strictEqual(readyEval.matchStatus, 'MATCHED');
+  const chkItem = readyEval.checks.find((c) => c.id === 'checksum_status');
+  assert.ok(chkItem && chkItem.status === 'warn' && chkItem.blocking === false);
+
+  // Case D: Wrong ROM size (64 KB file on ECU expecting 256 KB) -> BLOCKED
+  const badSizeK3m = HondaEcuDb.identifyRomFile(k58RomBytes, '30400-K3MH-T71-wrongsize.bin');
+  const wrongSizeEval = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: unknownEcmidDecoded, voltage: 12.7, rpm: 0, speed: 0 },
+    romAnalysis: badSizeK3m,
+    romBytes: k58RomBytes,
+    customDb
+  });
+  assert.strictEqual(wrongSizeEval.verdict, 'BLOCKED');
+  assert.strictEqual(wrongSizeEval.canFlash, false);
+
+  // Case E: Engine running (rpm: 1500), Low battery (11.9V), Unreadable battery (null), Unstable Ping (1/3) -> ALL BLOCKED
+  const rpmEval = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: decodedK58, voltage: 12.8, rpm: 1500, speed: 0 },
+    romAnalysis: k58Analysis,
+    romBytes: k58RomBytes
+  });
+  assert.strictEqual(rpmEval.canFlash, false);
+
+  const lowVoltEval = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: decodedK58, voltage: 11.9, rpm: 0, speed: 0 },
+    romAnalysis: k58Analysis,
+    romBytes: k58RomBytes
+  });
+  assert.strictEqual(lowVoltEval.canFlash, false);
+
+  const nullVoltEval = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: decodedK58, voltage: null, rpm: 0, speed: 0 },
+    romAnalysis: k58Analysis,
+    romBytes: k58RomBytes
+  });
+  assert.strictEqual(nullVoltEval.canFlash, false);
+
+  const unstablePingEval = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 1, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: decodedK58, voltage: 12.6, rpm: 0, speed: 0 },
+    romAnalysis: k58Analysis,
+    romBytes: k58RomBytes
+  });
+  assert.strictEqual(unstablePingEval.canFlash, false);
+
+  // Binary 5-byte ECMID search verification
+  k58RomBytes.set([0x01, 0x02, 0xB9, 0x0D, 0x01], 0x2500);
+  assert.strictEqual(HondaRom.findBytesInRom(k58RomBytes, [0x01, 0x02, 0xB9, 0x0D, 0x01]).offsetHex, '0x02500');
+
+  // Verify Full 111-Entry Honda Thailand K-Line Catalog & 104 Unique ECMIDs
+  assert.strictEqual(HondaEcuDb.HONDA_ECU_CATALOG.length, 111);
+  assert.strictEqual(Object.keys(HondaEcuDb.BUILTIN_ECMID_DB).length, 104);
+
+  const lkpGiorno = HondaEcuDb.lookupEcmid('0106A70D01');
+  assert.strictEqual(lkpGiorno.known, true);
+  assert.strictEqual(lkpGiorno.partNumber, '30400-K3MH-T71');
+  assert.strictEqual(lkpGiorno.model, 'Honda Giorno+ 125');
+  assert.strictEqual(lkpGiorno.vendor, 'Shindengen');
+  assert.strictEqual(lkpGiorno.expectedRomKb, 256);
+  assert.strictEqual(lkpGiorno.years, '2026+');
+
+  const lkpAdv160 = HondaEcuDb.lookupEcmid('01048E0D01');
+  assert.strictEqual(lkpAdv160.partNumber, '30400-K0WM-TA1');
+  assert.strictEqual(lkpAdv160.model, 'Honda ADV 160');
+  assert.strictEqual(lkpAdv160.expectedRomKb, 384);
+
+  const lkpPcx160 = HondaEcuDb.lookupEcmid('0105B40D02');
+  assert.strictEqual(lkpPcx160.partNumber, '30400-K1ZT-TF2');
+  assert.strictEqual(lkpPcx160.model, 'Honda PCX 160');
+  assert.strictEqual(lkpPcx160.expectedRomKb, 384);
+
+  const lkpWave125New = HondaEcuDb.lookupEcmid('0106280D01');
+  assert.strictEqual(lkpWave125New.partNumber, '38770-K3F-T61');
+  assert.strictEqual(lkpWave125New.model, 'Honda Wave 125i');
+  assert.strictEqual(lkpWave125New.expectedRomKb, 96);
+
+  // Shared-ECMID matching: 0102B90D01 supports BOTH K58-TC0 and K58-T81 (64 KB), while blocking K2J-T01
+  const k58Tc0Analysis = HondaEcuDb.identifyRomFile(k58RomBytes, '38770-K58-TC0-std.bin');
+  const k2jAnalysis = HondaEcuDb.identifyRomFile(k58RomBytes, '38770-K2J-T01-std.bin');
+  const sharedMatchT81 = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: decodedK58, voltage: 12.7, rpm: 0, speed: 0 },
+    romAnalysis: k58Analysis,
+    romBytes: k58RomBytes
+  });
+  const sharedMatchTc0 = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: decodedK58, voltage: 12.7, rpm: 0, speed: 0 },
+    romAnalysis: k58Tc0Analysis,
+    romBytes: k58RomBytes
+  });
+  const blockedK2j = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: decodedK58, voltage: 12.7, rpm: 0, speed: 0 },
+    romAnalysis: k2jAnalysis,
+    romBytes: k58RomBytes
+  });
+  assert.strictEqual(sharedMatchT81.canFlash, true);
+  assert.strictEqual(sharedMatchTc0.canFlash, true);
+  assert.strictEqual(blockedK2j.canFlash, false);
+  assert.strictEqual(blockedK2j.matchStatus, 'MISMATCH');
+
+  // Verify 48 KB (49152), 96 KB (98304), 384 KB (393216) ROM sizes pass inspection & Pre-Flight
+  const mkStdRom = (sizeBytes) => {
+    const b = new Uint8Array(sizeBytes).fill(0xFF);
+    b[0] = 0xE0;
+    b[1] = 0x02;
+    for (let i = 0x100; i < 0x2000; i++) b[i] = (i * 11 + 5) & 0xFF;
+    return b;
+  };
+  const rom48 = mkStdRom(49152);
+  const rom96 = mkStdRom(98304);
+  const rom384 = mkStdRom(393216);
+  assert.strictEqual(HondaRom.inspectHondaRom(rom48).isStandardSize, true);
+  assert.strictEqual(HondaRom.inspectHondaRom(rom96).isStandardSize, true);
+  assert.strictEqual(HondaRom.inspectHondaRom(rom384).isStandardSize, true);
+  const adv160Decoded = HondaEcuDb.decodeHondaEcuIdFrame(buildEcuIdFrame([0x01, 0x04, 0x8E, 0x0D, 0x01]));
+  const adv160Eval = HondaEcuDb.evaluatePreFlashSafety({
+    liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: adv160Decoded, voltage: 12.8, rpm: 0, speed: 0 },
+    romAnalysis: HondaEcuDb.identifyRomFile(rom384, '30400-K0WM-TA1-orig.bin'),
+    romBytes: rom384
+  });
+  assert.strictEqual(adv160Eval.verdict, 'READY');
+  assert.strictEqual(adv160Eval.canFlash, true);
+
+  // Backend hard gates: reject truncated 16-byte ROM in ftdiFlashRom & HondaECU write without spawning
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pnd-safety-'));
+  const tmpTruncBin = path.join(tmpDir, '30400-K3MH-T71-broken.bin');
+  const tmpFakeTool = path.join(tmpDir, 'dummy_hondaecu.exe');
+  fs.writeFileSync(tmpTruncBin, Buffer.from(trunc16));
+  fs.writeFileSync(tmpFakeTool, 'MZ');
+  try {
+    const blockedFlashRes = await FtdiFlasher.ftdiFlashRom({ romPath: tmpTruncBin, dryRun: false });
+    assert.strictEqual(blockedFlashRes.ok, false);
+    assert.strictEqual(blockedFlashRes.blocked, true);
+
+    const blockedCliRes = await FtdiFlasher.runHondaEcuCli({
+      toolPath: tmpFakeTool,
+      action: 'write',
+      romPath: tmpTruncBin
+    });
+    assert.strictEqual(blockedCliRes.ok, false);
+    assert.strictEqual(blockedCliRes.blocked, true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  console.log('13. Testing ReleaseConfig & In-App Auto-Updater dev-mode safety...');
+  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.2.1');
+  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.2.1'), 'ProNaluedon-Moto-Setup-1.2.1.exe');
+  assert.strictEqual(ReleaseConfig.isGithubConfigured('YOUR_GITHUB_USERNAME', 'ProNaluedon-Moto'), false);
+  assert.strictEqual(ReleaseConfig.isGithubConfigured('somchai', 'ProNaluedon-Moto'), true);
+  assert.strictEqual(
+    ReleaseConfig.getGithubReleasesPageUrl('somchai', 'ProNaluedon-Moto'),
+    'https://github.com/somchai/ProNaluedon-Moto/releases'
+  );
+  assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 3);
+
+  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.2.1' }, () => null);
+  assert.strictEqual(mockDevState.phase, 'dev');
+  assert.strictEqual(mockDevState.isPackaged, false);
+  const devCheckRes = await AppUpdater.checkForUpdates();
+  assert.strictEqual(devCheckRes.ok, false);
+  assert.strictEqual(devCheckRes.state.phase, 'dev');
+
+  console.log('14. Testing Derived Motorcycle Telemetry (Injector Duty %, O2 Mix & Moto Dictionary)...');
+  assert.strictEqual(Obd.computeInjectorDutyCycle(6.0, 10000), 50);
+  assert.strictEqual(Obd.computeInjectorDutyCycle(10.0, 10000), 83.3);
+  assert.strictEqual(Obd.computeInjectorDutyCycle(2.0, 0), 0);
+  assert.strictEqual(Obd.computeInjectorDutyCycle(null, 5000), null);
+
+  assert.strictEqual(Obd.classifyO2Mixture(0.15).state, 'lean');
+  assert.strictEqual(Obd.classifyO2Mixture(0.45).state, 'stoich');
+  assert.strictEqual(Obd.classifyO2Mixture(0.78).state, 'rich');
+  assert.strictEqual(Obd.classifyO2Mixture(-1), null);
+
+  assert.ok(Thai.PID_INFO.injectorDuty && Thai.PID_INFO.injectorDuty.unit === '%');
+  assert.strictEqual(Thai.PID_INFO.injectorDuty.redline, 80);
+  assert.ok(!Thai.PID_INFO.rpm.normalRange.includes('650 - 850'));
+  assert.ok(!Thai.PID_INFO.rpm.beginnerTip.includes('เปิดแอร์'));
+
+  console.log('15. Testing Strict K-Line Checksums, 0xFF Sentinel Filtering, Table 0x20/0xD1, Honda DTCs & FTDI Live API...');
+  const mkHondaFrame = (svc, sub, payload) => {
+    const body = [0x02, payload.length + 5, svc, sub, ...payload];
+    body.push(Obd.hondaChecksum(body));
+    return body;
+  };
+
+  // Bad checksum must be rejected strictly
+  const badChkT11 = t11Body.slice();
+  badChkT11[badChkT11.length - 1] ^= 0x55;
+  assert.strictEqual(Obd.decodeHondaKlineTable11(badChkT11, { requireChecksum: true }), null);
+
+  // Negative response 0x7F must be rejected
+  assert.strictEqual(Obd.decodeHondaKlineTable11(mkHondaFrame(0x7F, 0x71, [0x10]), { requireChecksum: true }), null);
+
+  // Absent-sensor 0xFF sentinels must NOT produce fake 215C / 255 kPa / 255 km/h
+  const sentinelT11 = mkHondaFrame(0x71, 0x11, [
+    0x05, 0x78, // RPM 1400
+    0x1A, 0x02, // TP V + 1%
+    0xFF, 0xFF, // No ECT sensor
+    0xFF, 0xFF, // No IAT sensor
+    0xFF, 0xFF, // No MAP sensor
+    0x00, 0x00,
+    0x8C,       // Batt 14.0V
+    0xFF,       // No VSS
+    0x02, 0x20, // Inj 2.18ms
+    0x94        // Ign 10.0 deg
+  ]);
+  const sentinelParsed = Obd.decodeHondaKlineTable11(sentinelT11, { requireChecksum: true });
+  assert.ok(sentinelParsed);
+  assert.strictEqual(sentinelParsed.rpm, 1400);
+  assert.strictEqual(sentinelParsed.voltage, 14);
+  assert.strictEqual(sentinelParsed.coolant, undefined);
+  assert.strictEqual(sentinelParsed.iat, undefined);
+  assert.strictEqual(sentinelParsed.map, undefined);
+  assert.strictEqual(sentinelParsed.speed, undefined);
+  assert.strictEqual(sentinelParsed.ectVolt, undefined);
+  assert.strictEqual(sentinelParsed.iatVolt, undefined);
+
+  // Table 0x20 O2 + STFT decoding & bad checksum rejection
+  const t20Frame = mkHondaFrame(0x71, 0x20, [0x18, 0x86, 0x00, 0x00]); // O2 ~0.469V, STFT (134/128 - 1)*100 = +4.7%
+  const t20Parsed = Obd.decodeHondaKlineTable20(t20Frame, { requireChecksum: true });
+  assert.ok(t20Parsed);
+  assert.ok(t20Parsed.o2Voltage > 0.45 && t20Parsed.o2Voltage < 0.48);
+  assert.strictEqual(t20Parsed.stft, 4.7);
+  const badT20 = t20Frame.slice();
+  badT20[badT20.length - 1] ^= 0xFF;
+  assert.strictEqual(Obd.decodeHondaKlineTable20(badT20, { requireChecksum: true }), null);
+
+  // Table 0xD1 Digital Switches & Outputs
+  const d1Frame = mkHondaFrame(0x71, 0xD1, [0x03, 0x00, 0x00, 0x00, 0x01]);
+  const d1Parsed = Obd.decodeHondaKlineTableD1(d1Frame, { requireChecksum: true });
+  assert.ok(d1Parsed && d1Parsed.switches.neutral === true && d1Parsed.switches.sideStandDown === true);
+  assert.strictEqual(d1Parsed.outputs.fuelPumpOn, true);
+  const d1Clear = Obd.decodeHondaKlineTableD1(mkHondaFrame(0x71, 0xD1, [0x00, 0x00, 0x00, 0x00, 0x00]), { requireChecksum: true });
+  assert.ok(d1Clear && d1Clear.switches.neutral === false && d1Clear.switches.sideStandDown === false && d1Clear.outputs.fuelPumpOn === false);
+
+  // Active (0x74 0x01) + Stored (0x74 0x02) Honda DTC frames + checksum check + Thai lookup
+  const actDtcFrame = mkHondaFrame(0x74, 0x01, [7, 1, 0, 0, 12, 1, 0xFF, 0xFF]);
+  const stoDtcFrame = mkHondaFrame(0x74, 0x02, [8, 2, 54, 1, 8, 2]);
+  const actRes = Obd.decodeHondaKlineDtcsDetailed(actDtcFrame, { requireChecksum: true });
+  const stoRes = Obd.decodeHondaKlineDtcsDetailed(stoDtcFrame, { requireChecksum: true });
+  assert.strictEqual(actRes.valid, true);
+  assert.strictEqual(actRes.type, 'active');
+  assert.deepStrictEqual(actRes.codes, ['7-1', '12-1']);
+  assert.strictEqual(stoRes.type, 'stored');
+  assert.deepStrictEqual(stoRes.codes, ['8-2', '54-1']);
+  const badDtc = actDtcFrame.slice();
+  badDtc[badDtc.length - 1] ^= 0x0F;
+  assert.strictEqual(Obd.decodeHondaKlineDtcBytes(badDtc, { requireChecksum: true }).length, 0);
+
+  assert.ok(Thai.lookupDtc('7-1').title.includes('ECT/EOT'));
+  assert.ok(Thai.lookupDtc('12-1').title.includes('หัวฉีด'));
+  assert.ok(Thai.lookupDtc('54-1').title.includes('Bank Angle'));
+  assert.strictEqual(Thai.PID_INFO.tpVolt.unit, 'V');
+  assert.strictEqual(Thai.PID_INFO.ectVolt.unit, 'V');
+  assert.strictEqual(Thai.PID_INFO.iatVolt.unit, 'V');
+  assert.strictEqual(Thai.PID_INFO.mapVolt.unit, 'V');
+
+  // Request frame checksum sanity checks
+  assert.strictEqual(Obd.hondaChecksum(Obd.HONDA_KLINE_FRAMES.TABLE_20.slice(0, 4)), Obd.HONDA_KLINE_FRAMES.TABLE_20[4]);
+  assert.strictEqual(Obd.hondaChecksum(Obd.HONDA_KLINE_FRAMES.TABLE_D1.slice(0, 4)), Obd.HONDA_KLINE_FRAMES.TABLE_D1[4]);
+  assert.strictEqual(Obd.hondaChecksum(Obd.HONDA_KLINE_FRAMES.READ_STORED_DTC.slice(0, 4)), Obd.HONDA_KLINE_FRAMES.READ_STORED_DTC[4]);
+
+  // Verify FTDI live-session exports
+  assert.strictEqual(typeof FtdiFlasher.startFtdiLiveSession, 'function');
+  assert.strictEqual(typeof FtdiFlasher.stopFtdiLiveSession, 'function');
+  assert.strictEqual(typeof FtdiFlasher.getFtdiLiveStatus, 'function');
+  assert.strictEqual(typeof FtdiFlasher.ftdiLiveReadDtcs, 'function');
+  assert.strictEqual(typeof FtdiFlasher.ftdiLiveClearDtcs, 'function');
+  assert.strictEqual(typeof FtdiFlasher.ftdiLiveRescan, 'function');
+  assert.strictEqual(typeof FtdiFlasher.updateFtdiLiveCustomDb, 'function');
+
+  console.log('16. Testing Ed25519 HWID License Signing, Monthly/Lifetime Expiry, Anti-Tamper & Packaging Isolation...');
+  const privKeyPath = path.resolve(__dirname, '../private-keys/license-private.pem');
+  assert.ok(fs.existsSync(privKeyPath), 'private-keys/license-private.pem should exist on owner machine');
+  const privPem = fs.readFileSync(privKeyPath, 'utf8');
+
+  const testHwid = LicenseManager.getMachineHwid().hwid;
+  assert.ok(/^PND-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(testHwid), `Invalid HWID format: ${testHwid}`);
+
+  const baseNow = Date.UTC(2026, 0, 15, 10, 0, 0);
+  // 1-month & 6-month & Lifetime keys
+  const key1m = LicenseCrypto.signLicensePayload({ hwid: testHwid, customer: 'ร้านทดสอบ 1', plan: 'months', months: 1, issuedAt: baseNow }, privPem);
+  const ver1m = LicenseCrypto.verifyLicenseKey(key1m.key, testHwid, { publicKeyPem: PUBLIC_KEY_PEM, nowMs: baseNow + 5 * 86400000 });
+  assert.strictEqual(ver1m.valid, true);
+  assert.strictEqual(ver1m.isLifetime, false);
+  assert.strictEqual(ver1m.payload.months, 1);
+
+  // Expiring soon when <= 7 days remaining
+  const verSoon = LicenseCrypto.verifyLicenseKey(key1m.key, testHwid, { publicKeyPem: PUBLIC_KEY_PEM, nowMs: key1m.payload.exp - 3 * 86400000 });
+  assert.strictEqual(verSoon.valid, true);
+  assert.strictEqual(verSoon.expiringSoon, true);
+  assert.strictEqual(verSoon.daysRemaining, 3);
+
+  // Expired after expiry
+  const verExp = LicenseCrypto.verifyLicenseKey(key1m.key, testHwid, { publicKeyPem: PUBLIC_KEY_PEM, nowMs: key1m.payload.exp + 1000 });
+  assert.strictEqual(verExp.valid, false);
+  assert.strictEqual(verExp.reasonCode, 'expired');
+
+  // Lifetime key stays valid 20 years in the future
+  const keyLife = LicenseCrypto.signLicensePayload({ hwid: testHwid, customer: 'ร้านถาวร', plan: 'lifetime', issuedAt: baseNow }, privPem);
+  const verLife = LicenseCrypto.verifyLicenseKey(keyLife.key, testHwid, { publicKeyPem: PUBLIC_KEY_PEM, nowMs: baseNow + 20 * 365 * 86400000 });
+  assert.strictEqual(verLife.valid, true);
+  assert.strictEqual(verLife.isLifetime, true);
+
+  // Tampered payload rejected
+  const tamperedParts = keyLife.key.split('.');
+  const fakePayload = Buffer.from(JSON.stringify(Object.assign({}, keyLife.payload, { cust: 'Hacker' })), 'utf8').toString('base64url');
+  const tamperedKey = `${tamperedParts[0]}.${fakePayload}.${tamperedParts[2]}`;
+  assert.strictEqual(LicenseCrypto.verifyLicenseKey(tamperedKey, testHwid, { publicKeyPem: PUBLIC_KEY_PEM }).reasonCode, 'invalid_signature');
+
+  // Wrong HWID rejected
+  assert.strictEqual(
+    LicenseCrypto.verifyLicenseKey(keyLife.key, 'PND-AAAA-BBBB-CCCC-DDDD', { publicKeyPem: PUBLIC_KEY_PEM }).reasonCode,
+    'hwid_mismatch'
+  );
+
+  // Clock rollback rejected
+  assert.strictEqual(
+    LicenseCrypto.verifyLicenseKey(key1m.key, testHwid, { publicKeyPem: PUBLIC_KEY_PEM, nowMs: baseNow + 10000, maxSeenTimeMs: baseNow + 10 * 86400000 }).reasonCode,
+    'clock_tampered'
+  );
+
+  // Semver comparison checks
+  assert.strictEqual(AppUpdater.compareSemver('1.2.1', '1.2.0'), 1);
+  assert.strictEqual(AppUpdater.compareSemver('1.2.0', '1.2.0'), 0);
+  assert.strictEqual(AppUpdater.compareSemver('1.1.0', '1.2.0'), -1);
+
+  // Verify customer build config does NOT package private keys or admin keygen tools
+  const pkgJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
+  const buildFiles = (pkgJson.build && pkgJson.build.files) || [];
+  assert.ok(!buildFiles.some((p) => /private-keys|tools/i.test(p)), 'Customer build.files must never include private-keys or tools');
+
+  console.log('17. Testing FTDI 0-5V Sensor Diagnostics, Live Engine State & TPS Sweep Glitch Detector...');
+  const emptyState = Diag.evaluateEngineOperatingState({});
+  assert.strictEqual(emptyState.engineMode.level, 'mute');
+  assert.strictEqual(emptyState.chargingState.level, 'mute');
+  assert.strictEqual(emptyState.o2State.level, 'mute');
+  assert.strictEqual(emptyState.thermalState.level, 'mute');
+
+  const offState = Diag.evaluateEngineOperatingState({ rpm: 0, voltage: 12.6, o2Voltage: 0.48, coolant: 42 });
+  assert.strictEqual(offState.engineMode.level, 'info');
+  assert.strictEqual(offState.chargingState.level, 'ok');
+  assert.strictEqual(offState.o2State.level, 'ok');
+  assert.strictEqual(offState.thermalState.level, 'info');
+
+  const idleState = Diag.evaluateEngineOperatingState({ rpm: 1450, throttle: 0, voltage: 14.1, o2Voltage: 0.18, coolant: 84 });
+  assert.strictEqual(idleState.engineMode.level, 'ok');
+  assert.strictEqual(idleState.chargingState.level, 'ok');
+  assert.strictEqual(idleState.o2State.level, 'warn');
+  assert.strictEqual(idleState.thermalState.level, 'ok');
+
+  const decelState = Diag.evaluateEngineOperatingState({ rpm: 5400, throttle: 0.5, injectorMs: 0, voltage: 15.3, coolant: 115 });
+  assert.ok(decelState.engineMode.label.includes('Decel Cut'));
+  assert.strictEqual(decelState.chargingState.level, 'bad');
+  assert.strictEqual(decelState.thermalState.level, 'bad');
+
+  const wotState = Diag.evaluateEngineOperatingState({ rpm: 8900, throttle: 96, injectorMs: 7.4, voltage: 12.7 });
+  assert.strictEqual(wotState.engineMode.level, 'warn');
+  assert.strictEqual(wotState.chargingState.level, 'warn');
+
+  const voltsMix = Diag.evaluateSensorVoltages({
+    tpVolt: 0.52,
+    throttle: 0,
+    ectVolt: 0.05, // Short to ground
+    iatVolt: 4.95, // Open / 5V float
+    mapVolt: 3.10,
+    o2Voltage: 0.45,
+    voltage: 12.1 // Low battery
+  });
+  assert.strictEqual(voltsMix.length, 6);
+  assert.strictEqual(voltsMix.find((r) => r.key === 'tpVolt').level, 'ok');
+  assert.strictEqual(voltsMix.find((r) => r.key === 'ectVolt').level, 'bad');
+  assert.strictEqual(voltsMix.find((r) => r.key === 'iatVolt').level, 'bad');
+  assert.strictEqual(voltsMix.find((r) => r.key === 'mapVolt').level, 'ok');
+  assert.strictEqual(voltsMix.find((r) => r.key === 'o2Voltage').level, 'ok');
+  assert.strictEqual(voltsMix.find((r) => r.key === 'voltage').level, 'warn');
+
+  const missingVolts = Diag.evaluateSensorVoltages({});
+  assert.ok(missingVolts.every((r) => r.level === 'mute' && r.value === null));
+
+  // Smooth TPS Sweep 0 -> 100% passes with 'ok'
+  const smoothSweep = Diag.createTpsSweepSession();
+  smoothSweep.active = true;
+  let lastSum = null;
+  for (let pct = 0; pct <= 100; pct += 5) {
+    lastSum = Diag.recordTpsSweepPoint(smoothSweep, {
+      throttle: pct,
+      tpVolt: 0.50 + (pct / 100) * 4.00
+    });
+  }
+  assert.strictEqual(lastSum.coveragePct, 100);
+  assert.strictEqual(lastSum.glitchCount, 0);
+  assert.strictEqual(lastSum.verdictLevel, 'ok');
+
+  // Glitched TPS Sweep (sudden voltage drop) flagged as 'bad'
+  const glitchSweep = Diag.createTpsSweepSession();
+  glitchSweep.active = true;
+  Diag.recordTpsSweepPoint(glitchSweep, { throttle: 10, tpVolt: 1.0 });
+  Diag.recordTpsSweepPoint(glitchSweep, { throttle: 30, tpVolt: 2.1 });
+  const glitchSum = Diag.recordTpsSweepPoint(glitchSweep, { throttle: 45, tpVolt: 0.8 });
+  assert.ok(glitchSum.glitchCount >= 1);
+  assert.strictEqual(glitchSum.verdictLevel, 'bad');
+
+  console.log('18. Testing Server Web Auth (Scrypt, Expiry, Device Cap Eviction, Kick & Rate Limit)...');
+  const authTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pnd-webauth-'));
+  try {
+    const auth = WebAuth.createWebAuth({ dataDir: authTmpDir });
+    const initCreds = auth.getInitialAdminCredentials();
+    assert.ok(initCreds && initCreds.username === 'admin' && initCreds.password);
+
+    const t0 = Date.UTC(2026, 5, 1, 12, 0, 0);
+    const badAdmin = auth.authenticate('admin', 'wrong-pass', { ip: '1.2.3.4', nowMs: t0 });
+    assert.strictEqual(badAdmin.ok, false);
+    assert.strictEqual(badAdmin.status, 401);
+
+    const okAdmin = auth.authenticate('admin', initCreds.password, { ip: '1.2.3.4', nowMs: t0 });
+    assert.strictEqual(okAdmin.ok, true);
+    assert.strictEqual(okAdmin.user.role, 'admin');
+    assert.strictEqual(okAdmin.user.isLifetime, true);
+    assert.strictEqual(auth.validateToken(okAdmin.token, { nowMs: t0 + 1000 }).valid, true);
+
+    // Create 1-month member capped at 1 device
+    const memRes = auth.createUser({
+      username: 'shop_ek',
+      password: 'ek-pass-123',
+      displayName: 'ช่างเอก',
+      plan: 'months',
+      months: 1,
+      maxDevices: 1,
+      nowMs: t0
+    });
+    assert.strictEqual(memRes.ok, true);
+    const memId = memRes.user.id;
+
+    // Device 1 logs in -> valid; Device 2 logs in -> Device 1 immediately evicted
+    const dev1 = auth.authenticate('shop_ek', 'ek-pass-123', { ip: '10.0.0.1', nowMs: t0 + 1000 });
+    assert.strictEqual(dev1.ok, true);
+    assert.strictEqual(auth.validateToken(dev1.token, { nowMs: t0 + 1500 }).valid, true);
+
+    const dev2 = auth.authenticate('shop_ek', 'ek-pass-123', { ip: '10.0.0.2', nowMs: t0 + 2000 });
+    assert.strictEqual(dev2.ok, true);
+    assert.strictEqual(dev2.kickedCount, 1);
+    assert.strictEqual(auth.validateToken(dev1.token, { nowMs: t0 + 2500 }).valid, false);
+    assert.strictEqual(auth.validateToken(dev2.token, { nowMs: t0 + 2500 }).valid, true);
+
+    // Raise maxDevices -> 2: login A, B valid; login C evicts A while B & C stay valid
+    const updCap = auth.updateUser({ id: memId, maxDevices: 2, nowMs: t0 + 3000 });
+    assert.strictEqual(updCap.ok, true);
+    const devA = auth.authenticate('shop_ek', 'ek-pass-123', { ip: '10.0.0.3', nowMs: t0 + 3100 });
+    // Now dev2 (from earlier) + devA = 2 active; next login devB evicts dev2
+    const devB = auth.authenticate('shop_ek', 'ek-pass-123', { ip: '10.0.0.4', nowMs: t0 + 3200 });
+    assert.strictEqual(auth.validateToken(dev2.token, { nowMs: t0 + 3250 }).valid, false);
+    assert.strictEqual(auth.validateToken(devA.token, { nowMs: t0 + 3250 }).valid, true);
+    assert.strictEqual(auth.validateToken(devB.token, { nowMs: t0 + 3250 }).valid, true);
+    const devC = auth.authenticate('shop_ek', 'ek-pass-123', { ip: '10.0.0.5', nowMs: t0 + 3300 });
+    assert.strictEqual(auth.validateToken(devA.token, { nowMs: t0 + 3350 }).valid, false);
+    assert.strictEqual(auth.validateToken(devB.token, { nowMs: t0 + 3350 }).valid, true);
+    assert.strictEqual(auth.validateToken(devC.token, { nowMs: t0 + 3350 }).valid, true);
+
+    // Expiry check after 1 month passes
+    const expTime = memRes.user.expiresAt + 5000;
+    assert.strictEqual(auth.validateToken(devC.token, { nowMs: expTime }).reason, 'expired');
+
+    // Disable & kick immediately invalidate active sessions (even on lifetime user)
+    auth.updateUser({ id: memId, plan: 'lifetime', nowMs: t0 + 4000 });
+    const devLife = auth.authenticate('shop_ek', 'ek-pass-123', { ip: '10.0.0.6', nowMs: t0 + 4100 });
+    assert.strictEqual(auth.validateToken(devLife.token, { nowMs: t0 + 4200 }).valid, true);
+    auth.kickUserSessions(memId);
+    assert.strictEqual(auth.validateToken(devLife.token, { nowMs: t0 + 4300 }).valid, false);
+
+    const devDis = auth.authenticate('shop_ek', 'ek-pass-123', { ip: '10.0.0.7', nowMs: t0 + 4400 });
+    assert.strictEqual(auth.validateToken(devDis.token, { nowMs: t0 + 4500 }).valid, true);
+    auth.updateUser({ id: memId, enabled: false, nowMs: t0 + 4600 });
+    assert.strictEqual(auth.validateToken(devDis.token, { nowMs: t0 + 4700 }).valid, false);
+
+    // Per-IP Rate Limit: 10 failed logins -> 11th returns status 429
+    for (let i = 0; i < 10; i++) {
+      const r = auth.authenticate('shop_ek', 'bad', { ip: '9.9.9.9', nowMs: t0 + 5000 + i });
+      assert.strictEqual(r.status, 401);
+    }
+    const rlBlocked = auth.authenticate('admin', initCreds.password, { ip: '9.9.9.9', nowMs: t0 + 5500 });
+    assert.strictEqual(rlBlocked.ok, false);
+    assert.strictEqual(rlBlocked.status, 429);
+  } finally {
+    fs.rmSync(authTmpDir, { recursive: true, force: true });
+  }
+
+  console.log('19. Testing Universal ELM327 BLE Transport, Characteristic Profiles & iOS Capacitor Project...');
+  // Profile matching: Vgate FFF0, HM-10 FFE0, Carista 18F0, Nordic UART, Generic UART
+  const selVgate = ElmBle.selectElmBleCharacteristics([{
+    uuid: 'fff0',
+    characteristics: [
+      { uuid: 'fff1', properties: { notify: true } },
+      { uuid: 'fff2', properties: { write: true } }
+    ]
+  }]);
+  assert.strictEqual(selVgate.serviceUuid, '0000fff0-0000-1000-8000-00805f9b34fb');
+  assert.strictEqual(selVgate.notifyUuid, '0000fff1-0000-1000-8000-00805f9b34fb');
+  assert.strictEqual(selVgate.writeUuid, '0000fff2-0000-1000-8000-00805f9b34fb');
+
+  const selHm10 = ElmBle.selectElmBleCharacteristics([{
+    uuid: '0000ffe0-0000-1000-8000-00805f9b34fb',
+    characteristics: [{ uuid: 'ffe1', properties: { writeWithoutResponse: true, notify: true } }]
+  }]);
+  assert.strictEqual(selHm10.writeUuid, '0000ffe1-0000-1000-8000-00805f9b34fb');
+  assert.strictEqual(selHm10.writeWithoutResponse, true);
+
+  const selCarista = ElmBle.selectElmBleCharacteristics([{
+    uuid: '18f0',
+    characteristics: [
+      { uuid: '2af0', properties: { notify: true } },
+      { uuid: '2af1', properties: { write: true } }
+    ]
+  }]);
+  assert.strictEqual(selCarista.notifyUuid, '00002af0-0000-1000-8000-00805f9b34fb');
+  assert.strictEqual(selCarista.writeUuid, '00002af1-0000-1000-8000-00805f9b34fb');
+
+  const selNordic = ElmBle.selectElmBleCharacteristics([{
+    uuid: '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+    characteristics: [
+      { uuid: '6e400002-b5a3-f393-e0a9-e50e24dcca9e', properties: { write: true } },
+      { uuid: '6e400003-b5a3-f393-e0a9-e50e24dcca9e', properties: { notify: true } }
+    ]
+  }]);
+  assert.strictEqual(selNordic.writeUuid, '6e400002-b5a3-f393-e0a9-e50e24dcca9e');
+  assert.strictEqual(selNordic.notifyUuid, '6e400003-b5a3-f393-e0a9-e50e24dcca9e');
+
+  const selGeneric = ElmBle.selectElmBleCharacteristics([{
+    uuid: '12345678-0000-1000-8000-00805f9b34fb',
+    characteristics: [
+      { uuid: '12345679-0000-1000-8000-00805f9b34fb', properties: { write: true } },
+      { uuid: '1234567a-0000-1000-8000-00805f9b34fb', properties: { indicate: true } }
+    ]
+  }]);
+  assert.strictEqual(selGeneric.profileName, 'Generic BLE UART');
+
+  // Mock Native Capacitor BluetoothLe end-to-end test (scan -> connect -> chunked write -> split RX -> disconnect)
+  const listeners = new Map();
+  const writtenChunks = [];
+  let disconnectedCalled = false;
+  let stoppedNotifCalled = false;
+  const mockBlePlugin = {
+    async initialize() {},
+    async addListener(ev, cb) {
+      listeners.set(ev, cb);
+      return { remove: async () => listeners.delete(ev) };
+    },
+    async requestLEScan() {
+      const scanCb = listeners.get('onScanResult');
+      if (scanCb) {
+        scanCb({ device: { deviceId: 'DEV-OTHER', name: 'Smart TV' }, localName: 'Smart TV', rssi: -45 });
+        scanCb({ device: { deviceId: 'DEV-OBD', name: 'Vgate iCar Pro BLE' }, localName: 'Vgate iCar Pro BLE', rssi: -62 });
+      }
+    },
+    async stopLEScan() {},
+    async connect() {},
+    async discoverServices() {},
+    async getServices() {
+      return {
+        services: [{
+          uuid: '0000fff0-0000-1000-8000-00805f9b34fb',
+          characteristics: [
+            { uuid: '0000fff1-0000-1000-8000-00805f9b34fb', properties: { notify: true } },
+            { uuid: '0000fff2-0000-1000-8000-00805f9b34fb', properties: { write: true } }
+          ]
+        }]
+      };
+    },
+    async startNotifications() {},
+    async write({ deviceId, service, value }) {
+      writtenChunks.push(value);
+      const key = `notification|${deviceId}|${service}|0000fff1-0000-1000-8000-00805f9b34fb`;
+      const ncb = listeners.get(key);
+      if (ncb && value === ElmBle.bytesToBleHex(Buffer.from('010C\r', 'ascii'))) {
+        // Deliver split packets in hex
+        const hex1 = ElmBle.bytesToBleHex(Buffer.from('41 0C ', 'ascii'));
+        const hex2 = ElmBle.bytesToBleHex(Buffer.from('1A F8\r>', 'ascii'));
+        setTimeout(() => ncb({ value: hex1 }), 10);
+        setTimeout(() => ncb({ value: hex2 }), 25);
+      }
+    },
+    async stopNotifications() { stoppedNotifCalled = true; },
+    async disconnect() { disconnectedCalled = true; }
+  };
+
+  const transport = new ElmBle.ElmBleTransport({ getNativePlugin: () => mockBlePlugin });
+  assert.strictEqual(transport.getBackendType(), 'capacitor');
+  const scanned = await transport.scan(1250);
+  assert.strictEqual(scanned[0].deviceId, 'DEV-OBD');
+  const connRes = await transport.connect({ deviceId: 'DEV-OBD', name: 'Vgate iCar Pro BLE' });
+  assert.strictEqual(connRes.ok, true);
+  assert.strictEqual(connRes.mode, 'capacitor');
+
+  // Test long command (>20B) chunking + split RX reassembly
+  const longCmdRes = await transport.sendCommand('1234567890123456789012345', 320);
+  assert.ok(writtenChunks.length >= 2 && writtenChunks.every((h) => h.length <= 40));
+  const obdResp = await transport.sendCommand('010C', 800);
+  assert.ok(obdResp.includes('41 0C 1A F8'));
+  const rpmParsed = Obd.decodePidResponse('010C', obdResp);
+  assert.ok(rpmParsed && rpmParsed.key === 'rpm' && rpmParsed.value === 1726);
+  await transport.disconnect();
+  assert.strictEqual(stoppedNotifCalled, true);
+  assert.strictEqual(disconnectedCalled, true);
+
+  // Mock Web Bluetooth transport (including Bluefy iOS legacy writeValue fallback & getPrimaryServices fallback)
+  let webNotifCb = null;
+  let webDiscCalled = false;
+  const webBleTransport = new ElmBle.ElmBleTransport({
+    getNativePlugin: () => null,
+    getWebBluetooth: () => ({
+      async requestDevice() {
+        return {
+          id: 'WEB-BLE-1',
+          name: 'Viecar BLE 4.0',
+          addEventListener() {},
+          gatt: {
+            connected: true,
+            async connect() { return this; },
+            disconnect() { webDiscCalled = true; this.connected = false; },
+            async getPrimaryService() { throw new Error('Not directly cached'); },
+            async getPrimaryServices() {
+              return [{
+                uuid: '0000ffe0-0000-1000-8000-00805f9b34fb',
+                async getCharacteristics() {
+                  return [{
+                    uuid: '0000ffe1-0000-1000-8000-00805f9b34fb',
+                    properties: { write: true, notify: true },
+                    async startNotifications() {},
+                    async stopNotifications() {},
+                    addEventListener(ev, fn) { if (ev === 'characteristicvaluechanged') webNotifCb = fn; },
+                    removeEventListener(ev, fn) { if (ev === 'characteristicvaluechanged' && webNotifCb === fn) webNotifCb = null; },
+                    // Expose ONLY legacy writeValue() (Bluefy compatibility)
+                    async writeValue(u8) {
+                      const txStr = Buffer.from(u8).toString('ascii');
+                      if (txStr.startsWith('010C') && webNotifCb) {
+                        const rxBytes = Buffer.from('41 0C 0F A0\r>', 'ascii'); // 1000 RPM
+                        const dv = new DataView(rxBytes.buffer, rxBytes.byteOffset, rxBytes.byteLength);
+                        setTimeout(() => webNotifCb && webNotifCb({ target: { value: dv } }), 12);
+                      }
+                    }
+                  }];
+                }
+              }];
+            }
+          }
+        };
+      }
+    })
+  });
+  assert.strictEqual(webBleTransport.getBackendType(), 'web-bluetooth');
+  const webConn = await webBleTransport.connect();
+  assert.strictEqual(webConn.ok, true);
+  assert.strictEqual(webConn.mode, 'web-bluetooth');
+  const webResp = await webBleTransport.sendCommand('010C', 600);
+  const webRpm = Obd.decodePidResponse('010C', webResp);
+  assert.ok(webRpm && webRpm.key === 'rpm' && webRpm.value === 1000);
+  await webBleTransport.disconnect();
+  assert.strictEqual(webDiscCalled, true);
+  assert.strictEqual(webNotifCb, null);
+
+  // Verify Capacitor iOS project & GitHub Actions workflow artifacts
+  const capCfg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../capacitor.config.json'), 'utf8'));
+  assert.strictEqual(capCfg.appId, 'com.pronaluedon.moto');
+  assert.strictEqual(capCfg.webDir, 'dist-web');
+  const plistTxt = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/Info.plist'), 'utf8');
+  assert.ok(plistTxt.includes('NSBluetoothAlwaysUsageDescription'));
+  assert.ok(plistTxt.includes('NSBluetoothPeripheralUsageDescription'));
+  const wfTxt = fs.readFileSync(path.resolve(__dirname, '../.github/workflows/build-ios-ipa.yml'), 'utf8');
+  assert.ok(wfTxt.includes('ProNaluedon-Moto-iOS-Unsigned.ipa'));
+
+  console.log('ALL TESTS PASSED!');
+}
+
+runTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

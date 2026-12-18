@@ -1,0 +1,96 @@
+{
+  "name": "pronaluedon-ecu-studio",
+  "version": "1.2.1",
+  "description": "ProNaluedon Moto – โปรแกรมดูค่าสดมอเตอร์ไซค์และอัดไฟล์จูน Honda ECU ผ่านสาย FTDI พร้อมระบบล็อกอิน HWID Key และอัปเดตอัตโนมัติ",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "keygen": "electron tools/keygen-app.js",
+    "web": "node server.js",
+    "build:web": "node scripts/build-web.js",
+    "ios:sync": "npm run build:web && npx cap sync ios && node scripts/prepare-ios.js",
+    "dist:win": "electron-builder --win nsis --publish never",
+    "release:win": "electron-builder --win nsis --publish always",
+    "test": "node tests/verify.js"
+  },
+  "keywords": [
+    "ecu",
+    "honda",
+    "motorcycle",
+    "k-line",
+    "ftdi",
+    "obd2",
+    "telemetry",
+    "electron"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "koffi": "^2.9.0"
+  },
+  "devDependencies": {
+    "@capacitor-community/bluetooth-le": "^7.3.2",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/core": "^7.6.11",
+    "@capacitor/ios": "^7.6.11",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.pronaluedon.moto",
+    "productName": "ProNaluedon Moto",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "package.json",
+      "src/**/*",
+      "!**/*.map"
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "src/ui/assets/icon.ico",
+      "artifactName": "ProNaluedon-Moto-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "ProNaluedon Moto",
+      "installerLanguages": [
+        "th_TH"
+      ],
+      "language": "1054",
+      "installerIcon": "src/ui/assets/icon.ico",
+      "uninstallerIcon": "src/ui/assets/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerHeader": "build/installerHeader.bmp",
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "YOUR_GITHUB_USERNAME",
+        "repo": "ProNaluedon-Moto",
+        "releaseType": "release"
+      }
+    ]
+  }
+}

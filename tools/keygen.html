@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ProNaluedon Moto — Admin KeyGen</title>
+  <style>
+    :root {
+      --bg: #0B1120;
+      --panel: #111827;
+      --panel2: #172033;
+      --line: rgba(148, 163, 184, 0.2);
+      --ink: #F8FAFC;
+      --mute: #94A3B8;
+      --acc: #E11D48;
+      --ok: #10B981;
+      --warn: #F59E0B;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 85% 0%, rgba(225, 29, 72, 0.16), transparent 45%),
+        var(--bg);
+      color: var(--ink);
+      font-family: "Noto Sans Thai", "Segoe UI", Tahoma, sans-serif;
+      font-size: 14px;
+    }
+    .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+    header {
+      padding: 14px 22px;
+      background: rgba(17, 24, 39, 0.9);
+      border-bottom: 2px solid var(--acc);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { width: 38px; height: 38px; }
+    .brand h1 { margin: 0; font-size: 17px; }
+    .brand small { color: #FDA4AF; font-weight: 700; letter-spacing: 0.5px; }
+    .pill {
+      padding: 4px 11px;
+      border-radius: 99px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--line);
+      background: var(--panel2);
+    }
+    .pill.ok { border-color: rgba(16, 185, 129, 0.45); color: #34D399; background: rgba(16, 185, 129, 0.12); }
+    .pill.bad { border-color: rgba(239, 68, 68, 0.45); color: #FCA5A5; background: rgba(239, 68, 68, 0.14); }
+    main {
+      max-width: 1220px;
+      margin: 0 auto;
+      padding: 18px 20px;
+      display: grid;
+      grid-template-columns: 440px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 14px 16px;
+      display: grid;
+      gap: 9px;
+    }
+    h2 { margin: 0; font-size: 15.5px; }
+    label { display: block; font-size: 12px; color: var(--mute); margin-bottom: 4px; }
+    input, textarea {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--panel2);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13.5px;
+    }
+    input:focus, textarea:focus { outline: none; border-color: var(--acc); }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      padding: 8px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--panel2);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { border-color: #64748B; }
+    .btn.p { background: var(--acc); border-color: var(--acc); color: #FFF; }
+    .btn.p:hover { filter: brightness(1.08); }
+    .btn.sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+    .btn.chip.active { background: var(--acc); border-color: var(--acc); color: #FFF; }
+    .key-out {
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px dashed rgba(225, 29, 72, 0.55);
+      background: #090D16;
+      word-break: break-all;
+      font-size: 12px;
+      color: #FDA4AF;
+      min-height: 40px;
+    }
+    .ledger-list {
+      display: grid;
+      gap: 9px;
+      max-height: 580px;
+      overflow-y: auto;
+    }
+    .ledger-item {
+      padding: 12px;
+      border-radius: 12px;
+      background: var(--panel2);
+      border: 1px solid var(--line);
+      display: grid;
+      gap: 6px;
+    }
+    .hidden { display: none !important; }
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="../src/ui/assets/logo.svg" alt="" />
+      <div>
+        <h1>ProNaluedon Moto — Admin KeyGen <small>OWNER ONLY</small></h1>
+        <div style="font-size:12px; color:var(--mute);">ระบบออกรหัส License Key ผูกเครื่อง (Ed25519 Offline Signature) สำหรับเจ้าของโปรแกรม</div>
+      </div>
+    </div>
+    <span class="pill ok" id="privStatusPill">กำลังตรวจสอบ Private Key...</span>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. ออก License Key ใหม่</h2>
+      <div>
+        <label for="kgHwidInput">HWID เครื่องลูกค้า (ก๊อปมาจากหน้าล็อกอินของลูกค้า)</label>
+        <div class="row">
+          <input type="text" id="kgHwidInput" class="mono" placeholder="PND-XXXX-XXXX-XXXX-XXXX" style="flex:1;" />
+          <button type="button" class="btn sm" id="kgUseThisPcBtn">ดึง HWID เครื่องนี้</button>
+        </div>
+      </div>
+
+      <div>
+        <label for="kgCustomerInput">ชื่อลูกค้า / ชื่อร้านซ่อม</label>
+        <input type="text" id="kgCustomerInput" placeholder="เช่น ร้านช่างเอก บางใหญ่" />
+      </div>
+
+      <div>
+        <label for="kgNoteInput">หมายเหตุเพิ่มเติม (ถ้ามี)</label>
+        <input type="text" id="kgNoteInput" placeholder="เช่น โอนแล้ว / เครื่องหลักหน้าร้าน" />
+      </div>
+
+      <div>
+        <label>ระยะเวลาการใช้งาน</label>
+        <div class="row" id="kgPlanPresets">
+          <button type="button" class="btn sm chip active" data-plan="months" data-months="1">1 เดือน</button>
+          <button type="button" class="btn sm chip" data-plan="months" data-months="3">3 เดือน</button>
+          <button type="button" class="btn sm chip" data-plan="months" data-months="6">6 เดือน</button>
+          <button type="button" class="btn sm chip" data-plan="months" data-months="12">12 เดือน</button>
+          <button type="button" class="btn sm chip" data-plan="custom" data-months="2">กำหนดเอง</button>
+          <button type="button" class="btn sm chip" data-plan="lifetime">ถาวร (Lifetime)</button>
+        </div>
+      </div>
+
+      <div id="kgCustomMonthsWrap">
+        <label for="kgMonthsInput">จำนวนเดือน (1 – 120 เดือน)</label>
+        <input type="number" id="kgMonthsInput" value="1" min="1" max="120" />
+      </div>
+
+      <div class="pill" id="kgExpiryPreview" style="border-radius:10px; padding:8px 11px;">วันหมดอายุที่จะได้รับ: -</div>
+
+      <button type="button" class="btn p" id="kgGenerateBtn" style="padding:11px; font-size:14.5px;">สร้าง License Key</button>
+
+      <div>
+        <label>รหัส License Key ที่สร้างได้</label>
+        <div class="key-out mono" id="kgGeneratedKeyBox">ยังไม่ได้สร้างคีย์</div>
+      </div>
+
+      <div class="row">
+        <button type="button" class="btn sm p" id="kgCopyKeyBtn" disabled>คัดลอกเฉพาะคีย์</button>
+        <button type="button" class="btn sm" id="kgCopyMsgBtn" disabled>คัดลอกข้อความส่งแชทลูกค้า</button>
+      </div>
+
+      <hr style="border:none; border-top:1px solid var(--line); width:100%; margin:2px 0;" />
+      <h2>ตรวจสอบความถูกต้องของคีย์ (Verify)</h2>
+      <textarea id="kgVerifyInput" rows="2" class="mono" placeholder="วางคีย์ PND1... เพื่อเช็กเจ้าของและวันหมดอายุ"></textarea>
+      <div class="row" style="justify-content:space-between;">
+        <button type="button" class="btn sm" id="kgVerifyBtn">ตรวจสอบคีย์</button>
+        <span class="pill" id="kgVerifyResult">รอตรวจสอบ</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between;">
+        <h2>2. ประวัติลูกค้า &amp; คีย์ที่ออกไปแล้ว (<span id="kgLedgerCount">0</span>)</h2>
+        <input type="text" id="kgSearchInput" placeholder="ค้นหาชื่อร้าน / HWID..." style="width:220px;" />
+      </div>
+      <div class="ledger-list" id="kgLedgerList">
+        <div style="color:var(--mute);">ยังไม่มีประวัติการออกคีย์</div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+      const $ = (id) => document.getElementById(id);
+      const state = {
+        ownerHwid: '',
+        plan: 'months',
+        months: 1,
+        lastGenerated: null,
+        issuedKeys: []
+      };
+
+      function fmtDate(ms) {
+        if (!ms) return 'ถาวร (ไม่มีวันหมดอายุ)';
+        return new Date(ms).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
+      }
+
+      function addMonthsPreview(m) {
+        const d = new Date();
+        d.setMonth(d.getMonth() + m);
+        return d.getTime();
+      }
+
+      function updateExpiryPreview() {
+        const wrap = $('kgCustomMonthsWrap');
+        const box = $('kgExpiryPreview');
+        if (state.plan === 'lifetime') {
+          wrap.classList.add('hidden');
+          box.textContent = 'สิทธิ์การใช้งาน: ถาวร (Lifetime — ไม่มีวันหมดอายุ)';
+        } else {
+          wrap.classList.remove('hidden');
+          const m = Math.max(1, Math.min(120, Number($('kgMonthsInput').value) || 1));
+          state.months = m;
+          box.textContent = `สิทธิ์การใช้งาน: ${m} เดือน • หมดอายุประมาณ ${fmtDate(addMonthsPreview(m))}`;
+        }
+      }
+
+      function esc(s) {
+        return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      function renderLedger() {
+        const q = ($('kgSearchInput').value || '').trim().toLowerCase();
+        const items = state.issuedKeys.filter((it) => {
+          if (!q) return true;
+          return `${it.customer} ${it.hwid} ${it.note} ${it.id}`.toLowerCase().includes(q);
+        });
+        $('kgLedgerCount').textContent = String(state.issuedKeys.length);
+        const el = $('kgLedgerList');
+        if (!items.length) {
+          el.innerHTML = '<div style="color:var(--mute);">ไม่พบรายการคีย์</div>';
+          return;
+        }
+        el.innerHTML = items.map((it) => {
+          const isLife = it.plan === 'lifetime' || !it.expiresAt;
+          const expired = !isLife && Date.now() > it.expiresAt;
+          const badge = isLife
+            ? '<span class="pill ok">★ ถาวร</span>'
+            : (expired
+              ? '<span class="pill bad">หมดอายุแล้ว</span>'
+              : `<span class="pill ok">${it.months} เดือน • หมด ${esc(fmtDate(it.expiresAt))}</span>`);
+          return `
+            <div class="ledger-item">
+              <div class="row" style="justify-content:space-between;">
+                <strong>${esc(it.customer)} <span class="mono" style="color:var(--mute); font-size:11.5px;">(${esc(it.id)})</span></strong>
+                ${badge}
+              </div>
+              <div class="mono" style="font-size:12px; color:#CBD5E1;">HWID: ${esc(it.hwid)}</div>
+              ${it.note ? `<div style="font-size:12px; color:var(--mute);">หมายเหตุ: ${esc(it.note)}</div>` : ''}
+              <div class="row" style="justify-content:space-between;">
+                <span style="font-size:11.5px; color:var(--mute);">ออกเมื่อ ${esc(fmtDate(it.issuedAt))}</span>
+                <div class="row">
+                  <button type="button" class="btn sm" data-copy-id="${esc(it.id)}">คัดลอกคีย์</button>
+                  <button type="button" class="btn sm" data-renew-id="${esc(it.id)}">ต่ออายุเครื่องนี้</button>
+                  <button type="button" class="btn sm" data-del-id="${esc(it.id)}">ลบประวัติ</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        el.querySelectorAll('[data-copy-id]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const item = state.issuedKeys.find((x) => x.id === btn.dataset.copyId);
+            if (!item) return;
+            await navigator.clipboard.writeText(item.key);
+            btn.textContent = 'คัดลอกแล้ว!';
+            setTimeout(() => { btn.textContent = 'คัดลอกคีย์'; }, 1200);
+          });
+        });
+
+        el.querySelectorAll('[data-renew-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const item = state.issuedKeys.find((x) => x.id === btn.dataset.renewId);
+            if (!item) return;
+            $('kgHwidInput').value = item.hwid;
+            $('kgCustomerInput').value = item.customer;
+            $('kgNoteInput').value = item.note || 'ต่ออายุ';
+            $('kgHwidInput').focus();
+          });
+        });
+
+        el.querySelectorAll('[data-del-id]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const res = await window.keygenAPI.deleteRecord(btn.dataset.delId);
+            if (res && res.ok) {
+              state.issuedKeys = res.issuedKeys || [];
+              renderLedger();
+            }
+          });
+        });
+      }
+
+      document.querySelectorAll('#kgPlanPresets [data-plan]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#kgPlanPresets [data-plan]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          if (btn.dataset.plan === 'lifetime') {
+            state.plan = 'lifetime';
+          } else {
+            state.plan = 'months';
+            if (btn.dataset.months) $('kgMonthsInput').value = btn.dataset.months;
+          }
+          updateExpiryPreview();
+        });
+      });
+
+      $('kgMonthsInput').addEventListener('input', updateExpiryPreview);
+      $('kgSearchInput').addEventListener('input', renderLedger);
+      $('kgUseThisPcBtn').addEventListener('click', () => {
+        $('kgHwidInput').value = state.ownerHwid;
+      });
+
+      $('kgGenerateBtn').addEventListener('click', async () => {
+        const res = await window.keygenAPI.generateKey({
+          hwid: $('kgHwidInput').value.trim(),
+          customer: $('kgCustomerInput').value.trim(),
+          note: $('kgNoteInput').value.trim(),
+          plan: state.plan,
+          months: Number($('kgMonthsInput').value) || 1
+        });
+        if (!res || !res.ok) {
+          $('kgGeneratedKeyBox').textContent = `ข้อผิดพลาด: ${(res && res.error) || 'สร้างคีย์ไม่สำเร็จ'}`;
+          $('kgCopyKeyBtn').disabled = true;
+          $('kgCopyMsgBtn').disabled = true;
+          return;
+        }
+        state.lastGenerated = res;
+        state.issuedKeys = res.issuedKeys || [];
+        $('kgGeneratedKeyBox').textContent = res.key;
+        $('kgCopyKeyBtn').disabled = false;
+        $('kgCopyMsgBtn').disabled = false;
+        renderLedger();
+      });
+
+      $('kgCopyKeyBtn').addEventListener('click', async () => {
+        if (!state.lastGenerated) return;
+        await navigator.clipboard.writeText(state.lastGenerated.key);
+        $('kgCopyKeyBtn').textContent = 'คัดลอกคีย์แล้ว!';
+        setTimeout(() => { $('kgCopyKeyBtn').textContent = 'คัดลอกเฉพาะคีย์'; }, 1400);
+      });
+
+      $('kgCopyMsgBtn').addEventListener('click', async () => {
+        if (!state.lastGenerated) return;
+        const p = state.lastGenerated.payload;
+        const dur = p.plan === 'lifetime' ? 'ถาวร (Lifetime)' : `${p.months} เดือน (หมดอายุ ${fmtDate(p.exp)})`;
+        const text = [
+          `ProNaluedon Moto — License Key`,
+          `ลูกค้า: ${p.cust}`,
+          `HWID: ${p.hwid}`,
+          `แพ็กเกจ: ${dur}`,
+          `รหัสคีย์ (คัดลอกทั้งหมดไปวางในโปรแกรม):`,
+          state.lastGenerated.key
+        ].join('\n');
+        await navigator.clipboard.writeText(text);
+        $('kgCopyMsgBtn').textContent = 'คัดลอกข้อความแล้ว!';
+        setTimeout(() => { $('kgCopyMsgBtn').textContent = 'คัดลอกข้อความส่งแชทลูกค้า'; }, 1400);
+      });
+
+      $('kgVerifyBtn').addEventListener('click', async () => {
+        const res = await window.keygenAPI.verifyKey({ key: $('kgVerifyInput').value });
+        const out = $('kgVerifyResult');
+        if (!res || !res.valid) {
+          out.className = 'pill bad';
+          out.textContent = (res && res.error) || 'คีย์ไม่ถูกต้อง';
+          return;
+        }
+        out.className = 'pill ok';
+        const p = res.payload;
+        out.textContent = res.isLifetime
+          ? `ถูกต้อง ★ ถาวร | ${p.cust} (${p.hwid})`
+          : `ถูกต้อง เหลือ ${res.daysRemaining} วัน | ${p.cust} (${p.hwid})`;
+      });
+
+      window.addEventListener('DOMContentLoaded', async () => {
+        const info = await window.keygenAPI.init();
+        state.ownerHwid = info.ownerHwid || '';
+        state.issuedKeys = info.issuedKeys || [];
+        const privPill = $('privStatusPill');
+        if (info.hasPrivateKey) {
+          privPill.className = 'pill ok';
+          privPill.textContent = `Ed25519 Private Key พร้อม • ${info.ownerHwid}`;
+        } else {
+          privPill.className = 'pill bad';
+          privPill.textContent = 'ไม่พบ Private Key!';
+        }
+        updateExpiryPreview();
+        renderLedger();
+      });
+    }());
+  </script>
+</body>
+</html>

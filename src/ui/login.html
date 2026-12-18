@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>เข้าสู่ระบบ — ProNaluedon Moto Web</title>
+  <link rel="icon" type="image/svg+xml" href="/src/ui/assets/logo.svg" />
+  <link rel="icon" type="image/png" sizes="256x256" href="/src/ui/assets/icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&family=Prompt:wght@500;600;700&display=swap" />
+  <style>
+    :root {
+      --bg: #060913;
+      --panel: #111827;
+      --panel2: #0B1220;
+      --ink: #F8FAFC;
+      --mute: #94A3B8;
+      --line: rgba(148, 163, 184, 0.22);
+      --acc: #E11D48;
+      --acc-h: #BE123C;
+      --bad: #F87171;
+      --warn: #FBBF24;
+      --ok: #34D399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: 'Noto Sans Thai', 'Segoe UI', system-ui, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 82% 16%, rgba(225, 29, 72, 0.24), transparent 46%),
+        radial-gradient(circle at 18% 85%, rgba(56, 189, 248, 0.14), transparent 42%),
+        linear-gradient(155deg, #060913 0%, #0B1120 60%, #161229 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 440px;
+      background: rgba(17, 24, 39, 0.94);
+      border: 1px solid rgba(225, 29, 72, 0.42);
+      border-radius: 22px;
+      overflow: hidden;
+      box-shadow: 0 28px 72px rgba(0, 0, 0, 0.65);
+    }
+    .login-hero {
+      padding: 22px 24px;
+      background:
+        radial-gradient(circle at 88% 20%, rgba(225, 29, 72, 0.30) 0%, transparent 56%),
+        linear-gradient(135deg, #0B1120 0%, #111827 55%, #1E1B2E 100%);
+      border-bottom: 3px solid var(--acc);
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .login-hero img {
+      width: 64px;
+      height: 64px;
+      flex-shrink: 0;
+      filter: drop-shadow(0 8px 18px rgba(225, 29, 72, 0.45));
+    }
+    .login-hero h1 {
+      margin: 0;
+      font-family: 'Prompt', 'Noto Sans Thai', sans-serif;
+      font-size: 20px;
+      font-weight: 700;
+      color: #FFFFFF;
+    }
+    .login-hero p {
+      margin: 5px 0 0;
+      font-size: 13px;
+      color: #CBD5E1;
+      line-height: 1.45;
+    }
+    .login-body {
+      padding: 22px 24px 20px;
+      display: grid;
+      gap: 14px;
+    }
+    .notice-box {
+      padding: 10px 13px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 500;
+      line-height: 1.45;
+      display: none;
+    }
+    .notice-box.show { display: block; }
+    .notice-box.is-warn {
+      background: rgba(251, 191, 36, 0.14);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #FDE68A;
+    }
+    .notice-box.is-bad {
+      background: rgba(248, 113, 113, 0.14);
+      border: 1px solid rgba(248, 113, 113, 0.48);
+      color: #FECACA;
+    }
+    .notice-box.is-ok {
+      background: rgba(52, 211, 153, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      color: #A7F3D0;
+    }
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+    .field label {
+      font-size: 13px;
+      font-weight: 600;
+      color: #E2E8F0;
+    }
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--panel2);
+      color: var(--ink);
+      font-size: 14.5px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    input[type="text"]:focus,
+    input[type="password"]:focus {
+      border-color: var(--acc);
+      box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.22);
+    }
+    .toggle-pw {
+      position: absolute;
+      right: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #CBD5E1;
+      border-radius: 8px;
+      padding: 4px 9px;
+      font-size: 12px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .toggle-pw:hover { background: rgba(255, 255, 255, 0.15); }
+    .submit-btn {
+      margin-top: 4px;
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 12px;
+      background: var(--acc);
+      color: #FFFFFF;
+      font-size: 15px;
+      font-weight: 700;
+      font-family: 'Prompt', 'Noto Sans Thai', sans-serif;
+      cursor: pointer;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    .submit-btn:hover { background: var(--acc-h); }
+    .submit-btn:disabled { opacity: 0.6; cursor: wait; }
+    .login-footer {
+      padding: 12px 24px 16px;
+      border-top: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--mute);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pill-badge {
+      padding: 2px 9px;
+      border-radius: 99px;
+      background: rgba(225, 29, 72, 0.2);
+      border: 1px solid rgba(251, 113, 133, 0.45);
+      color: #FDA4AF;
+      font-size: 11px;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <main class="login-card">
+    <div class="login-hero">
+      <img src="/src/ui/assets/logo.svg" alt="ProNaluedon Moto" width="64" height="64" />
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <h1>ProNaluedon Moto Web</h1>
+          <span class="pill-badge">เฉพาะสมาชิก</span>
+        </div>
+        <p>กรุณาเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่านที่ได้รับจากแอดมิน</p>
+      </div>
+    </div>
+
+    <form class="login-body" id="loginForm" autocomplete="on">
+      <div class="notice-box" id="noticeBox" role="alert"></div>
+
+      <div class="field">
+        <label for="usernameInput">ชื่อผู้ใช้ (Username)</label>
+        <input type="text" id="usernameInput" name="username" placeholder="เช่น admin หรือ somchai" autocomplete="username" required autofocus />
+      </div>
+
+      <div class="field">
+        <label for="passwordInput">รหัสผ่าน (Password)</label>
+        <div class="input-wrap">
+          <input type="password" id="passwordInput" name="password" placeholder="กรอกรหัสผ่าน..." autocomplete="current-password" required style="padding-right:64px;" />
+          <button type="button" class="toggle-pw" id="togglePwBtn">แสดง</button>
+        </div>
+      </div>
+
+      <button type="submit" class="submit-btn" id="loginBtn">เข้าสู่ระบบ →</button>
+    </form>
+
+    <div class="login-footer">
+      <span>ป้องกันการแชร์รหัสข้ามเครื่องอัตโนมัติ</span>
+      <span>ProNaluedon Moto Security</span>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const form = document.getElementById('loginForm');
+      const userEl = document.getElementById('usernameInput');
+      const passEl = document.getElementById('passwordInput');
+      const btnEl = document.getElementById('loginBtn');
+      const noticeEl = document.getElementById('noticeBox');
+      const toggleBtn = document.getElementById('togglePwBtn');
+
+      function showNotice(msg, kind) {
+        if (!msg) {
+          noticeEl.className = 'notice-box';
+          noticeEl.textContent = '';
+          return;
+        }
+        noticeEl.className = 'notice-box show ' + (kind || 'is-bad');
+        noticeEl.textContent = msg;
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const reason = params.get('reason') || '';
+      const rawNext = params.get('next') || '';
+      const safeNext = rawNext === '/admin' ? '/admin' : '/src/ui/index.html';
+
+      if (reason === 'kicked') {
+        showNotice('เซสชันสิ้นสุดลง — บัญชีนี้ถูกเข้าสู่ระบบจากเครื่องอื่น หรือถูกแอดมินสั่งออกจากระบบ', 'is-warn');
+      } else if (reason === 'expired') {
+        showNotice('บัญชีของคุณหมดอายุการใช้งานแล้ว กรุณาติดต่อแอดมินเพื่อต่ออายุ', 'is-bad');
+      } else if (reason === 'disabled') {
+        showNotice('บัญชีนี้ถูกปิดการใช้งาน กรุณาติดต่อแอดมิน', 'is-bad');
+      } else if (reason === 'logged_out') {
+        showNotice('ออกจากระบบเรียบร้อยแล้ว', 'is-ok');
+      }
+
+      toggleBtn.addEventListener('click', () => {
+        const isPw = passEl.type === 'password';
+        passEl.type = isPw ? 'text' : 'password';
+        toggleBtn.textContent = isPw ? 'ซ่อน' : 'แสดง';
+      });
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const username = userEl.value.trim();
+        const password = passEl.value;
+        if (!username || !password) {
+          showNotice('กรุณากรอกชื่อผู้ใช้และรหัสผ่านให้ครบถ้วน', 'is-bad');
+          return;
+        }
+        btnEl.disabled = true;
+        btnEl.textContent = 'กำลังตรวจสอบ...';
+        showNotice('');
+        try {
+          const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            showNotice(data.error || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', 'is-bad');
+            return;
+          }
+          if (safeNext === '/admin' && data.user && data.user.role === 'admin') {
+            window.location.replace('/admin');
+          } else {
+            window.location.replace('/src/ui/index.html');
+          }
+        } catch (err) {
+          showNotice('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้: ' + err.message, 'is-bad');
+        } finally {
+          btnEl.disabled = false;
+          btnEl.textContent = 'เข้าสู่ระบบ →';
+        }
+      });
+    }());
+  </script>
+</body>
+</html>

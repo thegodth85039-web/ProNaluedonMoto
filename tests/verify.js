@@ -814,17 +814,17 @@ async function runTests() {
   }
 
   console.log('13. Testing ReleaseConfig & In-App Auto-Updater dev-mode safety...');
-  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.3.0');
-  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.3.0'), 'ProNaluedon-Moto-Setup-1.3.0.exe');
+  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.4.0');
+  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.4.0'), 'ProNaluedon-Moto-Setup-1.4.0.exe');
   assert.strictEqual(ReleaseConfig.isGithubConfigured('YOUR_GITHUB_USERNAME', 'ProNaluedon-Moto'), false);
   assert.strictEqual(ReleaseConfig.isGithubConfigured('somchai', 'ProNaluedon-Moto'), true);
   assert.strictEqual(
     ReleaseConfig.getGithubReleasesPageUrl('somchai', 'ProNaluedon-Moto'),
     'https://github.com/somchai/ProNaluedon-Moto/releases'
   );
-  assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 4);
+  assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 5);
 
-  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.3.0' }, () => null);
+  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.4.0' }, () => null);
   assert.strictEqual(mockDevState.phase, 'dev');
   assert.strictEqual(mockDevState.isPackaged, false);
   const devCheckRes = await AppUpdater.checkForUpdates();
@@ -990,6 +990,19 @@ async function runTests() {
     LicenseCrypto.verifyLicenseKey(key1m.key, testHwid, { publicKeyPem: PUBLIC_KEY_PEM, nowMs: baseNow + 10000, maxSeenTimeMs: baseNow + 10 * 86400000 }).reasonCode,
     'clock_tampered'
   );
+
+  // HWID v2 (PND2) reset checks: legacy PND1 keys MUST be rejected with legacy_key_revoked
+  assert.strictEqual(LicenseCrypto.HWID_VERSION, 2);
+  assert.strictEqual(LicenseCrypto.KEY_PREFIX, 'PND2');
+  assert.ok(keyLife.key.startsWith('PND2.'), 'Newly signed keys must use PND2 prefix');
+  const legacyRes = LicenseCrypto.verifyLicenseKey('PND1.eyJ2IjoxfQ.dGVzdA', testHwid, { publicKeyPem: PUBLIC_KEY_PEM });
+  assert.strictEqual(legacyRes.valid, false);
+  assert.strictEqual(legacyRes.reasonCode, 'legacy_key_revoked');
+
+  // Verify Download .exe tab is strictly web-only (hidden in Desktop app)
+  const indexHtmlSrc = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+  assert.ok(/class="nv web-only"\s+data-tab="download"/.test(indexHtmlSrc), 'Download .exe nav button must have web-only class');
+  assert.ok(/class="tab-pane web-only"\s+id="tab-download"/.test(indexHtmlSrc), 'Download .exe tab pane must have web-only class');
 
   // Semver comparison checks
   assert.strictEqual(AppUpdater.compareSemver('1.2.1', '1.2.0'), 1);
@@ -1936,6 +1949,100 @@ async function runTests() {
     assert.strictEqual(symApply.updatedCells, symLow.cellCount);
     const afterSym = Cuw.readTable(thFuelWork, thFuel2).values[sampleCell.row][sampleCell.col];
     assert.ok(afterSym > sampleCell.currentVal && afterSym <= sampleCell.currentVal * 1.05);
+  }
+
+  // Suite 26: Admin HWID Key Generator (Ed25519) & Broadcast Announcements Targeting
+  console.log('26. Testing Admin HWID Keygen (Ed25519) & Broadcast Announcements...');
+  {
+    const os = require('os');
+    const fs = require('fs');
+    const path = require('path');
+    const AdminExtras = require('../src/server/adminExtras');
+    const LicenseCrypto = require('../src/core/licenseCrypto');
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pnd-admin-extras-'));
+    try {
+      const kp = LicenseCrypto.generateKeyPairPem();
+      const privFile = path.join(tmpDir, 'license-private.pem');
+      fs.writeFileSync(privFile, kp.privateKeyPem, 'utf8');
+
+      const extras = AdminExtras.createAdminExtras({
+        privateKeyPath: privFile,
+        keysHistoryPath: path.join(tmpDir, 'hwid-keys.json'),
+        announcementsPath: path.join(tmpDir, 'announcements.json')
+      });
+
+      assert.strictEqual(extras.isPrivateKeyReady(), true);
+
+      // Monthly HWID key
+      const mRes = extras.generateHwidKey({
+        hwid: 'PND-9729-4012-341D-CEB0',
+        customer: 'ช่างเอก บางใหญ่',
+        plan: 'months',
+        months: 3,
+        note: 'โอนแล้ว',
+        createdBy: 'admin'
+      });
+      assert.strictEqual(mRes.ok, true);
+      assert.strictEqual(mRes.record.isLifetime, false);
+      assert.strictEqual(mRes.record.months, 3);
+      const mVerify = LicenseCrypto.verifyLicenseKey(mRes.record.key, 'PND-9729-4012-341D-CEB0', {
+        publicKeyPem: kp.publicKeyPem
+      });
+      assert.strictEqual(mVerify.valid, true);
+      assert.strictEqual(mVerify.isLifetime, false);
+
+      // Wrong HWID must fail verification
+      const wrongVerify = LicenseCrypto.verifyLicenseKey(mRes.record.key, 'PND-1111-2222-3333-4444', {
+        publicKeyPem: kp.publicKeyPem
+      });
+      assert.strictEqual(wrongVerify.valid, false);
+
+      // Lifetime HWID key
+      const lRes = extras.generateHwidKey({
+        hwid: 'pnd-aaaa-bbbb-cccc-dddd',
+        customer: 'ร้านทดสอบ',
+        plan: 'lifetime',
+        createdBy: 'admin'
+      });
+      assert.strictEqual(lRes.ok, true);
+      assert.strictEqual(lRes.record.isLifetime, true);
+      const lVerify = LicenseCrypto.verifyLicenseKey(lRes.record.key, 'PND-AAAA-BBBB-CCCC-DDDD', {
+        publicKeyPem: kp.publicKeyPem
+      });
+      assert.strictEqual(lVerify.valid, true);
+      assert.strictEqual(lVerify.isLifetime, true);
+
+      assert.strictEqual(extras.listHwidKeys().keys.length, 2);
+      assert.strictEqual(extras.deleteHwidKey(lRes.record.id).ok, true);
+      assert.strictEqual(extras.listHwidKeys().keys.length, 1);
+
+      // Announcements targeting: all, web, desktop, user, hwid
+      const aAll = extras.createAnnouncement({ title: 'อัปเดตใหม่', message: 'v1.3.1 ออกแล้ว', level: 'info', targetType: 'all', expiresHours: 24 });
+      const aDesk = extras.createAnnouncement({ title: 'เฉพาะ Desktop', message: 'รีสตาร์ทแอป', level: 'urgent', targetType: 'desktop', linkUrl: 'https://example.com/dl' });
+      const aWeb = extras.createAnnouncement({ title: 'เฉพาะ Web', message: 'รีเฟรชหน้า', level: 'important', targetType: 'web' });
+      const aUser = extras.createAnnouncement({ title: 'ถึง shop_ek', message: 'ใกล้หมดอายุ', level: 'important', targetType: 'user', targetValue: 'shop_ek' });
+      const aHwid = extras.createAnnouncement({ title: 'ถึงเครื่องเฉพาะ', message: 'คีย์ต่ออายุพร้อมแล้ว', level: 'urgent', targetType: 'hwid', targetValue: 'PND-9729-4012-341D-CEB0' });
+      assert.ok(aAll.ok && aDesk.ok && aWeb.ok && aUser.ok && aHwid.ok);
+
+      const deskMatch = extras.getActiveAnnouncementsForClient({ platform: 'desktop', hwid: 'PND-9729-4012-341D-CEB0' });
+      assert.strictEqual(deskMatch.announcements.length, 3); // all + desktop + hwid
+
+      const deskOther = extras.getActiveAnnouncementsForClient({ platform: 'desktop', hwid: 'PND-0000-0000-0000-0000' });
+      assert.strictEqual(deskOther.announcements.length, 2); // all + desktop
+
+      const webUserMatch = extras.getActiveAnnouncementsForClient({ platform: 'web', username: 'shop_ek' });
+      assert.strictEqual(webUserMatch.announcements.length, 3); // all + web + user
+
+      // Toggle off & delete
+      assert.strictEqual(extras.toggleAnnouncement(aDesk.announcement.id, false).ok, true);
+      const deskAfterOff = extras.getActiveAnnouncementsForClient({ platform: 'desktop', hwid: 'PND-0000-0000-0000-0000' });
+      assert.strictEqual(deskAfterOff.announcements.length, 1);
+      assert.strictEqual(extras.deleteAnnouncement(aAll.announcement.id).ok, true);
+      assert.strictEqual(extras.listAnnouncements().announcements.length, 4);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   }
 
   console.log('ALL TESTS PASSED!');

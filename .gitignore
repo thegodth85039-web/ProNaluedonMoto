@@ -4,6 +4,7 @@ dist-web/
 private-keys/
 data/garage.json
 data/ecm-library/
+data/announcements.json
 *.log
 ios/App/Pods/
 ios/App/build/

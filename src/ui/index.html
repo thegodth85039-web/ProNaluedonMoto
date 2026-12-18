@@ -13,7 +13,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=28" />
   <link rel="icon" type="image/png" sizes="256x256" href="assets/icon.png?v=28" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600&family=Prompt:wght@500;600&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=40" />
+  <link rel="stylesheet" href="styles.css?v=42" />
 </head>
 <body>
   <header class="topbar">
@@ -31,7 +31,7 @@
         <button type="button" class="nv" data-tab="health">สุขภาพรถ</button>
         <button type="button" class="nv" data-tab="garage">สมุดรถ</button>
         <button type="button" class="nv" data-tab="settings">เชื่อมต่อสาย</button>
-        <button type="button" class="nv" data-tab="download">ดาวน์โหลด .exe</button>
+        <button type="button" class="nv web-only" data-tab="download">ดาวน์โหลด .exe</button>
         <button type="button" class="nv" data-tab="tune">เขียน/จูนไฟล์ (.bin/.xdf)</button>
       </nav>
 
@@ -53,13 +53,28 @@
         <button type="button" class="btn sm web-only hidden" id="webLogoutBtn">ออกจากระบบ</button>
         <button type="button" class="btn sm update-top-btn" id="topbarUpdateBtn" title="ดูเวอร์ชันปัจจุบัน แนะนำการอัปเดต และเช็กอัปเดตโปรแกรม">
           <span class="upd-dot hidden" id="topbarUpdateDot"></span>
-          <span id="topbarUpdateLabel">v1.3.0 • อัปเดต</span>
+          <span id="topbarUpdateLabel">v1.4.0 • อัปเดต</span>
         </button>
         <button type="button" class="btn sm" id="themeToggleBtn">โหมดมืด</button>
         <button type="button" class="btn p sm" id="quickConnectBtn">เชื่อมต่อสาย</button>
       </div>
     </div>
   </header>
+
+  <!-- Admin Broadcast Announcement Banner (Desktop & Web) -->
+  <div class="admin-notice-banner is-info hidden" id="adminNoticeBanner" role="status" aria-live="polite">
+    <div class="admin-notice-inner">
+      <div class="admin-notice-copy">
+        <span class="admin-notice-badge" id="adminNoticeLevelBadge">ประกาศ</span>
+        <strong id="adminNoticeTitle">-</strong>
+        <span class="admin-notice-msg" id="adminNoticeMsg"></span>
+      </div>
+      <div class="row" style="gap:8px; flex-wrap:wrap; flex-shrink:0;">
+        <button type="button" class="btn sm hidden" id="adminNoticeLinkBtn">เปิดลิงก์ ↗</button>
+        <button type="button" class="btn sm" id="adminNoticeDismissBtn" title="ซ่อนประกาศนี้">รับทราบ / ปิด</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Desktop-Only License Expiring-Soon Banner (<= 7 days) -->
   <div class="update-banner license-expiry-banner desktop-only hidden" id="licenseExpiryBanner" role="status">
@@ -669,8 +684,20 @@
             <h2>ประวัติการแจ้งเตือน</h2>
             <button type="button" class="btn sm" id="clearAlertHistoryBtn">ล้างประวัติ</button>
           </div>
-          <div class="stack" id="alertHistoryList">
-            <span class="muted">ยังไม่มีประวัติแจ้งเตือน</span>
+          <div class="stack" id="adminAnnSection" style="gap:8px; margin-bottom:12px;">
+            <div class="row" style="justify-content:space-between; align-items:center;">
+              <strong style="font-size:13px;">📣 ประกาศแจ้งเตือนจากแอดมิน</strong>
+              <button type="button" class="btn sm" id="refreshAdminAnnBtn">เช็กประกาศใหม่</button>
+            </div>
+            <div class="stack" id="adminAnnList" style="gap:8px;">
+              <span class="muted" style="font-size:12.5px;">ไม่มีประกาศแจ้งเตือนจากแอดมินในขณะนี้</span>
+            </div>
+          </div>
+          <div style="border-top:1px solid var(--border); padding-top:10px;">
+            <strong style="font-size:13px; display:block; margin-bottom:6px;">แจ้งเตือนค่าเซนเซอร์รถ</strong>
+            <div class="stack" id="alertHistoryList">
+              <span class="muted">ยังไม่มีประวัติแจ้งเตือน</span>
+            </div>
           </div>
         </div>
       </div>
@@ -704,7 +731,7 @@
     </section>
 
     <!-- Download Center Tab (Web & Desktop) -->
-    <section class="tab-pane" id="tab-download">
+    <section class="tab-pane web-only" id="tab-download">
       <div class="card dl-hero">
         <div class="dl-hero-left">
           <img src="assets/logo.svg?v=28" alt="ProNaluedon Moto" class="dl-hero-logo" width="76" height="76" />
@@ -1548,7 +1575,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="lockTitle">ProNaluedon Moto — ล็อกอินด้วยรหัสเครื่อง (HWID)</h2>
-            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.3.0</span>
+            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.4.0</span>
           </div>
           <p>คัดลอกรหัส HWID เครื่องของคุณส่งให้แอดมินเพื่อขอรับ License Key (รายเดือน หรือ ถาวร)</p>
         </div>
@@ -1568,7 +1595,7 @@
 
         <div class="field">
           <label for="lockKeyInput">วางรหัส License Key ที่ได้รับจากแอดมิน</label>
-          <textarea id="lockKeyInput" rows="3" class="mono" placeholder="PND1...." style="resize:vertical;"></textarea>
+          <textarea id="lockKeyInput" rows="3" class="mono" placeholder="PND2...." style="resize:vertical;"></textarea>
         </div>
 
         <div class="lock-error-box hidden" id="lockErrorMsg" role="alert"></div>
@@ -1620,7 +1647,7 @@
         <div class="field">
           <label for="licRenewInput">ต่ออายุ / เปลี่ยน License Key ใหม่</label>
           <div class="row">
-            <input type="text" id="licRenewInput" class="mono" placeholder="วางคีย์ใหม่ PND1...." style="flex:1;" />
+            <input type="text" id="licRenewInput" class="mono" placeholder="วางคีย์ใหม่ PND2...." style="flex:1;" />
             <button type="button" class="btn p" id="licRenewBtn">ยืนยันต่ออายุ</button>
           </div>
         </div>
@@ -1641,7 +1668,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="updModalTitle">ศูนย์อัปเดตและเวอร์ชันโปรแกรม</h2>
-            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.3.0</span>
+            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.4.0</span>
           </div>
           <p id="updModalSubtitle">ตรวจสอบเวอร์ชันล่าสุด แนะนำการอัปเดต และอัปเกรดภายในโปรแกรมอัตโนมัติ</p>
         </div>
@@ -1651,7 +1678,7 @@
         <div class="upd-ver-compare">
           <div class="lic-info-cell">
             <span>เวอร์ชันที่ติดตั้งอยู่</span>
-            <strong class="mono" id="updModalCurVer">v1.3.0</strong>
+            <strong class="mono" id="updModalCurVer">v1.4.0</strong>
           </div>
           <div class="lic-info-cell">
             <span>เวอร์ชันล่าสุดที่พบ</span>
@@ -1683,7 +1710,7 @@
         </div>
 
         <details class="pf-registered-details desktop-only" id="updCustomUrlDetails">
-          <summary class="muted" style="cursor:pointer; font-size:12.5px;">ตั้งค่า URL เซิร์ฟเวอร์เช็กอัปเดตกำหนดเอง (LAN / Cloudflare / Hosting)</summary>
+          <summary class="muted" style="cursor:pointer; font-size:12.5px;">ตั้งค่า URL เซิร์ฟเวอร์เช็กอัปเดตและรับแจ้งเตือนจากแอดมิน (LAN / Cloudflare / Hosting)</summary>
           <div class="row" style="margin-top:8px; gap:8px;">
             <input type="text" id="updCustomUrlInput" placeholder="เช่น http://192.168.1.184:3000 หรือ https://your-domain.com" style="flex:1;" />
             <button type="button" class="btn sm" id="updSaveUrlBtn">บันทึก URL</button>
@@ -2044,23 +2071,44 @@
     </div>
   </div>
 
+  <!-- Urgent Admin Broadcast Popup Modal (Desktop & Web) -->
+  <div class="welcome-modal-backdrop hidden" id="adminUrgentModal" role="dialog" aria-modal="true" aria-labelledby="adminUrgentTitle">
+    <div class="welcome-modal admin-urgent-modal">
+      <div class="admin-urgent-hero">
+        <span class="admin-urgent-icon" aria-hidden="true">📣</span>
+        <div>
+          <span class="admin-urgent-kicker">ประกาศด่วนจากผู้ดูแลระบบ • PRONALUEDON MOTO</span>
+          <h2 id="adminUrgentTitle" style="margin:2px 0 0;">ประกาศด่วน</h2>
+        </div>
+      </div>
+      <div class="welcome-body" style="padding:18px 22px; gap:12px;">
+        <div class="admin-urgent-message" id="adminUrgentMessage">-</div>
+        <div class="muted" id="adminUrgentMeta" style="font-size:12px;"></div>
+      </div>
+      <div class="welcome-footer" style="padding:12px 22px 16px;">
+        <button type="button" class="btn sm hidden" id="adminUrgentLinkBtn">เปิดลิงก์รายละเอียด ↗</button>
+        <button type="button" class="btn p" id="adminUrgentAckBtn">รับทราบ</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toastBox" role="status" aria-live="polite"></div>
 
-  <script src="../core/thaiDictionary.js?v=40"></script>
-  <script src="../core/obdProtocol.js?v=40"></script>
-  <script src="../core/elmBleTransport.js?v=40"></script>
-  <script src="../core/simulator.js?v=40"></script>
-  <script src="../core/diagnosticsEngine.js?v=40"></script>
-  <script src="../core/xdfParser.js?v=40"></script>
-  <script src="../core/cuwParser.js?v=40"></script>
-  <script src="../core/hondaRom.js?v=40"></script>
-  <script src="../core/hondaEcuDb.js?v=40"></script>
-  <script src="../core/releaseConfig.js?v=40"></script>
-  <script src="../core/tuneEditorEngine.js?v=40"></script>
-  <script src="../core/webKlineFlasher.js?v=40"></script>
-  <script src="charts.js?v=40"></script>
-  <script src="webBridge.js?v=40"></script>
-  <script src="app.js?v=40"></script>
-  <script src="mapEditor.js?v=40"></script>
+  <script src="../core/thaiDictionary.js?v=42"></script>
+  <script src="../core/obdProtocol.js?v=42"></script>
+  <script src="../core/elmBleTransport.js?v=42"></script>
+  <script src="../core/simulator.js?v=42"></script>
+  <script src="../core/diagnosticsEngine.js?v=42"></script>
+  <script src="../core/xdfParser.js?v=42"></script>
+  <script src="../core/cuwParser.js?v=42"></script>
+  <script src="../core/hondaRom.js?v=42"></script>
+  <script src="../core/hondaEcuDb.js?v=42"></script>
+  <script src="../core/releaseConfig.js?v=42"></script>
+  <script src="../core/tuneEditorEngine.js?v=42"></script>
+  <script src="../core/webKlineFlasher.js?v=42"></script>
+  <script src="charts.js?v=42"></script>
+  <script src="webBridge.js?v=42"></script>
+  <script src="app.js?v=42"></script>
+  <script src="mapEditor.js?v=42"></script>
 </body>
 </html>

@@ -20,6 +20,8 @@ async function withPowerSaveBlock(fn) {
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
+const http = require('http');
+const https = require('https');
 const { execFile } = require('child_process');
 const ftdiFlasher = require('./src/main/ftdiFlasher');
 const appUpdater = require('./src/main/autoUpdater');
@@ -1296,4 +1298,102 @@ ipcMain.handle('ecmLibrary:upload', (_event, payload = {}) => {
 
 ipcMain.handle('ecmLibrary:delete', (_event, payload = {}) => {
   return getDesktopEcmLibrary().deleteLibraryFile(payload);
+});
+
+// ---------- Admin Broadcast Announcements Fetcher (Desktop -> Server) ----------
+function fetchJsonWithTimeout(targetUrl, timeoutMs = 4000) {
+  return new Promise((resolve) => {
+    let parsed;
+    try {
+      parsed = new URL(targetUrl);
+    } catch (_) {
+      resolve(null);
+      return;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      resolve(null);
+      return;
+    }
+    const mod = parsed.protocol === 'https:' ? https : http;
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+    const req = mod.get(parsed, {
+      timeout: timeoutMs,
+      headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' }
+    }, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        done(null);
+        return;
+      }
+      let raw = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        raw += chunk;
+        if (raw.length > 512 * 1024) {
+          req.destroy();
+          done(null);
+        }
+      });
+      res.on('end', () => {
+        try {
+          done(JSON.parse(raw));
+        } catch (_) {
+          done(null);
+        }
+      });
+    });
+    req.on('timeout', () => {
+      req.destroy();
+      done(null);
+    });
+    req.on('error', () => done(null));
+  });
+}
+
+ipcMain.handle('announcements:fetch', async () => {
+  const updState = appUpdater.getUpdateState() || {};
+  const candidates = [];
+  if (updState.customServerUrl && /^https?:\/\//i.test(String(updState.customServerUrl).trim())) {
+    candidates.push(String(updState.customServerUrl).trim().replace(/\/+$/, ''));
+  }
+  const defaultUrl = String(ReleaseConfig.DEFAULT_NOTIFY_SERVER_URL || 'http://127.0.0.1:3000').trim().replace(/\/+$/, '');
+  if (defaultUrl && !candidates.includes(defaultUrl)) {
+    candidates.push(defaultUrl);
+  }
+
+  let hwid = '';
+  try {
+    const info = licenseManager.getMachineHwid();
+    hwid = (info && info.hwid) ? String(info.hwid) : '';
+  } catch (_) {}
+
+  for (const base of candidates) {
+    const url = `${base}/api/announcements?platform=desktop&hwid=${encodeURIComponent(hwid)}`;
+    const data = await fetchJsonWithTimeout(url, 4000);
+    if (data && data.ok && Array.isArray(data.announcements)) {
+      return {
+        ok: true,
+        serverUrl: base,
+        serverTime: data.serverTime || Date.now(),
+        announcements: data.announcements
+      };
+    }
+  }
+  return { ok: false, serverUrl: candidates[0] || '', announcements: [] };
+});
+
+ipcMain.handle('system:openExternal', async (_event, url) => {
+  const clean = String(url || '').trim();
+  if (!/^https?:\/\//i.test(clean)) return { ok: false, error: 'Invalid URL' };
+  try {
+    await shell.openExternal(clean);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
 });

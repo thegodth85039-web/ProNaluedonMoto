@@ -5855,3 +5855,125 @@ body.tune-full-width main {
     max-height: 300px;
   }
 }
+
+/* ==================== Admin Broadcast Notification Banner & Modal ==================== */
+.admin-notice-banner {
+  border-bottom: 1px solid var(--border);
+  padding: 9px 18px;
+  font-size: 13.5px;
+  transition: background 0.2s ease;
+}
+
+.admin-notice-banner.is-info {
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.14), rgba(56, 189, 248, 0.08));
+  border-bottom-color: rgba(14, 165, 233, 0.35);
+}
+
+.admin-notice-banner.is-important {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.18), rgba(251, 191, 36, 0.1));
+  border-bottom-color: rgba(245, 158, 11, 0.45);
+}
+
+.admin-notice-banner.is-urgent {
+  background: linear-gradient(90deg, rgba(225, 29, 72, 0.22), rgba(239, 68, 68, 0.12));
+  border-bottom-color: rgba(225, 29, 72, 0.5);
+}
+
+.admin-notice-inner {
+  max-width: 1440px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-notice-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.admin-notice-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fff;
+  background: #0284c7;
+}
+
+.admin-notice-banner.is-important .admin-notice-badge {
+  background: #d97706;
+}
+
+.admin-notice-banner.is-urgent .admin-notice-badge {
+  background: #e11d48;
+}
+
+.admin-notice-msg {
+  color: var(--ink);
+  opacity: 0.92;
+}
+
+.admin-ann-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface2, var(--panel2));
+  display: grid;
+  gap: 4px;
+}
+
+.admin-ann-item.is-important {
+  border-left: 3.5px solid #f59e0b;
+}
+
+.admin-ann-item.is-urgent {
+  border-left: 3.5px solid #e11d48;
+}
+
+.admin-ann-item.is-info {
+  border-left: 3.5px solid #0ea5e9;
+}
+
+.admin-urgent-modal {
+  max-width: 540px;
+  border: 1px solid rgba(225, 29, 72, 0.5);
+}
+
+.admin-urgent-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 22px;
+  background: linear-gradient(135deg, #4c0519 0%, #881337 55%, #be123c 100%);
+  color: #fff;
+}
+
+.admin-urgent-icon {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.admin-urgent-kicker {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #fecdd3;
+}
+
+.admin-urgent-message {
+  font-size: 14.5px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

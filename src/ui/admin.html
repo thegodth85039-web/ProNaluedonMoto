@@ -94,6 +94,95 @@
     .btn.danger { border-color: rgba(239, 68, 68, 0.45); color: #FCA5A5; background: rgba(239, 68, 68, 0.12); }
     .btn.danger:hover { background: rgba(239, 68, 68, 0.24); }
     .btn.ok { border-color: rgba(16, 185, 129, 0.45); color: #6EE7B7; background: rgba(16, 185, 129, 0.12); }
+    .btn.ok:hover { background: rgba(16, 185, 129, 0.22); }
+    .admin-tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 6px;
+      border-radius: 14px;
+      background: rgba(17, 24, 39, 0.85);
+      border: 1px solid var(--line);
+    }
+    .admin-tab-btn {
+      flex: 1 1 180px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--mute);
+      font-size: 14px;
+      font-weight: 700;
+      font-family: 'Prompt', 'Noto Sans Thai', sans-serif;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .admin-tab-btn:hover {
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .admin-tab-btn.active {
+      color: #fff;
+      background: linear-gradient(135deg, rgba(225, 29, 72, 0.92), rgba(190, 18, 60, 0.92));
+      border-color: rgba(251, 113, 133, 0.45);
+      box-shadow: 0 6px 18px rgba(225, 29, 72, 0.24);
+    }
+    .tab-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 22px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.14);
+      color: inherit;
+    }
+    .admin-pane {
+      display: none;
+      gap: 16px;
+    }
+    .admin-pane.active {
+      display: grid;
+    }
+    .warn-banner {
+      padding: 12px 15px;
+      border-radius: 12px;
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      background: rgba(245, 158, 11, 0.12);
+      color: #FDE68A;
+      font-size: 13px;
+      display: none;
+    }
+    .warn-banner.show { display: block; }
+    .lv-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 99px;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .lv-info { background: rgba(56, 189, 248, 0.18); color: #7DD3FC; }
+    .lv-important { background: rgba(245, 158, 11, 0.2); color: #FCD34D; }
+    .lv-urgent { background: rgba(239, 68, 68, 0.22); color: #FCA5A5; }
+    .key-preview {
+      word-break: break-all;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(2, 6, 23, 0.72);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #A7F3D0;
+      font-size: 12.5px;
+      line-height: 1.5;
+    }
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -234,7 +323,7 @@
         <img src="/src/ui/assets/logo.svg" alt="ProNaluedon Moto" width="40" height="40" />
         <div>
           <h1>ProNaluedon Moto — Web Admin</h1>
-          <span>จัดการรหัสเข้าสู่ระบบเว็บ วันหมดอายุ และจำกัดจำนวนเครื่องต่อบัญชี</span>
+          <span>จัดการผู้ใช้เว็บ • สร้าง Key HWID (Ed25519) • แจ้งเตือนผู้ใช้งานแอปและเว็บ</span>
         </div>
       </div>
       <div class="row">
@@ -246,6 +335,23 @@
   </header>
 
   <main class="wrap">
+    <nav class="admin-tabs" role="tablist" aria-label="หมวดจัดการระบบแอดมิน">
+      <button type="button" class="admin-tab-btn active" data-admin-tab="users" role="tab" aria-selected="true">
+        <span>👥 ผู้ใช้เว็บ</span>
+        <span class="tab-badge" id="tabBadgeUsers">0</span>
+      </button>
+      <button type="button" class="admin-tab-btn" data-admin-tab="hwid" role="tab" aria-selected="false">
+        <span>🔑 สร้าง Key HWID</span>
+        <span class="tab-badge" id="tabBadgeHwid">0</span>
+      </button>
+      <button type="button" class="admin-tab-btn" data-admin-tab="announce" role="tab" aria-selected="false">
+        <span>📣 แจ้งเตือนผู้ใช้งาน</span>
+        <span class="tab-badge" id="tabBadgeAnn">0</span>
+      </button>
+    </nav>
+
+    <!-- TAB 1: WEB USERS -->
+    <div id="adminTabUsers" class="admin-pane active">
     <section class="kpi-grid">
       <div class="kpi-card"><span>ผู้ใช้ทั้งหมด</span><strong id="kpiTotal">0</strong></div>
       <div class="kpi-card"><span>สิทธิ์ใช้งานปกติ</span><strong id="kpiActive" style="color:var(--ok);">0</strong></div>
@@ -348,6 +454,177 @@
         </table>
       </div>
     </section>
+    </div>
+
+    <!-- TAB 2: HWID LICENSE KEY GENERATOR -->
+    <div id="adminTabHwidKeys" class="admin-pane">
+      <div class="warn-banner" id="hwidPrivKeyWarn">
+        ⚠️ ไม่พบไฟล์กุญแจส่วนตัว <span class="mono">private-keys/license-private.pem</span> บนเครื่องเซิร์ฟเวอร์ — จะไม่สามารถเซ็นสร้าง Key HWID ใหม่ได้จนกว่าไฟล์กุญแจจะอยู่ครบ
+      </div>
+
+      <section class="kpi-grid">
+        <div class="kpi-card"><span>Key ที่ออกทั้งหมด</span><strong id="kpiHwidTotal">0</strong></div>
+        <div class="kpi-card"><span>คีย์ถาวร (Lifetime)</span><strong id="kpiHwidLife" style="color:#6EE7B7;">0</strong></div>
+        <div class="kpi-card"><span>คีย์รายเดือนที่ยังใช้งานได้</span><strong id="kpiHwidActive" style="color:#38BDF8;">0</strong></div>
+        <div class="kpi-card"><span>คีย์ที่หมดอายุแล้ว</span><strong id="kpiHwidExpired" style="color:var(--warn);">0</strong></div>
+      </section>
+
+      <section class="card">
+        <h2>🔑 สร้าง Key HWID สำหรับโปรแกรม Desktop (เซ็น Ed25519 ออฟไลน์)</h2>
+        <form id="createHwidKeyForm">
+          <div class="form-grid">
+            <div class="field" style="grid-column: span 2;">
+              <label for="hwidInput">รหัสเครื่อง (HWID)* — วางจากหน้าล็อกอินโปรแกรมลูกค้า</label>
+              <input type="text" id="hwidInput" class="mono" placeholder="PND-9729-4012-341D-CEB0" required />
+            </div>
+            <div class="field">
+              <label for="hwidCustomer">ชื่อลูกค้า / ชื่อร้าน</label>
+              <input type="text" id="hwidCustomer" placeholder="เช่น ช่างเอก บางใหญ่" />
+            </div>
+            <div class="field">
+              <label for="hwidPlan">ระยะเวลาใช้งาน</label>
+              <select id="hwidPlan">
+                <option value="1">ราย 1 เดือน</option>
+                <option value="3">ราย 3 เดือน</option>
+                <option value="6">ราย 6 เดือน</option>
+                <option value="12">ราย 12 เดือน (1 ปี)</option>
+                <option value="lifetime" selected>ถาวร (Lifetime)</option>
+                <option value="custom">กำหนดเดือนเอง...</option>
+              </select>
+            </div>
+            <div class="field" id="hwidCustomMonthsWrap" style="display:none;">
+              <label for="hwidCustomMonths">จำนวนเดือน (1–120)</label>
+              <input type="number" id="hwidCustomMonths" min="1" max="120" value="2" />
+            </div>
+            <div class="field" style="grid-column: span 2;">
+              <label for="hwidNote">หมายเหตุ (บันทึกภายใน)</label>
+              <input type="text" id="hwidNote" placeholder="เช่น โอนแล้ว / เครื่องหลักร้าน / ต่ออายุรอบ 2" />
+            </div>
+          </div>
+          <div class="row" style="margin-top:14px; justify-content:flex-end;">
+            <button type="submit" class="btn p" id="genHwidKeySubmitBtn">+ สร้าง Key HWID (Ed25519)</button>
+          </div>
+        </form>
+
+        <div class="share-box" id="hwidResultBox">
+          <div class="row" style="justify-content:space-between;">
+            <strong style="color:#6EE7B7;" id="hwidResultTitle">สร้าง Key HWID สำเร็จ! พร้อมส่งให้ลูกค้า</strong>
+            <div class="row">
+              <button type="button" class="btn ok sm" id="copyHwidKeyOnlyBtn">คัดลอกเฉพาะคีย์</button>
+              <button type="button" class="btn sm" id="copyHwidShareMsgBtn">คัดลอกข้อความส่งลูกค้า</button>
+            </div>
+          </div>
+          <div class="key-preview mono" id="hwidKeyPreview"></div>
+          <textarea id="hwidShareMsgArea" rows="5" class="mono" readonly></textarea>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:12px;">
+          <h2 style="margin:0;">ประวัติการสร้าง Key HWID (<span id="hwidCountLbl">0</span>)</h2>
+          <div class="row">
+            <input type="text" id="searchHwidInput" placeholder="ค้นหา HWID / ชื่อลูกค้า / หมายเหตุ..." style="width:260px;" />
+            <button type="button" class="btn sm" id="refreshHwidBtn">รีเฟรช</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>ลูกค้า / หมายเหตุ</th>
+                <th>รหัสเครื่อง (HWID)</th>
+                <th>แพ็กเกจ / หมดอายุ</th>
+                <th>สถานะ</th>
+                <th>วันที่ออกคีย์</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="hwidKeysTbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- TAB 3: BROADCAST ANNOUNCEMENTS -->
+    <div id="adminTabAnnouncements" class="admin-pane">
+      <section class="card">
+        <h2>📣 ส่งประกาศแจ้งเตือนถึงผู้ใช้งานแอปและเว็บ</h2>
+        <form id="createAnnForm">
+          <div class="form-grid">
+            <div class="field" style="grid-column: span 2;">
+              <label for="annTitle">หัวข้อแจ้งเตือน*</label>
+              <input type="text" id="annTitle" maxlength="120" placeholder="เช่น อัปเดตเวอร์ชันใหม่ v1.3.1 พร้อมตาราง Wave 125i แล้ว!" required />
+            </div>
+            <div class="field">
+              <label for="annLevel">ระดับความสำคัญ</label>
+              <select id="annLevel">
+                <option value="info">🔵 ข่าวสารทั่วไป (แถบด้านบน + กระดิ่ง)</option>
+                <option value="important">🟡 แจ้งเตือนสำคัญ (แถบสีส้ม + กระดิ่ง)</option>
+                <option value="urgent">🔴 ประกาศด่วน (แถบสีแดง + เด้ง Popup ทันที)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="annExpires">อายุประกาศ</label>
+              <select id="annExpires">
+                <option value="0">ไม่หมดอายุ (จนกว่าจะกดปิด)</option>
+                <option value="24" selected>24 ชั่วโมง (1 วัน)</option>
+                <option value="72">3 วัน</option>
+                <option value="168">7 วัน</option>
+                <option value="720">30 วัน</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="annTargetType">ส่งถึงกลุ่มเป้าหมาย</label>
+              <select id="annTargetType">
+                <option value="all" selected>ทุกคน (ทั้งเว็บ + แอป Desktop)</option>
+                <option value="desktop">เฉพาะแอป Desktop (.exe)</option>
+                <option value="web">เฉพาะผู้ใช้งานผ่านเว็บ</option>
+                <option value="user">เจาะจงชื่อผู้ใช้เว็บ (Username)</option>
+                <option value="hwid">เจาะจงเครื่อง Desktop (HWID)</option>
+              </select>
+            </div>
+            <div class="field" id="annTargetValWrap" style="display:none;">
+              <label for="annTargetVal" id="annTargetValLabel">ระบุเป้าหมาย</label>
+              <input type="text" id="annTargetVal" class="mono" placeholder="ระบุ Username หรือ HWID" />
+            </div>
+            <div class="field" style="grid-column: span 2;">
+              <label for="annLinkUrl">ลิงก์แนบ (ถ้ามี — ขึ้นต้นด้วย http:// หรือ https://)</label>
+              <input type="url" id="annLinkUrl" placeholder="https://github.com/thegodth85039-web/ProNaluedonMoto/releases" />
+            </div>
+            <div class="field" style="grid-column: 1 / -1;">
+              <label for="annMessage">รายละเอียดข้อความแจ้งเตือน*</label>
+              <textarea id="annMessage" rows="3" maxlength="1000" placeholder="พิมพ์รายละเอียดที่ต้องการแจ้งเตือนลูกค้า เช่น วิธีอัปเดต วันปิดปรับปรุงเซิร์ฟเวอร์ หรือแจ้งต่ออายุคีย์..." required></textarea>
+            </div>
+          </div>
+          <div class="row" style="margin-top:14px; justify-content:space-between;">
+            <span style="font-size:12px; color:var(--mute);">ผู้ใช้งานที่เปิดเว็บหรือแอป Desktop จะได้รับแจ้งเตือนอัตโนมัติภายใน ~30 วินาที (หรือทันทีเมื่อเปิดโปรแกรม)</span>
+            <button type="submit" class="btn p">📣 ส่งแจ้งเตือนทันที</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:12px;">
+          <h2 style="margin:0;">ประวัติประกาศแจ้งเตือนทั้งหมด (<span id="annCountLbl">0</span>)</h2>
+          <button type="button" class="btn sm" id="refreshAnnBtn">รีเฟรช</button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>ระดับ</th>
+                <th>หัวข้อ / ข้อความ</th>
+                <th>กลุ่มเป้าหมาย</th>
+                <th>สถานะ</th>
+                <th>วันที่สร้าง / หมดอายุ</th>
+                <th>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody id="annTbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   </main>
 
   <!-- Edit / Renew User Modal -->
@@ -428,6 +705,26 @@
     (function () {
       const $ = (id) => document.getElementById(id);
       let allUsers = [];
+      let allHwidKeys = [];
+      let allAnnouncements = [];
+      let lastGeneratedHwidKey = '';
+
+      function switchAdminTab(tab) {
+        document.querySelectorAll('.admin-tab-btn').forEach((b) => {
+          const isAct = b.dataset.adminTab === tab;
+          b.classList.toggle('active', isAct);
+          b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        });
+        $('adminTabUsers').classList.toggle('active', tab === 'users');
+        $('adminTabHwidKeys').classList.toggle('active', tab === 'hwid');
+        $('adminTabAnnouncements').classList.toggle('active', tab === 'announce');
+        if (tab === 'hwid') loadHwidKeys();
+        if (tab === 'announce') loadAnnouncements();
+      }
+
+      document.querySelectorAll('.admin-tab-btn').forEach((btn) => {
+        btn.addEventListener('click', () => switchAdminTab(btn.dataset.adminTab));
+      });
 
       function showToast(msg) {
         const box = $('toastBox');
@@ -495,6 +792,7 @@
         });
 
         $('userCountLbl').textContent = String(allUsers.length);
+        $('tabBadgeUsers').textContent = String(allUsers.length);
         $('kpiTotal').textContent = String(allUsers.length);
         $('kpiActive').textContent = String(allUsers.filter((u) => u.status === 'active' || u.status === 'expiring_soon').length);
         $('kpiSessions').textContent = String(allUsers.reduce((acc, u) => acc + (u.activeSessionCount || 0), 0));
@@ -703,7 +1001,307 @@
         window.location.replace('/login?reason=logged_out');
       });
 
+      // ==================== TAB 2: HWID KEY GENERATOR ====================
+      function buildHwidShareMessage(rec) {
+        const planText = rec.isLifetime
+          ? 'ถาวร (Lifetime)'
+          : `ราย ${rec.months || 1} เดือน (หมดอายุ ${fmtDate(rec.expiresAt)})`;
+        return [
+          `License Key โปรแกรม ProNaluedon Moto`,
+          `ลูกค้า: ${rec.customer || 'ลูกค้า'}`,
+          `รหัสเครื่อง (HWID): ${rec.hwid}`,
+          `สิทธิ์การใช้งาน: ${planText}`,
+          `License Key:`,
+          rec.key,
+          ``,
+          `วิธีใช้งาน: เปิดโปรแกรม ProNaluedon Moto → วาง License Key ด้านบนในหน้าเปิดใช้งาน → กดยืนยัน`
+        ].join('\n');
+      }
+
+      function showHwidResultBox(rec) {
+        lastGeneratedHwidKey = rec.key || '';
+        $('hwidResultTitle').textContent = `สร้าง Key HWID สำเร็จ! (${rec.customer || 'ลูกค้า'} • ${rec.hwid})`;
+        $('hwidKeyPreview').textContent = rec.key || '';
+        $('hwidShareMsgArea').value = buildHwidShareMessage(rec);
+        $('hwidResultBox').classList.add('show');
+      }
+
+      function renderHwidKeys() {
+        const q = ($('searchHwidInput').value || '').trim().toLowerCase();
+        const filtered = allHwidKeys.filter((k) => {
+          if (!q) return true;
+          return (k.hwid || '').toLowerCase().includes(q)
+            || (k.customer || '').toLowerCase().includes(q)
+            || (k.note || '').toLowerCase().includes(q);
+        });
+
+        $('hwidCountLbl').textContent = String(allHwidKeys.length);
+        $('tabBadgeHwid').textContent = String(allHwidKeys.length);
+        $('kpiHwidTotal').textContent = String(allHwidKeys.length);
+        $('kpiHwidLife').textContent = String(allHwidKeys.filter((k) => k.isLifetime).length);
+        $('kpiHwidActive').textContent = String(allHwidKeys.filter((k) => !k.isLifetime && !k.expired).length);
+        $('kpiHwidExpired').textContent = String(allHwidKeys.filter((k) => k.expired).length);
+
+        $('hwidKeysTbody').innerHTML = filtered.map((k) => {
+          const planText = k.isLifetime
+            ? '★ ถาวร (Lifetime)'
+            : `${k.months || '-'} เดือน • ${fmtDate(k.expiresAt)}`;
+          let statusHtml = '<span class="st-pill st-active">ถาวร</span>';
+          if (!k.isLifetime) {
+            if (k.expired) {
+              statusHtml = '<span class="st-pill st-expired">หมดอายุ</span>';
+            } else if ((k.daysRemaining || 0) <= 7) {
+              statusHtml = `<span class="st-pill st-expiring_soon">เหลือ ${k.daysRemaining} วัน</span>`;
+            } else {
+              statusHtml = `<span class="st-pill st-active">เหลือ ${k.daysRemaining} วัน</span>`;
+            }
+          }
+          return `
+            <tr>
+              <td>
+                <div><strong>${esc(k.customer)}</strong></div>
+                ${k.note ? `<div style="font-size:11.5px; color:var(--mute);">${esc(k.note)}</div>` : ''}
+              </td>
+              <td class="mono" style="font-size:12.5px;">${esc(k.hwid)}</td>
+              <td style="font-size:12.5px;">${esc(planText)}</td>
+              <td>${statusHtml}</td>
+              <td style="font-size:12px; color:var(--mute);">${fmtDate(k.issuedAt)}</td>
+              <td>
+                <div class="row" style="gap:5px;">
+                  <button type="button" class="btn sm ok" data-hwid-copy="${esc(k.id)}">คัดลอกคีย์</button>
+                  <button type="button" class="btn sm" data-hwid-msg="${esc(k.id)}">ข้อความส่งลูกค้า</button>
+                  <button type="button" class="btn sm" data-hwid-renew="${esc(k.id)}">ต่ออายุ</button>
+                  <button type="button" class="btn sm danger" data-hwid-del="${esc(k.id)}">ลบ</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('') || '<tr><td colspan="6" style="text-align:center; color:var(--mute); padding:20px;">ยังไม่มีประวัติการสร้าง Key HWID</td></tr>';
+      }
+
+      async function loadHwidKeys() {
+        const res = await api('/api/admin/hwid-keys', { method: 'GET' });
+        if (!res || !res.ok) return;
+        allHwidKeys = res.keys || [];
+        $('hwidPrivKeyWarn').classList.toggle('show', !res.privateKeyReady);
+        $('genHwidKeySubmitBtn').disabled = !res.privateKeyReady;
+        renderHwidKeys();
+      }
+
+      $('hwidPlan').addEventListener('change', () => {
+        $('hwidCustomMonthsWrap').style.display = $('hwidPlan').value === 'custom' ? 'grid' : 'none';
+      });
+
+      $('createHwidKeyForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const planVal = $('hwidPlan').value;
+        const isLife = planVal === 'lifetime';
+        const months = isLife ? 0 : (planVal === 'custom' ? Number($('hwidCustomMonths').value) : Number(planVal));
+        const res = await api('/api/admin/hwid-keys', {
+          method: 'POST',
+          body: JSON.stringify({
+            hwid: $('hwidInput').value.trim(),
+            customer: $('hwidCustomer').value.trim(),
+            plan: isLife ? 'lifetime' : 'months',
+            months,
+            note: $('hwidNote').value.trim()
+          })
+        });
+        if (!res || !res.ok) {
+          showToast((res && res.error) || 'สร้าง Key HWID ไม่สำเร็จ');
+          return;
+        }
+        showHwidResultBox(res.record);
+        showToast(`สร้าง Key HWID ให้ ${res.record.customer} สำเร็จ!`);
+        await loadHwidKeys();
+      });
+
+      async function copyTextSafe(text, okMsg) {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast(okMsg);
+        } catch (_) {
+          showToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาเลือกข้อความแล้วกด Ctrl+C');
+        }
+      }
+
+      $('copyHwidKeyOnlyBtn').addEventListener('click', () => {
+        if (lastGeneratedHwidKey) copyTextSafe(lastGeneratedHwidKey, 'คัดลอก License Key แล้ว!');
+      });
+      $('copyHwidShareMsgBtn').addEventListener('click', () => {
+        copyTextSafe($('hwidShareMsgArea').value, 'คัดลอกข้อความส่งลูกค้าพร้อม Key แล้ว!');
+      });
+      $('searchHwidInput').addEventListener('input', renderHwidKeys);
+      $('refreshHwidBtn').addEventListener('click', loadHwidKeys);
+
+      $('hwidKeysTbody').addEventListener('click', async (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        const copyId = btn.dataset.hwidCopy;
+        const msgId = btn.dataset.hwidMsg;
+        const renewId = btn.dataset.hwidRenew;
+        const delId = btn.dataset.hwidDel;
+
+        if (copyId) {
+          const rec = allHwidKeys.find((x) => x.id === copyId);
+          if (rec) copyTextSafe(rec.key, `คัดลอก Key ของ ${rec.customer} แล้ว!`);
+        } else if (msgId) {
+          const rec = allHwidKeys.find((x) => x.id === msgId);
+          if (rec) {
+            showHwidResultBox(rec);
+            copyTextSafe(buildHwidShareMessage(rec), `คัดลอกข้อความส่งลูกค้า ${rec.customer} แล้ว!`);
+          }
+        } else if (renewId) {
+          const rec = allHwidKeys.find((x) => x.id === renewId);
+          if (rec) {
+            $('hwidInput').value = rec.hwid;
+            $('hwidCustomer').value = rec.customer || '';
+            $('hwidNote').value = rec.note ? `${rec.note} (ต่ออายุ)` : 'ต่ออายุ';
+            $('hwidPlan').value = rec.isLifetime ? 'lifetime' : String([1, 3, 6, 12].includes(rec.months) ? rec.months : 1);
+            $('hwidCustomMonthsWrap').style.display = 'none';
+            $('hwidInput').focus();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            showToast(`ดึงข้อมูล ${rec.customer} มาใส่ฟอร์มแล้ว เลือกระยะเวลาแล้วกดสร้าง Key ได้เลย`);
+          }
+        } else if (delId) {
+          const rec = allHwidKeys.find((x) => x.id === delId);
+          if (!rec || !window.confirm(`ลบประวัติ Key ของ "${rec.customer}" (${rec.hwid}) ออกจากรายการหรือไม่?`)) return;
+          const res = await api('/api/admin/hwid-keys/delete', { method: 'POST', body: JSON.stringify({ id: delId }) });
+          if (res && res.ok) {
+            showToast('ลบประวัติ Key แล้ว');
+            await loadHwidKeys();
+          } else {
+            showToast((res && res.error) || 'ลบไม่สำเร็จ');
+          }
+        }
+      });
+
+      // ==================== TAB 3: BROADCAST ANNOUNCEMENTS ====================
+      function formatTargetLabel(a) {
+        if (a.targetType === 'all') return 'ทุกคน (เว็บ + แอป)';
+        if (a.targetType === 'desktop') return 'เฉพาะแอป Desktop';
+        if (a.targetType === 'web') return 'เฉพาะเว็บ';
+        if (a.targetType === 'user') return `ผู้ใช้เว็บ: ${a.targetValue || '-'}`;
+        if (a.targetType === 'hwid') return `HWID: ${a.targetValue || '-'}`;
+        return a.targetType || '-';
+      }
+
+      function renderAnnouncements() {
+        const activeCount = allAnnouncements.filter((a) => a.active && !a.expired).length;
+        $('annCountLbl').textContent = String(allAnnouncements.length);
+        $('tabBadgeAnn').textContent = String(activeCount);
+
+        const lvLabels = {
+          info: 'ข่าวสาร',
+          important: 'สำคัญ',
+          urgent: 'ด่วน (Popup)'
+        };
+
+        $('annTbody').innerHTML = allAnnouncements.map((a) => {
+          let statusHtml = '<span class="st-pill st-active">กำลังแสดง</span>';
+          if (a.expired) {
+            statusHtml = '<span class="st-pill st-expired">หมดอายุ</span>';
+          } else if (!a.active) {
+            statusHtml = '<span class="st-pill st-disabled">ปิดอยู่</span>';
+          }
+          const expText = a.expiresAt ? `หมดอายุ ${fmtDate(a.expiresAt)}` : 'ไม่หมดอายุ';
+          return `
+            <tr>
+              <td><span class="lv-pill lv-${esc(a.level)}">${lvLabels[a.level] || esc(a.level)}</span></td>
+              <td>
+                <div><strong>${esc(a.title)}</strong></div>
+                <div style="font-size:12px; color:#CBD5E1; margin-top:2px; white-space:pre-wrap;">${esc(a.message)}</div>
+                ${a.linkUrl ? `<div style="font-size:11.5px; margin-top:3px;"><a href="${esc(a.linkUrl)}" target="_blank" rel="noopener" style="color:#7DD3FC;">${esc(a.linkUrl)}</a></div>` : ''}
+              </td>
+              <td style="font-size:12.5px;">${esc(formatTargetLabel(a))}</td>
+              <td>${statusHtml}</td>
+              <td style="font-size:12px; color:var(--mute);">
+                <div>${fmtDate(a.createdAt)}</div>
+                <div>${esc(expText)}</div>
+              </td>
+              <td>
+                <div class="row" style="gap:5px;">
+                  <button type="button" class="btn sm" data-ann-toggle="${esc(a.id)}">${a.active ? 'ปิดประกาศ' : 'เปิดแสดง'}</button>
+                  <button type="button" class="btn sm danger" data-ann-del="${esc(a.id)}">ลบ</button>
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('') || '<tr><td colspan="6" style="text-align:center; color:var(--mute); padding:20px;">ยังไม่มีประกาศแจ้งเตือน</td></tr>';
+      }
+
+      async function loadAnnouncements() {
+        const res = await api('/api/admin/announcements', { method: 'GET' });
+        if (!res || !res.ok) return;
+        allAnnouncements = res.announcements || [];
+        renderAnnouncements();
+      }
+
+      $('annTargetType').addEventListener('change', () => {
+        const t = $('annTargetType').value;
+        const showVal = t === 'user' || t === 'hwid';
+        $('annTargetValWrap').style.display = showVal ? 'grid' : 'none';
+        if (t === 'user') {
+          $('annTargetValLabel').textContent = 'ชื่อผู้ใช้เว็บเป้าหมาย (Username)*';
+          $('annTargetVal').placeholder = 'เช่น shop_ek';
+        } else if (t === 'hwid') {
+          $('annTargetValLabel').textContent = 'รหัสเครื่อง Desktop เป้าหมาย (HWID)*';
+          $('annTargetVal').placeholder = 'PND-9729-4012-341D-CEB0';
+        }
+      });
+
+      $('createAnnForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const res = await api('/api/admin/announcements', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: $('annTitle').value.trim(),
+            message: $('annMessage').value.trim(),
+            level: $('annLevel').value,
+            targetType: $('annTargetType').value,
+            targetValue: $('annTargetVal').value.trim(),
+            expiresHours: Number($('annExpires').value) || 0,
+            linkUrl: $('annLinkUrl').value.trim()
+          })
+        });
+        if (!res || !res.ok) {
+          showToast((res && res.error) || 'ส่งประกาศไม่สำเร็จ');
+          return;
+        }
+        $('annTitle').value = '';
+        $('annMessage').value = '';
+        $('annLinkUrl').value = '';
+        $('annTargetVal').value = '';
+        showToast('ส่งประกาศแจ้งเตือนเรียบร้อย! ผู้ใช้งานจะเห็นอัตโนมัติทันที');
+        await loadAnnouncements();
+      });
+
+      $('refreshAnnBtn').addEventListener('click', loadAnnouncements);
+
+      $('annTbody').addEventListener('click', async (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        const toggleId = btn.dataset.annToggle;
+        const delId = btn.dataset.annDel;
+        if (toggleId) {
+          const res = await api('/api/admin/announcements/toggle', { method: 'POST', body: JSON.stringify({ id: toggleId }) });
+          if (res && res.ok) {
+            showToast(res.announcement.active ? 'เปิดแสดงประกาศแล้ว' : 'ปิดประกาศชั่วคราวแล้ว');
+            await loadAnnouncements();
+          }
+        } else if (delId) {
+          if (!window.confirm('ต้องการลบประกาศแจ้งเตือนนี้ถาวรหรือไม่?')) return;
+          const res = await api('/api/admin/announcements/delete', { method: 'POST', body: JSON.stringify({ id: delId }) });
+          if (res && res.ok) {
+            showToast('ลบประกาศแจ้งเตือนแล้ว');
+            await loadAnnouncements();
+          }
+        }
+      });
+
       loadUsers();
+      loadHwidKeys();
+      loadAnnouncements();
     }());
   </script>
 </body>

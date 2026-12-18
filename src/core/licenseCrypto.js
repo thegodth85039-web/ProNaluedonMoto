@@ -2,7 +2,8 @@
 
 const crypto = require('crypto');
 
-const KEY_PREFIX = 'PND1';
+const KEY_PREFIX = 'PND2';
+const HWID_VERSION = 2;
 
 function normalizeHwid(raw) {
   const clean = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
@@ -18,7 +19,7 @@ function normalizeHwid(raw) {
 
 function computeHwidFromParts({ machineGuid = '', boardProduct = '', cpuModel = '', arch = '', fallbackHost = '' } = {}) {
   const seed = [
-    'PND-MOTO-HWID-V1',
+    'PND-MOTO-HWID-V2',
     String(machineGuid || '').trim().toLowerCase(),
     String(boardProduct || '').trim().toLowerCase(),
     String(cpuModel || '').trim().toLowerCase(),
@@ -77,7 +78,7 @@ function signLicensePayload({ hwid, customer = '', note = '', plan = 'months', m
 
   const licId = String(id || '').trim() || ('LIC-' + crypto.randomBytes(4).toString('hex').toUpperCase());
   const payload = {
-    v: 1,
+    v: HWID_VERSION,
     id: licId,
     hwid: normHwid,
     cust: String(customer || '').trim() || 'ลูกค้า ProNaluedon',
@@ -106,8 +107,15 @@ function verifyLicenseKey(keyString, expectedHwid, { publicKeyPem, nowMs = Date.
   }
 
   const parts = clean.split('.');
+  if (parts.length === 3 && parts[0] === 'PND1') {
+    return {
+      valid: false,
+      reasonCode: 'legacy_key_revoked',
+      error: 'คีย์รุ่นเก่า (PND1) ถูกยกเลิกหลังรีเซ็ตระบบ HWID ใหม่ใน v1.4.0 — กรุณาส่งรหัส HWID ใหม่ให้แอดมินเพื่อรับคีย์ใหม่'
+    };
+  }
   if (parts.length !== 3 || parts[0] !== KEY_PREFIX || !parts[1] || !parts[2]) {
-    return { valid: false, reasonCode: 'malformed', error: 'รูปแบบ License Key ไม่ถูกต้อง (ต้องขึ้นต้นด้วย PND1.)' };
+    return { valid: false, reasonCode: 'malformed', error: `รูปแบบ License Key ไม่ถูกต้อง (ต้องขึ้นต้นด้วย ${KEY_PREFIX}.)` };
   }
 
   const [, payloadB64, sigB64] = parts;
@@ -134,8 +142,8 @@ function verifyLicenseKey(keyString, expectedHwid, { publicKeyPem, nowMs = Date.
     return { valid: false, reasonCode: 'malformed_payload', error: 'ข้อมูลภายใน License Key เสียหาย' };
   }
 
-  if (!payload || payload.v !== 1 || !normalizeHwid(payload.hwid)) {
-    return { valid: false, reasonCode: 'malformed_payload', error: 'โครงสร้างข้อมูล License Key ไม่รองรับ' };
+  if (!payload || payload.v !== HWID_VERSION || !normalizeHwid(payload.hwid)) {
+    return { valid: false, reasonCode: 'malformed_payload', error: 'โครงสร้างข้อมูล License Key ไม่รองรับหรือเป็นเวอร์ชันเก่า' };
   }
 
   if (expectedHwid) {
@@ -209,6 +217,7 @@ function verifyLicenseKey(keyString, expectedHwid, { publicKeyPem, nowMs = Date.
 
 module.exports = {
   KEY_PREFIX,
+  HWID_VERSION,
   normalizeHwid,
   computeHwidFromParts,
   addCalendarMonths,

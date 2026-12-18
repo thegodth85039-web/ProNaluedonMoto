@@ -345,6 +345,9 @@
 
   // ---------- Navigation ----------
   function switchTab(tabId) {
+    if (tabId === 'download' && window.ecuAPI && window.ecuAPI.isDesktop) {
+      tabId = 'dashboard';
+    }
     state.activeTab = tabId;
     document.querySelectorAll('.nv[data-tab]').forEach((btn) => {
       const isOn = btn.dataset.tab === tabId;
@@ -1198,7 +1201,7 @@
       banner.classList.remove('show');
       bell.classList.remove('has-alerts');
     }
-    $('alertCountBadge').textContent = String(state.alertHistory.length);
+    $('alertCountBadge').textContent = String(state.alertHistory.length + (state.adminAnnouncements ? state.adminAnnouncements.length : 0));
   }
 
   function applyTelemetrySample(sample) {
@@ -3337,7 +3340,7 @@
     $('clearAlertHistoryBtn').addEventListener('click', () => {
       state.alertHistory = [];
       renderAlertHistory();
-      $('alertCountBadge').textContent = '0';
+      updateCombinedAlertBadge();
     });
 
     // Health Check & Performance Timer
@@ -3720,6 +3723,7 @@
   }
 
   async function initDownloadCenter() {
+    if (window.ecuAPI && window.ecuAPI.isDesktop) return;
     const rc = window.ReleaseConfig;
     const verBadge = $('dlVersionBadge');
     const sourceMeta = $('dlSourceMeta');
@@ -3966,7 +3970,7 @@
       $('lockActivateBtn').addEventListener('click', async () => {
         const key = ($('lockKeyInput') && $('lockKeyInput').value.trim()) || '';
         if (!key) {
-          showLockError('กรุณาวางรหัส License Key (ขึ้นต้นด้วย PND1.) ก่อนครับ');
+          showLockError('กรุณาวางรหัส License Key (ขึ้นต้นด้วย PND2.) ก่อนครับ');
           return;
         }
         $('lockActivateBtn').disabled = true;
@@ -4278,7 +4282,8 @@
           return;
         }
         applyUpdaterState(res.state);
-        showToast(val ? `บันทึก URL เซิร์ฟเวอร์อัปเดตแล้ว` : 'ล้าง URL เซิร์ฟเวอร์อัปเดตแล้ว');
+        showToast(val ? `บันทึก URL เซิร์ฟเวอร์อัปเดตและแจ้งเตือนแล้ว` : 'ล้าง URL เซิร์ฟเวอร์กำหนดเองแล้ว');
+        if (typeof pollAdminAnnouncements === 'function') pollAdminAnnouncements();
         if (val) await triggerCheck();
       });
     }
@@ -4295,6 +4300,182 @@
     };
     if (relBtn) relBtn.addEventListener('click', openGh);
     if ($('updModalGhBtn')) $('updModalGhBtn').addEventListener('click', openGh);
+  }
+
+  // ---------- Admin Broadcast Announcements Receiver (Desktop & Web) ----------
+  const ANN_DISMISSED_KEY = 'pnd_dismissed_ann_v1';
+  const ANN_SEEN_URGENT_KEY = 'pnd_seen_urgent_v1';
+  let activeBannerAnn = null;
+  let activeUrgentAnn = null;
+  let adminAnnPollTimer = null;
+
+  function readStoredIdSet(storageKey) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(storageKey) || '[]');
+      return new Set(Array.isArray(parsed) ? parsed : []);
+    } catch (_) {
+      return new Set();
+    }
+  }
+
+  function addStoredId(storageKey, id) {
+    if (!id) return;
+    const set = readStoredIdSet(storageKey);
+    set.add(String(id));
+    const arr = Array.from(set).slice(-80);
+    try { localStorage.setItem(storageKey, JSON.stringify(arr)); } catch (_) {}
+  }
+
+  function openAnnouncementLink(url) {
+    const clean = String(url || '').trim();
+    if (!/^https?:\/\//i.test(clean)) return;
+    if (window.ecuAPI && typeof window.ecuAPI.openExternalUrl === 'function') {
+      window.ecuAPI.openExternalUrl(clean);
+    } else {
+      try { window.open(clean, '_blank', 'noopener,noreferrer'); } catch (_) {}
+    }
+  }
+
+  function updateCombinedAlertBadge() {
+    const badge = $('alertCountBadge');
+    const bell = $('alertBellBtn');
+    const annCount = Array.isArray(state.adminAnnouncements) ? state.adminAnnouncements.length : 0;
+    const total = (state.alertHistory ? state.alertHistory.length : 0) + annCount;
+    if (badge) badge.textContent = String(total);
+    if (bell && annCount > 0) bell.classList.add('has-alerts');
+  }
+
+  function renderAdminAnnouncementsUI() {
+    const list = Array.isArray(state.adminAnnouncements) ? state.adminAnnouncements : [];
+    const dismissed = readStoredIdSet(ANN_DISMISSED_KEY);
+    const seenUrgent = readStoredIdSet(ANN_SEEN_URGENT_KEY);
+    const levelRank = { urgent: 3, important: 2, info: 1 };
+    const levelLabels = { urgent: 'ประกาศด่วน', important: 'แจ้งเตือนสำคัญ', info: 'ข่าวสาร' };
+
+    const sorted = list.slice().sort((a, b) => {
+      const rDiff = (levelRank[b.level] || 1) - (levelRank[a.level] || 1);
+      if (rDiff !== 0) return rDiff;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+
+    // 1. Top Broadcast Banner
+    const banner = $('adminNoticeBanner');
+    const topBannerAnn = sorted.find((a) => !dismissed.has(a.id)) || null;
+    activeBannerAnn = topBannerAnn;
+    if (banner) {
+      if (topBannerAnn) {
+        banner.classList.remove('hidden', 'is-info', 'is-important', 'is-urgent');
+        banner.classList.add(`is-${topBannerAnn.level || 'info'}`);
+        if ($('adminNoticeLevelBadge')) $('adminNoticeLevelBadge').textContent = levelLabels[topBannerAnn.level] || 'ประกาศ';
+        if ($('adminNoticeTitle')) $('adminNoticeTitle').textContent = topBannerAnn.title || 'แจ้งเตือนจากแอดมิน';
+        if ($('adminNoticeMsg')) $('adminNoticeMsg').textContent = topBannerAnn.message || '';
+        const linkBtn = $('adminNoticeLinkBtn');
+        if (linkBtn) linkBtn.classList.toggle('hidden', !topBannerAnn.linkUrl);
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    // 2. Urgent Popup Modal (shows once per urgent announcement ID)
+    const urgentModal = $('adminUrgentModal');
+    const unseenUrgent = sorted.find((a) => a.level === 'urgent' && !seenUrgent.has(a.id)) || null;
+    if (urgentModal && unseenUrgent && (!activeUrgentAnn || activeUrgentAnn.id !== unseenUrgent.id)) {
+      activeUrgentAnn = unseenUrgent;
+      if ($('adminUrgentTitle')) $('adminUrgentTitle').textContent = unseenUrgent.title || 'ประกาศด่วนจากแอดมิน';
+      if ($('adminUrgentMessage')) $('adminUrgentMessage').textContent = unseenUrgent.message || '';
+      if ($('adminUrgentMeta')) {
+        const dt = unseenUrgent.createdAt ? new Date(unseenUrgent.createdAt).toLocaleString('th-TH') : '';
+        $('adminUrgentMeta').textContent = dt ? `ส่งเมื่อ ${dt}` : '';
+      }
+      if ($('adminUrgentLinkBtn')) $('adminUrgentLinkBtn').classList.toggle('hidden', !unseenUrgent.linkUrl);
+      urgentModal.classList.remove('hidden');
+    }
+
+    // 3. Settings / Alert Center List
+    const listEl = $('adminAnnList');
+    if (listEl) {
+      if (!sorted.length) {
+        listEl.innerHTML = '<span class="muted" style="font-size:12.5px;">ไม่มีประกาศแจ้งเตือนจากแอดมินในขณะนี้</span>';
+      } else {
+        const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        listEl.innerHTML = sorted.map((a) => {
+          const dt = a.createdAt ? new Date(a.createdAt).toLocaleString('th-TH') : '';
+          const lv = levelLabels[a.level] || 'ประกาศ';
+          return `
+            <div class="admin-ann-item is-${escHtml(a.level || 'info')}">
+              <div class="row" style="justify-content:space-between; align-items:center; gap:6px;">
+                <strong style="font-size:13px;">[${escHtml(lv)}] ${escHtml(a.title)}</strong>
+                <span class="muted" style="font-size:11px;">${escHtml(dt)}</span>
+              </div>
+              <div style="font-size:12.5px; white-space:pre-wrap;">${escHtml(a.message)}</div>
+              ${a.linkUrl ? `<div><button type="button" class="btn sm" data-ann-open-link="${escHtml(a.linkUrl)}">เปิดลิงก์ ↗</button></div>` : ''}
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
+    updateCombinedAlertBadge();
+  }
+
+  async function pollAdminAnnouncements(manual = false) {
+    if (!window.ecuAPI || typeof window.ecuAPI.fetchAnnouncements !== 'function') return;
+    try {
+      const res = await window.ecuAPI.fetchAnnouncements();
+      if (res && res.ok && Array.isArray(res.announcements)) {
+        state.adminAnnouncements = res.announcements;
+        renderAdminAnnouncementsUI();
+        if (manual) {
+          showToast(res.announcements.length ? `พบประกาศจากแอดมิน ${res.announcements.length} รายการ` : 'เช็กแล้ว — ไม่มีประกาศใหม่จากแอดมิน');
+        }
+      } else if (manual) {
+        showToast('ไม่สามารถติดต่อเซิร์ฟเวอร์แจ้งเตือนได้ (ตั้งค่า URL ได้ในศูนย์อัปเดต)', 'warn');
+      }
+    } catch (_) {}
+  }
+
+  function initAdminAnnouncements() {
+    state.adminAnnouncements = [];
+
+    if ($('adminNoticeDismissBtn')) {
+      $('adminNoticeDismissBtn').addEventListener('click', () => {
+        if (activeBannerAnn) addStoredId(ANN_DISMISSED_KEY, activeBannerAnn.id);
+        renderAdminAnnouncementsUI();
+      });
+    }
+    if ($('adminNoticeLinkBtn')) {
+      $('adminNoticeLinkBtn').addEventListener('click', () => {
+        if (activeBannerAnn && activeBannerAnn.linkUrl) openAnnouncementLink(activeBannerAnn.linkUrl);
+      });
+    }
+    if ($('adminUrgentAckBtn')) {
+      $('adminUrgentAckBtn').addEventListener('click', () => {
+        if (activeUrgentAnn) {
+          addStoredId(ANN_SEEN_URGENT_KEY, activeUrgentAnn.id);
+          activeUrgentAnn = null;
+        }
+        if ($('adminUrgentModal')) $('adminUrgentModal').classList.add('hidden');
+        renderAdminAnnouncementsUI();
+      });
+    }
+    if ($('adminUrgentLinkBtn')) {
+      $('adminUrgentLinkBtn').addEventListener('click', () => {
+        if (activeUrgentAnn && activeUrgentAnn.linkUrl) openAnnouncementLink(activeUrgentAnn.linkUrl);
+      });
+    }
+    if ($('refreshAdminAnnBtn')) {
+      $('refreshAdminAnnBtn').addEventListener('click', () => pollAdminAnnouncements(true));
+    }
+    if ($('adminAnnList')) {
+      $('adminAnnList').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-ann-open-link]');
+        if (btn) openAnnouncementLink(btn.dataset.annOpenLink);
+      });
+    }
+
+    setTimeout(() => pollAdminAnnouncements(false), 1200);
+    if (adminAnnPollTimer) clearInterval(adminAnnPollTimer);
+    adminAnnPollTimer = setInterval(() => pollAdminAnnouncements(false), 30000);
   }
 
   function initWebAuthUI() {
@@ -4442,6 +4623,7 @@
     initDownloadCenter();
     initDesktopUpdaterUI();
     initLicenseGate();
+    initAdminAnnouncements();
     loadGarageData();
 
     // Start cleanly disconnected with NO fabricated data

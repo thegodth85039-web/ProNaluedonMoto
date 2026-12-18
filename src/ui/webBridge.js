@@ -289,7 +289,7 @@
     licenseActivate: async () => ({ ok: true, status: { activated: true, mode: 'web' } }),
     licenseDeactivate: async () => ({ ok: true, status: { activated: true, mode: 'web' } }),
     updaterGetState: async () => ({
-      currentVersion: (root.ReleaseConfig && root.ReleaseConfig.APP_VERSION) || '1.3.0',
+      currentVersion: (root.ReleaseConfig && root.ReleaseConfig.APP_VERSION) || '1.4.0',
       isPackaged: false,
       phase: 'web',
       recommendUpdate: false,
@@ -303,6 +303,19 @@
     updaterInstall: async () => ({ ok: false }),
     updaterOpenReleases: async () => ({ ok: false }),
     onUpdaterStatus: () => () => {},
+    fetchAnnouncements: async () => {
+      try {
+        return await apiJson('/api/announcements?platform=web');
+      } catch (_) {
+        return { ok: false, announcements: [] };
+      }
+    },
+    openExternalUrl: async (url) => {
+      const clean = String(url || '').trim();
+      if (!/^https?:\/\//i.test(clean)) return { ok: false };
+      try { window.open(clean, '_blank', 'noopener,noreferrer'); } catch (_) {}
+      return { ok: true };
+    },
 
     garageLoad: async () => {
       try {

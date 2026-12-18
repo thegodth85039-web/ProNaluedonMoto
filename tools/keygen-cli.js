@@ -41,7 +41,7 @@ const hwid = args['this-pc'] ? licenseManager.getMachineHwid().hwid : args.hwid;
 if (!hwid) {
   console.error('Usage: node tools/keygen-cli.js --hwid PND-XXXX-XXXX-XXXX-XXXX [--months 3 | --lifetime] [--customer "Name"]');
   console.error('   or: node tools/keygen-cli.js --this-pc --lifetime --customer "Owner"');
-  console.error('   or: node tools/keygen-cli.js --verify "PND1...."');
+  console.error('   or: node tools/keygen-cli.js --verify "PND2...."');
   process.exit(1);
 }
 

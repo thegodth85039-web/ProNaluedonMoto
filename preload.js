@@ -88,5 +88,8 @@ contextBridge.exposeInMainWorld('ecuAPI', {
     const handler = (_event, payload) => cb(payload);
     ipcRenderer.on('updater:status', handler);
     return () => ipcRenderer.removeListener('updater:status', handler);
-  }
+  },
+
+  fetchAnnouncements: () => ipcRenderer.invoke('announcements:fetch'),
+  openExternalUrl: (url) => ipcRenderer.invoke('system:openExternal', url)
 });

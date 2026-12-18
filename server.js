@@ -7,6 +7,7 @@ const { execFile } = require('child_process');
 const ReleaseConfig = require('./src/core/releaseConfig');
 const WebAuth = require('./src/server/webAuth');
 const EcmLibrary = require('./src/server/ecmLibrary');
+const AdminExtras = require('./src/server/adminExtras');
 
 let koffi = null;
 let PassThruMsg = null;
@@ -34,6 +35,11 @@ const UI_ALLOWED_DIR = path.join(ROOT_DIR, 'src', 'ui') + path.sep;
 const CORE_ALLOWED_DIR = path.join(ROOT_DIR, 'src', 'core') + path.sep;
 const webAuth = WebAuth.createWebAuth({ dataDir: path.join(ROOT_DIR, 'private-keys') });
 const ecmLibrary = EcmLibrary.createEcmLibrary({ libraryDir: path.join(ROOT_DIR, 'data', 'ecm-library') });
+const adminExtras = AdminExtras.createAdminExtras({
+  privateKeyPath: path.join(ROOT_DIR, 'private-keys', 'license-private.pem'),
+  keysHistoryPath: path.join(ROOT_DIR, 'private-keys', 'hwid-keys.json'),
+  announcementsPath: path.join(ROOT_DIR, 'data', 'announcements.json')
+});
 
 function findLatestReleaseArtifact(rx) {
   try {
@@ -500,6 +506,15 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
+  if (pathname === '/api/announcements' && req.method === 'GET') {
+    const sess = getReqSession(req);
+    const platform = urlObj.searchParams.get('platform') || 'web';
+    const hwid = urlObj.searchParams.get('hwid') || '';
+    const username = (sess && sess.valid && sess.user && sess.user.username) ? sess.user.username : '';
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return sendJson(res, 200, adminExtras.getActiveAnnouncementsForClient({ platform, username, hwid }));
+  }
+
   // Public Web Authentication Routes (accessible locally and over public tunnel)
   if (pathname === '/login' && req.method === 'GET') {
     const sess = getReqSession(req);
@@ -646,6 +661,37 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const resDel = webAuth.deleteUser(body.id, sess.user.id);
       return sendJson(res, resDel.ok ? 200 : 400, resDel);
+    }
+    if (pathname === '/api/admin/hwid-keys' && req.method === 'GET') {
+      return sendJson(res, 200, adminExtras.listHwidKeys());
+    }
+    if (pathname === '/api/admin/hwid-keys' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const r = adminExtras.generateHwidKey(Object.assign({}, body, { createdBy: sess.user.username || 'admin' }));
+      return sendJson(res, r.ok ? 200 : 400, r);
+    }
+    if (pathname === '/api/admin/hwid-keys/delete' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const r = adminExtras.deleteHwidKey(body.id);
+      return sendJson(res, r.ok ? 200 : 400, r);
+    }
+    if (pathname === '/api/admin/announcements' && req.method === 'GET') {
+      return sendJson(res, 200, adminExtras.listAnnouncements());
+    }
+    if (pathname === '/api/admin/announcements' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const r = adminExtras.createAnnouncement(Object.assign({}, body, { createdBy: sess.user.username || 'admin' }));
+      return sendJson(res, r.ok ? 200 : 400, r);
+    }
+    if (pathname === '/api/admin/announcements/toggle' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const r = adminExtras.toggleAnnouncement(body.id, body.active);
+      return sendJson(res, r.ok ? 200 : 400, r);
+    }
+    if (pathname === '/api/admin/announcements/delete' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const r = adminExtras.deleteAnnouncement(body.id);
+      return sendJson(res, r.ok ? 200 : 400, r);
     }
     return sendJson(res, 404, { ok: false, error: 'Unknown admin API endpoint' });
   }

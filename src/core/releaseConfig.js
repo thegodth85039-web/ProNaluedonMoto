@@ -7,12 +7,13 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.4.0';
   const PRODUCT_NAME = 'ProNaluedon Moto';
   const GITHUB_OWNER = 'thegodth85039-web';
   const GITHUB_REPO = 'ProNaluedonMoto';
   const INSTALLER_PREFIX = 'ProNaluedon-Moto-Setup-';
   const FTDI_DRIVER_URL = 'https://ftdichip.com/drivers/d2xx-drivers/';
+  const DEFAULT_NOTIFY_SERVER_URL = 'http://127.0.0.1:3000';
 
   function isGithubConfigured(owner = GITHUB_OWNER, repo = GITHUB_REPO) {
     const o = String(owner || '').trim();
@@ -38,6 +39,17 @@
   }
 
   const CHANGELOGS = [
+    {
+      version: '1.4.0',
+      date: '2026-12-19',
+      title: 'ระบบรีเซ็ต HWID v2 ใหม่ทั้งหมด + แจ้งเตือนจากแอดมินแบบเรียลไทม์ + ซ่อนหน้าโหลด .exe ในโปรแกรม',
+      items: [
+        'อัปเกรดระบบผูกเครื่องเป็น HWID v2 (PND2) พร้อมเปลี่ยนชุดกุญแจ Ed25519 ใหม่ทั้งหมด — บังคับออกจากระบบทุกเครื่องเพื่อรับรหัส HWID ใหม่และคีย์ชุดใหม่จากแอดมิน',
+        'เพิ่มระบบรับประกาศแจ้งเตือนจากแอดมินทั้งในแอป Desktop และเว็บ (แถบประกาศด้านบน, Popup ประกาศด่วน และประวัติในหน้าแจ้งเตือน) พร้อมรองรับการแจ้งเตือนเจาะจงรายเครื่อง HWID',
+        'เพิ่มแท็บ "สร้าง Key HWID (Ed25519)" และ "แจ้งเตือนผู้ใช้งาน" ในหน้าเว็บแอดมิน (/admin) พร้อมประวัติคีย์และปุ่มคัดลอกข้อความส่งลูกค้า',
+        'ซ่อนแท็บ "ดาวน์โหลด .exe" ภายในโปรแกรม Desktop ให้แสดงเฉพาะบนหน้าเว็บเท่านั้น เพื่อหน้าตาโปรแกรมที่สะอาดและไม่ซ้ำซ้อน'
+      ]
+    },
     {
       version: '1.3.0',
       date: '2026-12-19',
@@ -104,6 +116,7 @@
     GITHUB_REPO,
     INSTALLER_PREFIX,
     FTDI_DRIVER_URL,
+    DEFAULT_NOTIFY_SERVER_URL,
     CHANGELOGS,
     isGithubConfigured,
     getGithubReleasesPageUrl,

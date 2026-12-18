@@ -62,17 +62,35 @@ function initLicenseManager(userDataDir) {
 
 function readStoredLicense() {
   if (!licenseStorePath || !fs.existsSync(licenseStorePath)) {
-    return { licenseKey: '', maxSeenTimeMs: 0, activatedAt: null };
+    return { hwidVersion: LicenseCrypto.HWID_VERSION, licenseKey: '', maxSeenTimeMs: 0, activatedAt: null };
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(licenseStorePath, 'utf8'));
+    const storedVer = Number((parsed && parsed.hwidVersion) || 1);
+    const rawKey = String((parsed && parsed.licenseKey) || '');
+    const maxSeen = Number((parsed && parsed.maxSeenTimeMs) || 0) || 0;
+
+    // Force automatic logout when upgrading across HWID reset boundary (e.g. V1 -> V2)
+    if (storedVer !== LicenseCrypto.HWID_VERSION || (rawKey && !rawKey.startsWith(`${LicenseCrypto.KEY_PREFIX}.`))) {
+      const resetRecord = {
+        hwidVersion: LicenseCrypto.HWID_VERSION,
+        licenseKey: '',
+        maxSeenTimeMs: maxSeen,
+        activatedAt: null,
+        resetAt: Date.now()
+      };
+      writeStoredLicense(resetRecord);
+      return resetRecord;
+    }
+
     return {
-      licenseKey: String((parsed && parsed.licenseKey) || ''),
-      maxSeenTimeMs: Number((parsed && parsed.maxSeenTimeMs) || 0) || 0,
+      hwidVersion: storedVer,
+      licenseKey: rawKey,
+      maxSeenTimeMs: maxSeen,
       activatedAt: parsed && parsed.activatedAt ? Number(parsed.activatedAt) : null
     };
   } catch (_) {
-    return { licenseKey: '', maxSeenTimeMs: 0, activatedAt: null };
+    return { hwidVersion: LicenseCrypto.HWID_VERSION, licenseKey: '', maxSeenTimeMs: 0, activatedAt: null };
   }
 }
 
@@ -179,6 +197,7 @@ function activateLicenseKey(keyString) {
   }
 
   const nextStored = {
+    hwidVersion: LicenseCrypto.HWID_VERSION,
     licenseKey: cleanKey,
     maxSeenTimeMs: Math.max(stored.maxSeenTimeMs || 0, nowMs),
     activatedAt: nowMs
@@ -194,6 +213,7 @@ function activateLicenseKey(keyString) {
 function deactivateLicense() {
   const stored = readStoredLicense();
   writeStoredLicense({
+    hwidVersion: LicenseCrypto.HWID_VERSION,
     licenseKey: '',
     maxSeenTimeMs: Math.max(stored.maxSeenTimeMs || 0, Date.now()),
     activatedAt: null

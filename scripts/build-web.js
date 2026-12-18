@@ -7,10 +7,10 @@ const CORE_DIR = path.join(ROOT, 'src', 'core');
 const OUT_DIR = path.join(ROOT, 'dist-web');
 const OUT_CORE_DIR = path.join(OUT_DIR, 'core');
 
-const UI_FILES = ['index.html', 'styles.css', 'app.js', 'charts.js', 'webBridge.js', 'tuneStudio.js'];
+const UI_FILES = ['index.html', 'styles.css', 'app.js', 'charts.js', 'webBridge.js', 'mapEditor.js'];
 const CORE_FILES = [
   'thaiDictionary.js', 'obdProtocol.js', 'elmBleTransport.js', 'simulator.js', 'diagnosticsEngine.js',
-  'xdfParser.js', 'cuwParser.js', 'hondaRom.js', 'hondaEcuDb.js', 'releaseConfig.js'
+  'xdfParser.js', 'cuwParser.js', 'hondaRom.js', 'hondaEcuDb.js', 'releaseConfig.js', 'tuneEditorEngine.js', 'webKlineFlasher.js'
 ];
 
 const ASSET_FILES = ['logo.svg', 'icon.png', 'icon.ico'];

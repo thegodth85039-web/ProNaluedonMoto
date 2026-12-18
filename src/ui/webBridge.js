@@ -5,6 +5,7 @@
   if (typeof root.ecuAPI !== 'undefined') return;
 
   const LS_GARAGE_KEY = 'pronaluedon_garage_v1';
+  let cancelPendingOpenFile = null;
 
   async function apiJson(url, options) {
     const res = await fetch(url, Object.assign({
@@ -18,6 +19,144 @@
 
   root.ecuAPI = {
     isDesktop: false,
+    getPathForFile: () => '',
+    openFile: (options = {}) => {
+      if (typeof cancelPendingOpenFile === 'function') {
+        cancelPendingOpenFile();
+        cancelPendingOpenFile = null;
+      }
+      return new Promise((resolve) => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.style.display = 'none';
+        if (options.filters && options.filters.length) {
+          let hasWildcard = false;
+          const exts = [];
+          options.filters.forEach((f) => {
+            (f.extensions || []).forEach((e) => {
+              const s = String(e || '').trim();
+              if (!s) return;
+              if (s === '*' || s === '*.*') {
+                hasWildcard = true;
+              } else {
+                const clean = s.replace(/^\./, '');
+                exts.push(`.${clean.toLowerCase()}`, `.${clean.toUpperCase()}`);
+              }
+            });
+          });
+          if (!hasWildcard && exts.length) {
+            inp.accept = Array.from(new Set(exts)).join(',');
+          }
+        }
+        let finished = false;
+        const cleanup = () => {
+          if (cancelPendingOpenFile === cancelSelf) cancelPendingOpenFile = null;
+          if (inp.parentNode) inp.parentNode.removeChild(inp);
+        };
+        const cancelSelf = () => {
+          if (finished) return;
+          finished = true;
+          cleanup();
+          resolve({ canceled: true });
+        };
+        cancelPendingOpenFile = cancelSelf;
+        inp.addEventListener('cancel', cancelSelf);
+        inp.addEventListener('change', async () => {
+          if (finished) return;
+          finished = true;
+          const file = inp.files && inp.files[0];
+          if (!file) {
+            cleanup();
+            return resolve({ canceled: true });
+          }
+          try {
+            const buf = new Uint8Array(await file.arrayBuffer());
+            cleanup();
+            if (options.asText) {
+              const text = root.XdfParser
+                ? root.XdfParser.decodeXdfBytes(buf)
+                : new TextDecoder('utf-8').decode(buf);
+              return resolve({ canceled: false, filePath: '', fileName: file.name, dirPath: '', text });
+            }
+            return resolve({ canceled: false, filePath: '', fileName: file.name, dirPath: '', bytes: Array.from(buf) });
+          } catch (err) {
+            cleanup();
+            resolve({ canceled: true, error: err.message });
+          }
+        });
+        document.body.appendChild(inp);
+        inp.click();
+      });
+    },
+    saveNewBin: async (options = {}) => {
+      const baseName = options.originalName || 'honda_rom.bin';
+      const suggested = root.HondaRom
+        ? root.HondaRom.suggestNextTunedFileName(baseName, [])
+        : `tuned_${baseName}`;
+      const blob = new Blob([new Uint8Array(options.bytes || [])], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = suggested;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      return { ok: true, canceled: false, filePath: '', fileName: suggested, dirPath: '' };
+    },
+    romLibraryScanFolder: async () => ({ ok: false, binFiles: [], xdfFiles: [] }),
+    ecmLibraryList: async () => {
+      try {
+        return await apiJson('/api/ecm-library');
+      } catch (err) {
+        return { ok: false, totalModels: 0, readyCount: 0, entries: [], isAdmin: false, error: err.message };
+      }
+    },
+    ecmLibraryReadFile: async ({ fileName = '', asText = false } = {}) => {
+      try {
+        const q = `/api/ecm-library/file?name=${encodeURIComponent(fileName)}&asText=${asText ? '1' : '0'}`;
+        const res = await fetch(q);
+        if (!res.ok) {
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const j = await res.json();
+            if (j && j.error) errMsg = j.error;
+          } catch (_) {}
+          return { ok: false, error: errMsg };
+        }
+        if (asText) {
+          return await res.json();
+        }
+        const buf = new Uint8Array(await res.arrayBuffer());
+        return { ok: true, fileName, sizeBytes: buf.length, bytes: Array.from(buf) };
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    },
+    ecmLibraryUpload: async (payload = {}) => {
+      try {
+        const res = await fetch('/api/ecm-library/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        return await res.json();
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    },
+    ecmLibraryDelete: async (payload = {}) => {
+      try {
+        const res = await fetch('/api/ecm-library/delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        return await res.json();
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    },
     saveFile: async (options = {}) => {
       const fileName = options.defaultPath || 'download.txt';
       const blob = options.isText
@@ -121,6 +260,24 @@
     ecuDbList: async () => ({ ok: true, customDb: {}, builtinCount: 0 }),
     ecuDbRegister: async () => ({ ok: false, error: 'การลงทะเบียนกล่อง ECU ทำได้เฉพาะในโปรแกรม Desktop (.exe)' }),
     ftdiDiscover: async () => ({ dllLoaded: false, devices: [] }),
+    ftdiProbe: async () => ({ ok: false, error: 'ใช้โหมด Web Serial K-Line บนหน้าเว็บแทน' }),
+    ftdiReadRom: async () => ({ ok: false, blocked: true, error: 'การดูด/อัด ROM ทำได้เฉพาะในโปรแกรม Desktop (.exe) ผ่าน HondaECU' }),
+    ftdiCancelReadRom: async () => ({ ok: true }),
+    hondaEcuDetect: async () => ({ found: false, recommendedPath: '', candidates: [], pythonPath: null }),
+    hondaEcuRun: async () => ({ ok: false, blocked: true, error: 'การดูด/อัด ROM ผ่าน HondaECU ใช้งานได้เฉพาะบนโปรแกรม Desktop (.exe)' }),
+    hondaEcuOpenDownloadGuide: async () => {
+      try { window.open('https://github.com/MCUInnovations/HondaECU/releases', '_blank', 'noopener,noreferrer'); } catch (_) {}
+      return { ok: true };
+    },
+    getPowerState: async () => {
+      try {
+        if (navigator.getBattery) {
+          const b = await navigator.getBattery();
+          return { ok: true, onBattery: !b.charging, level: b.level };
+        }
+      } catch (_) {}
+      return { ok: true, onBattery: false };
+    },
     ftdiLiveStart: async () => ({ ok: false, error: 'การเชื่อมต่อสาย FTDI D2XX โดยตรงใช้งานได้เฉพาะในโปรแกรม Desktop (.exe)' }),
     ftdiLiveStop: async () => ({ ok: true, wasActive: false }),
     ftdiLiveStatus: async () => ({ active: false }),
@@ -132,7 +289,7 @@
     licenseActivate: async () => ({ ok: true, status: { activated: true, mode: 'web' } }),
     licenseDeactivate: async () => ({ ok: true, status: { activated: true, mode: 'web' } }),
     updaterGetState: async () => ({
-      currentVersion: (root.ReleaseConfig && root.ReleaseConfig.APP_VERSION) || '1.2.0',
+      currentVersion: (root.ReleaseConfig && root.ReleaseConfig.APP_VERSION) || '1.3.0',
       isPackaged: false,
       phase: 'web',
       recommendUpdate: false,

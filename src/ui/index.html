@@ -13,7 +13,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=28" />
   <link rel="icon" type="image/png" sizes="256x256" href="assets/icon.png?v=28" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600&family=Prompt:wght@500;600&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=28" />
+  <link rel="stylesheet" href="styles.css?v=40" />
 </head>
 <body>
   <header class="topbar">
@@ -32,7 +32,7 @@
         <button type="button" class="nv" data-tab="garage">สมุดรถ</button>
         <button type="button" class="nv" data-tab="settings">เชื่อมต่อสาย</button>
         <button type="button" class="nv" data-tab="download">ดาวน์โหลด .exe</button>
-        <button type="button" class="nv desktop-only" data-tab="flash">อัดไฟล์ FTDI</button>
+        <button type="button" class="nv" data-tab="tune">เขียน/จูนไฟล์ (.bin/.xdf)</button>
       </nav>
 
       <div class="row">
@@ -41,10 +41,11 @@
           <span id="connStatusText">ยังไม่เชื่อมต่อสายจูน</span>
         </span>
 
-        <label class="sw" title="ทดลองเปิดข้อมูลจำลองเพื่อดูหน้าปัด">
-          <input type="checkbox" id="quickSimCheckbox" />
+        <label class="sw hidden" id="quickSimWrap" title="ปิดโหมดจำลองในโหมดใช้งานจริง">
+          <input type="checkbox" id="quickSimCheckbox" disabled />
           ทดลอง
         </label>
+        <span class="st-pill st-ok" title="แสดงเฉพาะข้อมูลจริงจากกล่อง ECU ไม่จำลองค่า">ค่าจริงเท่านั้น</span>
 
         <button type="button" class="btn sm desktop-only license-pill hidden" id="topbarLicenseBtn" title="ดูรายละเอียด License Key และวันหมดอายุ">★ ถาวร</button>
         <span class="pill web-only web-user-pill hidden" id="webUserPill" title="บัญชีผู้ใช้งานเว็บ"></span>
@@ -52,7 +53,7 @@
         <button type="button" class="btn sm web-only hidden" id="webLogoutBtn">ออกจากระบบ</button>
         <button type="button" class="btn sm update-top-btn" id="topbarUpdateBtn" title="ดูเวอร์ชันปัจจุบัน แนะนำการอัปเดต และเช็กอัปเดตโปรแกรม">
           <span class="upd-dot hidden" id="topbarUpdateDot"></span>
-          <span id="topbarUpdateLabel">v1.2.1 • อัปเดต</span>
+          <span id="topbarUpdateLabel">v1.3.0 • อัปเดต</span>
         </button>
         <button type="button" class="btn sm" id="themeToggleBtn">โหมดมืด</button>
         <button type="button" class="btn p sm" id="quickConnectBtn">เชื่อมต่อสาย</button>
@@ -131,10 +132,10 @@
       </div>
 
       <div class="conn-hint" id="disconnectedHintBanner">
-        <span>ยังไม่ได้เชื่อมต่อสายจูน — เสียบสายแล้วกด <b>เชื่อมต่อสาย</b> หรือกด <b>เปิดโหมดทดลอง</b> เพื่อดูตัวเลขและกราฟตัวอย่าง</span>
+        <span>ยังไม่ได้เชื่อมต่อสายจูน — เสียบสาย K-Line / FTDI แล้วกด <b>เชื่อมต่อสายจูน</b> เพื่ออ่านรุ่นรถ รหัสกล่อง (ECM ID) และค่าจริงจากรถ</span>
         <div class="row">
-          <button type="button" class="btn sm" id="hintConnectBtn">เชื่อมต่อสายจูน</button>
-          <button type="button" class="btn p sm" id="hintDemoBtn">เปิดโหมดทดลอง (Demo)</button>
+          <button type="button" class="btn p sm" id="hintConnectBtn">เชื่อมต่อสายจูน</button>
+          <button type="button" class="btn sm hidden" id="hintDemoBtn" disabled>เปิดโหมดทดลอง (Demo)</button>
         </div>
       </div>
 
@@ -539,7 +540,7 @@
         <div class="card-head">
           <h2>เชื่อมต่อสายจูนและโปรโตคอลรถจักรยานยนต์</h2>
           <div class="row">
-            <button type="button" class="btn" id="useDemoModeBtn">เปิดโหมดจำลอง (Demo)</button>
+            <button type="button" class="btn hidden" id="useDemoModeBtn" disabled>เปิดโหมดจำลอง (Demo)</button>
             <button type="button" class="btn danger" id="disconnectAllBtn">ตัดการเชื่อมต่อ</button>
           </div>
         </div>
@@ -752,244 +753,530 @@
       </div>
     </section>
 
-    <!-- Tab 7: Desktop-Only FTDI & HondaECU Flasher -->
-    <section class="tab-pane desktop-only" id="tab-flash">
-      <div class="card stack">
-        <div class="card-head" style="margin-bottom:4px;">
+    <!-- Tab 6.5: Clean Full-Screen Tuning Pro (.bin + .xdf Map Editor + Read ROM — Web & Desktop) -->
+    <section class="tab-pane" id="tab-tune">
+      <!-- File, Read ROM & Toolbar Header -->
+      <div class="card stack me-file-card">
+        <div class="card-head" style="margin-bottom:2px;">
           <div>
-            <h2>อัดไฟล์จูนเข้ากล่อง Honda Keihin ผ่านสาย FTDI</h2>
-            <div class="muted" id="flashRomStatus">ยังไม่ได้เลือกไฟล์ .bin ที่จะอัดลงกล่อง</div>
+            <h2 style="margin:0;">เขียน / จูนไฟล์กล่อง ECU (.bin + .xdf)</h2>
+            <div class="muted" id="meStatusSub" style="font-size:12.5px; margin-top:2px;">เปิดไฟล์ .bin และ .xdf เพื่อดู/ปรับตารางไฟ ตารางน้ำมัน แกนรอบ รอบตัด สวิตช์ หรือดูดไฟล์ .bin จากกล่องรถ</div>
           </div>
-          <div class="seg-ctrl" role="group" aria-label="เครื่องมืออัดไฟล์">
-            <button type="button" class="seg-btn active" id="flashEngineFtdi">สาย FTDI D2XX ในโปรแกรม</button>
-            <button type="button" class="seg-btn" id="flashEngineCli">โปรแกรม HondaECU ภายนอก</button>
+          <div class="row" style="gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn p sm" id="meOpenBinBtn">เปิดไฟล์ .bin</button>
+            <button type="button" class="btn p sm" id="meOpenXdfBtn">เปิดไฟล์ .xdf</button>
+            <button type="button" class="btn sm me-btn-read-rom" id="meOpenReadRomBtn">ดูด / เขียนกล่อง ECU</button>
+            <button type="button" class="btn sm me-btn-ecm-lib" id="meOpenEcmLibBtn">ECM Library (111 รุ่น)</button>
+            <button type="button" class="btn sm" id="meCompareBinBtn">เทียบไฟล์ (Stock)</button>
+            <button type="button" class="btn sm" id="meLoadDemoBtn">โหลดตัวอย่าง Honda 256KB</button>
+            <button type="button" class="btn sm me-btn-qf" id="meFactoryQuickBtn" disabled title="รวมรอบตัด รอบเดินเบา น้ำมัน ไฟ และสวิตช์โรงงานไว้หน้าเดียว">ปรับค่าโรงงานด่วน</button>
+            <button type="button" class="btn sm" id="meToggleHexBtn" disabled title="สลับดูข้อมูลดิบ Hex ของไฟล์ .bin และสร้างตารางเอง">ดู Hex / วิเคราะห์ .bin</button>
+            <button type="button" class="btn sm" id="meExportXdfBtn" disabled title="บันทึกนิยามตารางทั้งหมดเป็นไฟล์ .xdf XML มาตรฐาน">ส่งออก .xdf (XML)</button>
+            <button type="button" class="btn sm" id="meToggleLiveRibbonBtn" title="แสดง/ซ่อนแถบค่าสดด้านบน">ซ่อนแถบค่าสด ▴</button>
           </div>
         </div>
 
-        <div class="flash-file-bar">
-          <div class="field" style="flex:1; min-width:260px;">
-            <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:4px;">
-              <label for="flashFileSelect" style="margin:0;">เลือกไฟล์ .bin ที่จะอัดลงกล่อง (อ่านจากไฟล์จริงบนดิสก์ • ลากไฟล์ .bin มาวางในหน้านี้ได้)</label>
-              <div class="row" style="gap:8px; flex-wrap:wrap;">
-                <input type="text" id="flashSearchInput" placeholder="กรองไฟล์หรือรหัสกล่อง..." style="width:175px; padding:4px 9px; border-radius:8px; border:1px solid var(--line); background:var(--panel); font-size:12px;" />
-                <div class="seg-ctrl" role="group" aria-label="กรองไฟล์อัด">
-                  <button type="button" class="seg-btn active" data-flash-variant="all">ทั้งหมด</button>
-                  <button type="button" class="seg-btn" data-flash-variant="stock">Stock</button>
-                  <button type="button" class="seg-btn" data-flash-variant="modified">Modified</button>
-                </div>
-              </div>
-            </div>
-            <select id="flashFileSelect">
-              <option value="">-- ยังไม่มีไฟล์ .bin กรุณาเลือกไฟล์จากเครื่องหรือเลือกโฟลเดอร์คลังไฟล์ --</option>
+        <div class="me-lib-row desktop-only">
+          <div class="field" style="flex:1; min-width:220px;">
+            <label for="meLibBinSelect">คลังไฟล์ .bin ในคอมพิวเตอร์ (Desktop Folder)</label>
+            <select id="meLibBinSelect">
+              <option value="">-- เลือกไฟล์ .bin จากคลัง หรือกดเปิดไฟล์ / ลากมาวาง --</option>
             </select>
           </div>
-          <div class="row" style="align-self:flex-end;">
-            <button type="button" class="btn sm" id="flashBrowseBinBtn">เลือกไฟล์ .bin จากเครื่อง...</button>
-            <button type="button" class="btn sm" id="flashPickFolderBtn">เลือกโฟลเดอร์คลังไฟล์</button>
-            <button type="button" class="btn sm" id="flashRefreshLibBtn">รีเฟรชรายการ</button>
+          <div class="field" style="flex:1; min-width:220px;">
+            <label for="meLibXdfSelect">คลังไฟล์นิยามตาราง .xdf (จับคู่รหัสกล่องอัตโนมัติ)</label>
+            <select id="meLibXdfSelect">
+              <option value="">-- เลือกไฟล์ .xdf จากคลัง หรือกดเปิดไฟล์ --</option>
+            </select>
           </div>
+          <button type="button" class="btn sm" id="mePickFolderBtn" style="align-self:flex-end;">เลือกโฟลเดอร์คลัง...</button>
         </div>
 
-        <!-- Pre-Flight Safety & Anti-Brick Readiness Dashboard -->
-        <div class="preflight-box stack">
-          <div class="preflight-banner verdict-pending" id="preFlightBanner">
-            <div class="preflight-banner-main">
-              <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
-                <span class="pf-verdict-pill" id="preFlightVerdictBadge">รอตรวจสอบ</span>
-                <strong id="preFlightVerdictTitle">กรุณากดตรวจสอบความพร้อมก่อนอัดไฟล์ (Pre-Flight Check)</strong>
-                <span class="tag mono hidden" id="preFlightExpiry">หมดอายุ 02:00</span>
-              </div>
-              <div class="muted" id="preFlightVerdictDesc">ระบบจะตรวจ ECMID จริงจากกล่อง, รหัสพาร์ท, รุ่นรถ, ขนาด Flash, แบต &gt;= 12.2V และเครื่องยนต์ต้องดับสนิท (RPM = 0) ก่อนปลดล็อกปุ่มอัดจริง</div>
-            </div>
-            <div class="row" style="flex-wrap:wrap; gap:8px;">
-              <button type="button" class="btn p" id="runPreFlightBtn">ตรวจสอบความพร้อมก่อนอัด (Pre-Flight Check)</button>
-            </div>
+        <div class="me-info-strip" id="meInfoStrip">
+          <span class="tag mono" id="meFileBadge">ยังไม่ได้เปิดไฟล์ .bin</span>
+          <span class="tag mono" id="meXdfBadge">ยังไม่ได้เปิดไฟล์ .xdf</span>
+          <span class="tag mono" id="meEcuCodeBadge">ECUID: -</span>
+          <span class="tag mono" id="meSizeBadge">ขนาด: -</span>
+          <span class="tag mono" id="meDiffBytesBadge">แก้ไขแล้ว: 0 ไบต์</span>
+          <span class="st-pill st-mute" id="meChecksumBadge">Checksum: รอเปิดไฟล์</span>
+          <label class="sw hidden" id="meForceChecksumWrap" title="บังคับคำนวณ Honda 8-bit Checksum ใหม่แม้ไฟล์ต้นฉบับไม่ได้ใช้สูตรนี้">
+            <input type="checkbox" id="meForceChecksumCheckbox" />
+            บังคับแก้ Honda 8-bit Checksum
+          </label>
+        </div>
+
+        <div class="me-alert-banner hidden" id="meXdfErrorBanner" role="alert"></div>
+      </div>
+
+      <!-- Always-Visible Real-Only Live Telemetry Ribbon (Honda Tuner Dark-Green Style) -->
+      <div class="card stack me-live-ribbon-card me-live-ribbon-dark" id="meLiveRibbonCard">
+        <div class="me-live-head">
+          <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+            <strong style="font-size:13.5px;">ค่าจูนแบบเรียลไทม์ (REAL ECU DATA)</strong>
+            <span class="st-pill st-mute" id="meWebSerStatusBadge">ยังไม่เชื่อมต่อสาย</span>
+            <span class="tag mono" id="meLiveEcuIdentityBadge">ECMID: —</span>
           </div>
-
-          <div class="preflight-compare">
-            <div class="preflight-side" id="pfLiveSide">
-              <div class="pf-side-head">กล่อง ECU จริงที่ต่อสายอยู่</div>
-              <div class="pf-model" id="pfLiveModel">รอตรวจสอบกล่องจากสาย FTDI...</div>
-              <div class="pf-meta">
-                <span>รหัสพาร์ท: <strong id="pfLivePart">-</strong> (<span id="pfLiveVendor">-</span>)</span>
-                <span>ECMID: <strong class="mono" id="pfLiveEcmid">-</strong></span>
-                <span id="pfLiveTelemetry">แบต: - • รอบ: - • Ping: -/3</span>
-              </div>
-            </div>
-
-            <div class="pf-match-col">
-              <span class="preflight-match-pill status-pending" id="pfMatchBadge">รอเทียบ</span>
-            </div>
-
-            <div class="preflight-side" id="pfFileSide">
-              <div class="pf-side-head">ไฟล์ .bin ที่เลือกจะอัดลงกล่อง</div>
-              <div class="pf-model" id="pfFileModel">ยังไม่ได้เลือกไฟล์ .bin</div>
-              <div class="pf-meta">
-                <span>รหัสจากไฟล์: <strong id="pfFilePart">-</strong> (<span id="pfFileVendor">-</span>)</span>
-                <span>ขนาด/CRC32: <strong class="mono" id="pfFileSize">-</strong></span>
-                <span id="pfFileChk">Checksum: -</span>
-              </div>
-            </div>
+          <div class="row" style="gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn sm" id="meSerSelectBtn">เลือกสาย Serial</button>
+            <button type="button" class="btn p sm" id="meSerConnectBtn">เชื่อมต่อ ECU</button>
+            <button type="button" class="btn sm" id="meSerLiveBtn">เริ่ม Live</button>
+            <button type="button" class="btn sm" id="meSerReadDtcBtn">อ่าน DTC</button>
+            <button type="button" class="btn sm" id="meSerClearDtcBtn">ล้าง DTC</button>
+            <button type="button" class="btn sm" id="meSerResetEcuBtn">รีเซ็ต ECU</button>
+            <button type="button" class="btn danger sm" id="meSerDiscBtn">ตัดการเชื่อมต่อ</button>
           </div>
-
-          <!-- Bind Unknown ECMID Drawer -->
-          <div class="bind-ecmid-box hidden" id="bindEcmidBox">
-            <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
-              <div>
-                <strong>พบกล่องรุ่นใหม่ที่ยังไม่มีในฐานข้อมูล — ลงทะเบียนรหัสกล่อง (Bind ECMID)</strong>
-                <div class="muted" style="font-size:12px;">ระบุรหัสพาร์ทจากสติกเกอร์ข้างกล่องจริง เพื่อล็อกให้ตรงรุ่นและบันทึกใช้ถาวรในเครื่อง</div>
-              </div>
-              <span class="tag mono">ECMID: <b id="bindEcmidValue">-</b></span>
-            </div>
-            <div class="form-grid" style="margin-top:8px;">
-              <div class="field">
-                <label for="bindPartNumberInput">รหัสพาร์ทข้างกล่อง (เช่น 30400-K3MH-T71 หรือ 38770-K58-T81)</label>
-                <input type="text" id="bindPartNumberInput" placeholder="30400-K3MH-T71" />
-              </div>
-              <div class="field">
-                <label for="bindModelInput">รุ่นรถจักรยานยนต์</label>
-                <input type="text" id="bindModelInput" placeholder="เช่น Honda Giorno 125" />
-              </div>
-              <div class="field">
-                <label for="bindRomKbSelect">ขนาด Flash มาตรฐานของกล่องนี้</label>
-                <select id="bindRomKbSelect">
-                  <option value="">ไม่ระบุ (ใช้มาตรฐานจากไฟล์)</option>
-                  <option value="48">48 KB</option>
-                  <option value="56">56 KB</option>
-                  <option value="64">64 KB</option>
-                  <option value="96">96 KB</option>
-                  <option value="128">128 KB</option>
-                  <option value="256" selected>256 KB</option>
-                  <option value="384">384 KB</option>
-                  <option value="512">512 KB</option>
-                  <option value="1024">1024 KB</option>
-                </select>
-              </div>
-              <div class="row" style="align-self:flex-end;">
-                <button type="button" class="btn p" id="saveBindEcmidBtn">บันทึกลงทะเบียนกล่องนี้</button>
-              </div>
-            </div>
+        </div>
+        <div class="me-live-ribbon me-live-ribbon-7" id="meLiveRibbon">
+          <div class="me-live-cell">
+            <span>ENGINE SPEED</span>
+            <strong class="mono" id="meLiveRpm">—</strong>
+            <small>RPM</small>
+            <div class="me-live-bar"><div class="me-live-bar-fill" id="meLiveRpmBar"></div></div>
           </div>
-
-          <details id="registeredEcmidDetails" class="pf-registered-details">
-            <summary class="muted" style="cursor:pointer; font-size:12.5px;">รายการกล่องที่ลงทะเบียนไว้ในเครื่อง (<span id="registeredEcmidCount">0</span> รายการ)</summary>
-            <div class="stack" id="registeredEcmidList" style="margin-top:8px;"></div>
-          </details>
-
-          <div class="chips pf-checklist" id="flashSafetyChecklist"></div>
+          <div class="me-live-cell">
+            <span>TPS DEGREE</span>
+            <strong class="mono" id="meLiveTps">—</strong>
+            <small>%</small>
+            <div class="me-live-bar"><div class="me-live-bar-fill" id="meLiveTpsBar"></div></div>
+          </div>
+          <div class="me-live-cell">
+            <span>AFR / O2</span>
+            <strong class="mono" id="meLiveAfr">—</strong>
+            <small id="meLiveO2Sub">AFR</small>
+            <div class="me-live-bar"><div class="me-live-bar-fill" id="meLiveAfrBar"></div></div>
+          </div>
+          <div class="me-live-cell">
+            <span>IGNITION ADVANCE</span>
+            <strong class="mono" id="meLiveIgn">—</strong>
+            <small>deg BTDC</small>
+            <div class="me-live-bar"><div class="me-live-bar-fill" id="meLiveIgnBar"></div></div>
+          </div>
+          <div class="me-live-cell">
+            <span>INJECTOR DURATION</span>
+            <strong class="mono" id="meLiveInj">—</strong>
+            <small>ms</small>
+            <div class="me-live-bar"><div class="me-live-bar-fill" id="meLiveInjBar"></div></div>
+          </div>
+          <div class="me-live-cell" id="meLiveBattCell">
+            <span>แบตเตอรี่ (BATT)</span>
+            <strong class="mono" id="meLiveBatt">—</strong>
+            <small>Volt</small>
+            <div class="me-live-bar"><div class="me-live-bar-fill" id="meLiveBattBar"></div></div>
+          </div>
+          <div class="me-live-cell" id="meLiveEctCell">
+            <span>อุณหภูมิเครื่อง (ECT)</span>
+            <strong class="mono" id="meLiveEct">—</strong>
+            <small>°C</small>
+            <div class="me-live-bar"><div class="me-live-bar-fill" id="meLiveEctBar"></div></div>
+          </div>
         </div>
       </div>
 
-      <div class="two-col">
-        <!-- FTDI D2XX Native Panel -->
-        <div class="card stack" id="ftdiPanel">
-          <div class="card-head" style="margin-bottom:2px;">
-            <h2>FTDI D2XX Direct K-Line (ftd2xx.dll)</h2>
-            <button type="button" class="btn sm" id="scanFtdiBtn">สแกนหาสาย FTDI</button>
+      <!-- 3-Pane Full-Width TunerPro Editor Workbench -->
+      <div class="me-workbench is-two-pane" id="meWorkbench">
+        <!-- Left Sidebar: Compact Smooth Parameter Tree -->
+        <aside class="card me-sidebar" id="meSidebarPane">
+          <div class="row" style="justify-content:space-between; align-items:center; gap:4px;">
+            <strong style="font-size:13px;">โครงสร้างพารามิเตอร์</strong>
+            <div class="row" style="gap:4px; align-items:center;">
+              <span class="tag mono" id="meParamCountBadge" style="font-size:11px; padding:1px 6px;">0</span>
+              <button type="button" class="btn sm me-mini-btn" id="meExpandAllCatsBtn" title="ขยายหมวดทั้งหมด">+</button>
+              <button type="button" class="btn sm me-mini-btn" id="meCollapseAllCatsBtn" title="ย่อหมวดทั้งหมด">−</button>
+            </div>
           </div>
-          <div class="muted" id="ftdiDriverStatus">กำลังตรวจสอบไดรเวอร์ ftd2xx.dll...</div>
+          <div class="seg-ctrl me-tree-mode-bar" role="group" aria-label="จัดกลุ่มรายการ">
+            <button type="button" class="seg-btn active" data-me-tree-mode="type">Parameter Type</button>
+            <button type="button" class="seg-btn" data-me-tree-mode="category">Category</button>
+          </div>
+          <input type="text" id="meSearchInput" class="me-search" placeholder="ค้นหาตาราง เช่น น้ำมัน, ไฟ, ขาตั้ง..." />
+          <div class="seg-ctrl me-filter-bar" role="group" aria-label="กรองชนิดพารามิเตอร์">
+            <button type="button" class="seg-btn active" data-me-filter="all">ทั้งหมด</button>
+            <button type="button" class="seg-btn" data-me-filter="table">ตาราง</button>
+            <button type="button" class="seg-btn" data-me-filter="constant">ค่าเดี่ยว</button>
+            <button type="button" class="seg-btn" data-me-filter="flag">สวิตช์</button>
+            <button type="button" class="seg-btn" data-me-filter="dirty">แก้แล้ว</button>
+          </div>
+          <div class="me-tree-list" id="meParamTree">
+            <div class="muted" style="font-size:12px; padding:12px;">เปิดไฟล์ .bin และ .xdf หรือกด "โหลดไฟล์ตัวอย่าง Honda 256KB" เพื่อดูรายการตาราง</div>
+          </div>
+        </aside>
 
-          <div class="field">
-            <label for="ftdiDeviceSelect">อุปกรณ์ FTDI USB ที่ตรวจพบ</label>
-            <select id="ftdiDeviceSelect"></select>
+        <!-- Draggable Sidebar Width Handle -->
+        <div class="me-sidebar-resizer" id="meSidebarResizer" title="ลากเพื่อปรับความกว้างแผงซ้าย" role="separator" aria-orientation="vertical"></div>
+
+        <!-- Center Stage -->
+        <div class="card me-stage">
+          <!-- Open Parameter Tabs Strip -->
+          <div class="me-open-tabs hidden" id="meOpenTabsBar" role="tablist" aria-label="แท็บตารางที่เปิดอยู่"></div>
+          <div class="me-empty-state" id="meEmptyState">
+            <div class="me-empty-icon">🛠️</div>
+            <h3 style="margin:0;">พร้อมเขียน / จูนไฟล์ .bin + .xdf</h3>
+            <p class="muted" style="max-width:520px; margin:0 auto;">
+              เปิดไฟล์ <code>.bin</code> และ <code>.xdf</code> ของคุณด้านบน (หรือลากไฟล์มาวางในหน้านี้ได้เลย) หรือกดปุ่ม <strong>โหลดไฟล์ตัวอย่าง Honda 256KB</strong> เพื่อทดลองปรับตาราง 2D/3D และ Save As ได้ทันที
+            </p>
           </div>
 
-          <div class="form-grid">
-            <div class="field">
-              <label for="ftdiBlockSizeSelect">ขนาดบล็อกเขียน (Block Size)</label>
-              <select id="ftdiBlockSizeSelect">
-                <option value="128">128 bytes (Keihin มาตรฐาน)</option>
-                <option value="64">64 bytes (ปลอดภัย/สายช้า)</option>
-                <option value="256">256 bytes (ความเร็วสูง)</option>
+          <!-- Raw .bin Inspector, Interactive Hex Editor & Custom Table Builder -->
+          <div class="stack hidden" id="meBinRawPanel" style="gap:12px;">
+            <div class="card me-subcard me-raw-summary-card">
+              <div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                  <strong style="font-size:15px;">วิเคราะห์ไฟล์ .bin และตัวแก้ไข Hex (Raw BIN Inspector)</strong>
+                  <div class="muted" id="meRawWarnNote" style="font-size:12px; margin-top:2px;">-</div>
+                </div>
+                <div class="row" style="gap:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn sm p" id="meHexJumpDataBtn" title="กระโดดไปยังตำแหน่งแรกที่มีข้อมูลจริง">ไปยังตำแหน่งที่มีข้อมูลจริง</button>
+                </div>
+              </div>
+              <div class="me-raw-summary" id="meRawSummaryGrid"></div>
+            </div>
+
+            <div class="card me-subcard stack" style="gap:10px;">
+              <div class="me-hex-toolbar">
+                <div class="row" style="gap:6px; flex-wrap:wrap; align-items:center;">
+                  <button type="button" class="btn sm" id="meHexPrevBtn">◀ ก่อนหน้า</button>
+                  <span class="tag mono" id="meHexPageInfo">หน้า 1 / 1 (0x0000)</span>
+                  <button type="button" class="btn sm" id="meHexNextBtn">ถัดไป ▶</button>
+                </div>
+                <div class="row" style="gap:6px; flex-wrap:wrap; align-items:center;">
+                  <input type="text" id="meHexOffsetInput" class="me-hex-inp mono" placeholder="Offset เช่น 0x4200" />
+                  <button type="button" class="btn sm" id="meHexJumpBtn">ไปยัง Offset</button>
+                  <input type="text" id="meHexSearchInput" class="me-hex-inp mono" placeholder="ค้นหา Hex (เช่น 08 98) หรือ ASCII" />
+                  <button type="button" class="btn sm" id="meHexSearchBtn">ค้นหา</button>
+                  <button type="button" class="btn sm" id="meHexNextDiffBtn" disabled title="กระโดดไปยังไบต์ถัดไปที่ถูกแก้หรือแตกต่างจากไฟล์เทียบ">Diff ถัดไป</button>
+                </div>
+              </div>
+
+              <div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <span class="muted" style="font-size:12px;">คลิกที่ไบต์เลขฐาน 16 เพื่อแก้ไขค่าโดยตรง (รองรับ Undo/Redo และ Save As)</span>
+                <div class="me-hex-legend">
+                  <span class="me-hex-leg-item"><i class="me-leg-dot dirty"></i>แก้ไขแล้ว</span>
+                  <span class="me-hex-leg-item"><i class="me-leg-dot diff"></i>ต่างจากไฟล์ Stock</span>
+                  <span class="me-hex-leg-item"><i class="me-leg-dot nonff"></i>มีข้อมูล</span>
+                </div>
+              </div>
+
+              <div class="me-hex-wrap" id="meHexGrid"></div>
+            </div>
+
+            <div class="card me-subcard stack" id="meCustomTableBox" style="gap:10px;">
+              <div>
+                <strong style="font-size:14px;">สร้างตารางกำหนด Address เอง (Custom Table / .xdf Builder)</strong>
+                <div class="muted" style="font-size:12px; margin-top:2px;">กรณีมีไฟล์ .bin แต่ยังไม่มี .xdf XML (หรือ .xdf ถูกเข้ารหัส) สามารถกำหนด Address เพื่อเปิดแก้ไขเป็นตาราง 2D/3D และส่งออกเป็น .xdf ได้ทันที</div>
+              </div>
+              <div class="me-custom-tbl-grid">
+                <div class="field">
+                  <label for="meNewTblName">ชื่อตาราง</label>
+                  <input type="text" id="meNewTblName" value="Custom Map" />
+                </div>
+                <div class="field">
+                  <label for="meNewTblAddr">Start Address (Hex)</label>
+                  <input type="text" id="meNewTblAddr" class="mono" value="0x4200" placeholder="0x4200" />
+                </div>
+                <div class="field">
+                  <label for="meNewTblRows">แถว (Rows)</label>
+                  <input type="number" id="meNewTblRows" min="1" max="64" value="8" />
+                </div>
+                <div class="field">
+                  <label for="meNewTblCols">หลัก (Cols)</label>
+                  <input type="number" id="meNewTblCols" min="1" max="64" value="8" />
+                </div>
+                <div class="field">
+                  <label for="meNewTblType">ชนิดข้อมูล</label>
+                  <select id="meNewTblType">
+                    <option value="u8">u8 (8-bit Unsigned)</option>
+                    <option value="u16be">u16be (16-bit Big-Endian)</option>
+                    <option value="u16le">u16le (16-bit Little-Endian)</option>
+                    <option value="i8">i8 (8-bit Signed)</option>
+                    <option value="i16be">i16be (16-bit Signed BE)</option>
+                    <option value="i16le">i16le (16-bit Signed LE)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="meNewTblEq">สูตรแปลงค่า (Equation)</label>
+                  <input type="text" id="meNewTblEq" class="mono" value="X" placeholder="เช่น X * 0.01" />
+                </div>
+                <div class="field">
+                  <label for="meNewTblUnit">หน่วย (Unit)</label>
+                  <input type="text" id="meNewTblUnit" value="" placeholder="เช่น ms, deg, RPM" />
+                </div>
+                <div class="field" style="justify-content:flex-end;">
+                  <button type="button" class="btn p" id="meAddCustomTblBtn">+ สร้างตารางและเปิดดู 2D/3D</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick Factory Tuning Panel (ปรับค่าโรงงานด่วน: รอบตัด / เดินเบา / น้ำมัน / ไฟ / สวิตช์) -->
+          <div class="stack hidden" id="meFactoryPanel" style="gap:12px;">
+            <div class="card me-subcard">
+              <div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <div>
+                  <strong style="font-size:15px;">แผงปรับค่าโรงงานด่วน (Quick Factory Tuning)</strong>
+                  <div class="muted" id="meFactorySub" style="font-size:12px; margin-top:2px;">เทียบค่าเดิมจากโรงงาน vs ค่าที่ปรับใหม่ — แก้รอบตัด เดินเบา น้ำมัน องศาไฟ และสวิตช์ได้ทันทีในหน้าเดียว</div>
+                </div>
+                <button type="button" class="btn sm" id="meQuickToProBtn">เปิดดูตารางแบบเต็ม (Pro)</button>
+              </div>
+            </div>
+
+            <div class="card me-subcard hidden" id="meFactoryNoXdfHint">
+              <div class="stack" style="gap:10px; align-items:flex-start;">
+                <strong>ยังไม่มีไฟล์ .xdf (XML มาตรฐาน) คู่กับไฟล์ .bin นี้</strong>
+                <p class="muted" style="margin:0; font-size:13px;">กรุณากด <b>เปิดไฟล์ .xdf</b> (XML ปกติ), กด <b>โหลดตัวอย่าง Honda 256KB</b> เพื่อทดลอง, หรือสลับไปหน้า <b>ดู Hex / สร้างตารางเอง</b></p>
+                <div class="row" style="gap:8px; flex-wrap:wrap;">
+                  <button type="button" class="btn sm p" id="meQfLoadDemoBtn">โหลดตัวอย่าง Honda 256KB</button>
+                  <button type="button" class="btn sm" id="meQfGoHexBtn">ไปหน้า Hex / สร้างตารางเอง</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="stack" id="meFactorySections" style="gap:12px;">
+              <div class="card me-subcard stack" style="gap:8px;">
+                <strong style="font-size:13.5px;">1. รอบตัด &amp; รอบเดินเบา (Rev Limiter &amp; Idle RPM)</strong>
+                <div class="me-qf-grid" id="meQuickLimitersList"></div>
+              </div>
+
+              <div class="card me-subcard stack" style="gap:8px;">
+                <strong style="font-size:13.5px;">2. ตารางน้ำมัน &amp; องศาไฟหลัก (ปรับด่วนทั้งตาราง)</strong>
+                <div class="me-qf-grid" id="meQuickMapsList"></div>
+              </div>
+
+              <div class="card me-subcard stack" style="gap:8px;">
+                <strong style="font-size:13.5px;">3. สวิตช์โรงงาน &amp; แพตช์ (O2 / DTC / Flags / Patches)</strong>
+                <div class="me-qf-grid" id="meQuickSwitchesList"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Active Tuning Workbench Stage (Pro 2D/3D/Constant/Flag/Patch) -->
+          <div class="stack hidden" id="meActiveStage" style="gap:12px;">
+            <!-- Parameter Header -->
+            <div class="me-param-head">
+              <div>
+                <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+                  <h2 id="meItemTitle" style="margin:0; font-size:17px;">-</h2>
+                  <span class="tag mono" id="meItemAddr">0x0000</span>
+                  <span class="tag mono" id="meItemType">u8</span>
+                  <span class="tag" id="meItemUnit">-</span>
+                </div>
+                <div class="muted" id="meItemMeta" style="font-size:12px; margin-top:3px;">-</div>
+              </div>
+              <div class="row" style="gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn sm" id="meUndoBtn" disabled title="ย้อนกลับ (Ctrl+Z)">↶ ย้อนกลับ</button>
+                <button type="button" class="btn sm" id="meRedoBtn" disabled title="ทำซ้ำ (Ctrl+Y)">↷ ทำซ้ำ</button>
+                <button type="button" class="btn sm" id="meRevertItemBtn" title="คืนค่าตารางนี้กลับเป็นไฟล์ต้นฉบับ">คืนค่าตารางนี้</button>
+                <button type="button" class="btn sm" id="meExportCsvBtn">Export CSV</button>
+              </div>
+            </div>
+
+            <!-- View & Mode Toolbar (for tables) -->
+            <div class="me-toolbar" id="meTableToolbar">
+              <div class="seg-ctrl" role="group" aria-label="โหมดแสดงผล">
+                <button type="button" class="seg-btn active" data-me-disp="actual">ค่าจริง</button>
+                <button type="button" class="seg-btn" data-me-disp="delta">ต่าง (±)</button>
+                <button type="button" class="seg-btn" data-me-disp="pct">ต่าง (%)</button>
+              </div>
+
+              <button type="button" class="btn sm" id="meToggleSidebarBtn" title="พับ/เปิดแผงรายการซ้ายเพื่อขยายพื้นที่ตาราง">◀ พับแผงซ้าย</button>
+              <button type="button" class="btn sm me-btn-expand" id="meExpandTableBtn" title="ขยายตารางเต็มความกว้างหน้าจอ (ซ่อนแผงซ้าย+ขวา)">⛶ เต็มจอตาราง</button>
+              <button type="button" class="btn sm" id="mePaletteBtn" title="สลับโทนสีตาราง (TunerPro น้ำเงิน-แดง / เขียว-แดง)">สี: น้ำเงิน-แดง</button>
+              <button type="button" class="btn sm hidden" id="meShowGraphBtn" title="แสดงแผงขวา (AI ช่วยจูน + กราฟ 3D)">แสดง AI / กราฟ 3D ◂</button>
+
+              <label class="sw" title="ไฮไลต์ตำแหน่งที่รถวิ่งอยู่จริงจากสาย FTDI / Web Serial / ELM327 (ไม่แสดงเมื่อไม่ได้เชื่อมสาย)">
+                <input type="checkbox" id="meLiveTraceToggle" checked />
+                Live Trace
+              </label>
+              <select id="meTraceAxisSelect" class="me-gain-sel" title="เลือกแกนโหลดสำหรับ Live Trace">
+                <option value="auto" selected>แกน: อัตโนมัติ</option>
+                <option value="tps">แกนโหลด: TPS</option>
+                <option value="map">แกนโหลด: MAP</option>
               </select>
-            </div>
-            <div class="field">
-              <label for="ftdiSecurityKeyInput">Security Key Unlock (Hex, ถ้ามี)</label>
-              <input type="text" id="ftdiSecurityKeyInput" placeholder="เช่น E0 12 34 56" />
-            </div>
-            <div class="field">
-              <label for="ftdiChecksumOffsetInput">Checksum Offset (Hex)</label>
-              <input type="text" id="ftdiChecksumOffsetInput" value="0x3FFF8" data-auto="1" placeholder="0x3FFF8" />
-            </div>
-          </div>
+              <button type="button" class="btn sm" id="meClearTraceBtn" title="ล้างรอย Trace ล่าสุด">ล้าง Trace</button>
+              <span class="tag mono muted" id="meLiveTraceBadge">Live Trace: รอเชื่อมสาย</span>
 
-          <div class="row" style="flex-wrap:wrap; gap:12px;">
-            <label class="sw">
-              <input type="checkbox" id="ftdiDryRunCheckbox" checked /> ทดลองจำลองก่อนเขียนจริง (Dry-Run ปลอดภัย)
-            </label>
-            <label class="sw">
-              <input type="checkbox" id="ftdiFixChkCheckbox" /> คำนวณ Checksum อัตโนมัติตอนอัด (ปกติส่งตรงตามไฟล์เดิม)
-            </label>
-          </div>
+              <button type="button" class="btn sm me-btn-ai" id="meAiAssistBtn" title="เปิดแผง AI ช่วยจูนด้านขวา (เลือกอาการรถ / สแกนอันตราย / ปรับจาก AFR)">🤖 AI ช่วยจูน</button>
 
-          <div class="row">
-            <button type="button" class="btn" id="probeFtdiBtn">ทดสอบปลุกกล่อง / อ่านแบต (Read-Only)</button>
-            <button type="button" class="btn p" id="flashFtdiBtn">เริ่มอัดไฟล์เข้ากล่อง (Flash)</button>
+              <div class="me-autotune-group">
+                <label style="font-size:11.5px;" class="muted">AFR Target</label>
+                <input type="number" step="0.1" min="9" max="20" id="meAfrTargetInput" value="13.2" class="me-afr-num" />
+                <select id="meAutotuneGainSelect" class="me-gain-sel" title="ความแรงในการปรับกราฟอัตโนมัติ">
+                  <option value="0.15">0.15 - นุ่มนวล</option>
+                  <option value="0.30" selected>0.30 - กลาง กำลังดี</option>
+                  <option value="0.50">0.50 - ไว</option>
+                </select>
+                <button type="button" class="btn sm" id="meAutotuneToggleBtn">เริ่มเก็บ Autotune</button>
+                <button type="button" class="btn p sm" id="meApplyAutotuneBtn" disabled>ปรับกราฟอัตโนมัติ (0 จุด)</button>
+              </div>
+            </div>
+
+            <!-- TunerPro Function & Batch Edit Bar -->
+            <div class="me-batch-bar" id="meBatchBar">
+              <div class="row" style="gap:6px; flex-wrap:wrap; align-items:center;">
+                <label for="meFnModeSelect" class="muted" style="font-size:12px;">ฟังก์ชัน:</label>
+                <select id="meFnModeSelect" class="me-fn-sel" title="เลือกฟังก์ชันปรับค่าแบบ TunerPro">
+                  <option value="add">ผลบวก (+/-)</option>
+                  <option value="pct">ปรับเปอร์เซ็นต์ (%)</option>
+                  <option value="mul">คูณ (*)</option>
+                  <option value="set">ตั้งค่า (=)</option>
+                </select>
+                <span class="muted" style="font-size:12px;">ค่า:</span>
+                <input type="number" step="any" id="meBatchInput" value="0.5" class="me-batch-num" title="ค่าที่ต้องการปรับ" />
+                <button type="button" class="btn p sm" id="meFnExecuteBtn" title="ทำงานปรับค่าลงช่องที่เลือก">ทำงาน</button>
+                <span class="muted" style="opacity:0.45;">|</span>
+                <button type="button" class="btn sm" id="meInterpolateBtn" title="เกลี่ยค่าระหว่างหัว-ท้ายหรือ 4 มุมที่เลือก">เกลี่ย 2D</button>
+                <button type="button" class="btn sm" id="meSmoothBtn" title="เกลี่ยกราฟให้เนียนด้วยค่าเฉลี่ย 3x3">Smooth</button>
+                <button type="button" class="btn sm" id="meRevertSelBtn" title="คืนเฉพาะช่องที่เลือกกลับเป็นเดิม">คืนช่องที่เลือก</button>
+              </div>
+              <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
+                <span class="muted" style="font-size:11px;">คีย์ลัด: <b>+ / -</b> เพิ่มลดสด</span>
+                <span class="muted mono" id="meSelStats" style="font-size:11.5px;">เลือก 0 ช่อง</span>
+              </div>
+            </div>
+
+            <!-- Red Table Integrity ERR Alert (Blocks ECU Flash) -->
+            <div class="me-alert-banner hidden" id="meErrTableBanner" role="alert"></div>
+
+            <!-- 2D Heatmap Container -->
+            <div class="me-view-area" id="meViewArea">
+              <div class="me-2d-pane" id="me2dPane">
+                <div class="heatmap-wrap me-heatmap-wrap" id="meTableWrap"></div>
+              </div>
+            </div>
+
+            <!-- Constant / Scalar Editor Card -->
+            <div class="card me-subcard hidden" id="meConstantPanel">
+              <div class="row" style="gap:14px; flex-wrap:wrap; align-items:flex-end;">
+                <div class="field" style="min-width:200px;">
+                  <label for="meConstValueInput">ค่าปัจจุบัน (<span id="meConstUnitLbl">-</span>)</label>
+                  <input type="number" step="any" id="meConstValueInput" />
+                </div>
+                <button type="button" class="btn p" id="meConstApplyBtn">บันทึกค่าเดี่ยวนี้</button>
+                <button type="button" class="btn" id="meConstRevertBtn">คืนค่าเดิม (<span id="meConstOrigVal">-</span>)</button>
+              </div>
+              <div class="muted" id="meConstRawMeta" style="font-size:12px; margin-top:8px;">-</div>
+            </div>
+
+            <!-- Flag Toggle Editor Card -->
+            <div class="card me-subcard hidden" id="meFlagPanel">
+              <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:12px; align-items:center;">
+                <div>
+                  <strong id="meFlagStateTitle" style="font-size:15px;">สถานะสวิตช์: -</strong>
+                  <div class="muted" id="meFlagMeta" style="font-size:12px; margin-top:3px;">-</div>
+                </div>
+                <div class="row" style="gap:8px;">
+                  <button type="button" class="btn p" id="meFlagEnableBtn">เปิดใช้งาน (ON)</button>
+                  <button type="button" class="btn" id="meFlagDisableBtn">ปิดใช้งาน (OFF)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Patch Editor Card -->
+            <div class="card me-subcard hidden" id="mePatchPanel">
+              <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:12px; align-items:center;">
+                <div>
+                  <strong id="mePatchStatusTitle" style="font-size:15px;">สถานะ Patch: -</strong>
+                  <div class="muted" id="mePatchMeta" style="font-size:12px; margin-top:3px;">-</div>
+                </div>
+                <div class="row" style="gap:8px;">
+                  <button type="button" class="btn p" id="mePatchApplyBtn">ใช้ Patch นี้ (Apply)</button>
+                  <button type="button" class="btn" id="mePatchRevertBtn">ถอด Patch (Revert Stock)</button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
-        <!-- External HondaECU CLI Panel -->
-        <div class="card stack hidden" id="hondaEcuPanel">
-          <div class="card-head" style="margin-bottom:2px;">
-            <h2>HondaECU CLI Bridge (HondaECU.exe / .py)</h2>
-            <div class="row">
-              <button type="button" class="btn sm" id="detectHondaEcuBtn">ค้นหาอัตโนมัติ</button>
-              <button type="button" class="btn sm" id="browseHondaEcuBtn">เลือกไฟล์...</button>
+        <!-- Right Dock: 2-Tab Panel (AI Tuning Assistant + 3D Surface / 2D Slice) -->
+        <aside class="card me-graph-pane hidden" id="meGraphPane">
+          <div class="row" style="justify-content:space-between; align-items:center; gap:6px;">
+            <div class="seg-ctrl me-right-tabs" role="tablist" style="flex:1;">
+              <button type="button" class="seg-btn active" data-me-right-tab="ai" id="meRightTabAiBtn">🤖 AI ช่วยจูน</button>
+              <button type="button" class="seg-btn" data-me-right-tab="3d" id="meRightTab3dBtn">กราฟ 3D</button>
+            </div>
+            <button type="button" class="btn sm" id="meCollapseGraphBtn" title="ซ่อนแผงขวาเพื่อขยายตาราง">ซ่อน ▸</button>
+          </div>
+
+          <!-- Right Tab 1: Offline AI Tuning Assistant (3 Modes) -->
+          <div class="me-ai-dock-body" id="meRightAiPane">
+            <div class="row" style="justify-content:space-between; align-items:center; gap:6px;">
+              <span class="st-pill st-ok" id="meAiStatusPill">ปลอดภัย</span>
+              <label class="sw" style="font-size:11.5px;">
+                <input type="checkbox" id="meAiHighlightChk" checked />
+                ไฮไลต์บนตาราง
+              </label>
+            </div>
+
+            <!-- Mode 1: Symptom / Spec Presets -->
+            <div class="me-ai-section">
+              <strong class="me-ai-sec-title">① เลือกอาการ / สเปกรถ (พรีวิวโซนบนตาราง ±2–5%)</strong>
+              <div class="me-ai-symptom-grid" id="meAiSymptomGrid">
+                <button type="button" class="me-ai-sym-btn" data-ai-symptom="low_bog">รถวอดช่วงต้น</button>
+                <button type="button" class="me-ai-sym-btn" data-ai-symptom="top_flat">รอบปลายตื้อ</button>
+                <button type="button" class="me-ai-sym-btn" data-ai-symptom="exhaust_filter">ท่อแต่ง/กรองเปลือย</button>
+                <button type="button" class="me-ai-sym-btn" data-ai-symptom="rough_idle">เดินเบาไม่นิ่ง</button>
+                <button type="button" class="me-ai-sym-btn" data-ai-symptom="decel_pop">แก้ท่อตด/ป๊อป</button>
+                <button type="button" class="me-ai-sym-btn" data-ai-symptom="rich_smoke">น้ำมันหนา/กินน้ำมัน</button>
+              </div>
+              <div class="me-ai-preview-card hidden" id="meAiSymptomPreview">
+                <div id="meAiSymptomText" style="font-size:12px; line-height:1.45;"></div>
+                <div class="row" style="gap:6px; margin-top:6px;">
+                  <button type="button" class="btn p sm" id="meAiApplySymptomBtn" style="flex:1;">✓ ยืนยันปรับตาม AI</button>
+                  <button type="button" class="btn sm" id="meAiClearSymptomBtn">ล้าง</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Mode 2: Table Explanation & Auto Danger Scanner -->
+            <div class="me-ai-section">
+              <strong class="me-ai-sec-title">② อธิบายตาราง &amp; สแกนจุดอันตรายอัตโนมัติ</strong>
+              <div class="me-ai-explain" id="meAiExplainBox">คลิกเลือกตารางเพื่อดูคำอธิบายภาษาไทยและสแกนค่าอันตราย</div>
+              <div class="stack" id="meAiWarningsList" style="gap:5px;"></div>
+            </div>
+
+            <!-- Mode 3: Real AFR/O2 Fuel Suggestions (+/-5%) -->
+            <div class="me-ai-section" id="meAiSuggestBox">
+              <strong class="me-ai-sec-title" id="meAiSuggestTitle">③ ปรับน้ำมันจากค่า AFR/O2 จริง (ไม่เกิน ±5%)</strong>
+              <div class="me-ai-suggest-list" id="meAiSuggestList">
+                <span class="muted">ต่อสายจริงแล้วกด "เริ่มเก็บ Autotune" เพื่อเก็บตัวอย่าง AFR/O2 (แนะนำ Wideband)</span>
+              </div>
+              <button type="button" class="btn p sm" id="meAiApplySuggestBtn" disabled style="width:100%; justify-content:center;">ยืนยันปรับจาก AFR/O2 จริง (±5%)</button>
             </div>
           </div>
 
-          <div class="field">
-            <label for="hondaEcuPathInput">ตำแหน่งโปรแกรม HondaECU.exe หรือ HondaECU.py</label>
-            <input type="text" id="hondaEcuPathInput" placeholder="C:\HondaECU\HondaECU.exe หรือ HondaECU.py" />
-          </div>
-
-          <div class="form-grid">
-            <div class="field">
-              <label for="hondaEcuActionSelect">คำสั่งที่ต้องการรัน</label>
-              <select id="hondaEcuActionSelect">
-                <option value="validate_checksum">ตรวจสอบ Checksum (validate_checksum)</option>
-                <option value="read">ดูดไฟล์สำรองจากกล่อง (read)</option>
-                <option value="write">อัดไฟล์เข้ากล่อง (write)</option>
-                <option value="recover">กู้กล่องหลับ (recover)</option>
-              </select>
+          <!-- Right Tab 2: 3D Surface / 2D Slice Graph -->
+          <div class="stack hidden" id="meRight3dPane" style="gap:8px;">
+            <div class="me-canvas-head" style="flex-wrap:wrap; gap:6px;">
+              <div class="stack" style="gap:2px; min-width:0; flex:1;">
+                <strong id="me3dTitle" style="font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">กราฟ 3D</strong>
+                <span class="muted mono" id="me3dSelBadge" style="font-size:11px;">0 Points Selected</span>
+              </div>
+              <div class="row" style="gap:4px; flex-wrap:wrap;">
+                <button type="button" class="btn sm" id="meResetCamBtn" title="รีเซ็ตมุมกล้อง 3D">รีเซ็ตมุม</button>
+                <button type="button" class="btn sm" id="me3dSliceToggleBtn" title="สลับ 3D Surface / 2D Slice">Slice</button>
+              </div>
             </div>
-            <div class="field">
-              <label for="hondaEcuChkOffsetInput">Checksum Offset</label>
-              <input type="text" id="hondaEcuChkOffsetInput" value="0x3FFF8" />
+            <div id="me3dPane" class="me-graph-canvas-wrap">
+              <canvas id="meCanvas3d" class="me-canvas me-canvas-tall"></canvas>
             </div>
-            <div class="field">
-              <label for="hondaEcuRomKbInput">ขนาด ROM (KB)</label>
-              <input type="number" id="hondaEcuRomKbInput" value="256" />
+            <div id="meSlicePane" class="me-graph-canvas-wrap hidden">
+              <canvas id="meCanvasSlice" class="me-canvas me-canvas-tall"></canvas>
             </div>
+            <div class="muted" style="font-size:11px;">ลากเมาส์หมุน 3D • ลูกกลิ้งซูม • คลิก/ลาก 2D เพื่อดูจุดที่เลือก</div>
           </div>
+        </aside>
+      </div>
 
-          <div class="row">
-            <label class="sw">
-              <input type="checkbox" id="hondaEcuFixChkCheckbox" /> ส่ง --fix-checksum ให้ HondaECU (ปกติส่งตรงตามไฟล์เดิม)
-            </label>
-          </div>
-
-          <div class="row">
-            <button type="button" class="btn p" id="runHondaEcuBtn">สั่งทำงานผ่าน HondaECU</button>
-          </div>
+      <!-- Sticky Bottom Safe Save Bar -->
+      <div class="card me-save-bar">
+        <div class="stack" style="gap:3px;">
+          <strong id="meSaveSummary">พร้อมบันทึกไฟล์ใหม่ (ไม่มีการเขียนทับไฟล์ต้นฉบับ 100%)</strong>
+          <div class="muted" id="meSaveChecksumNote" style="font-size:12px;">Smart Checksum จะคำนวณและตรวจสอบให้ก่อนเขียนลงไฟล์ใหม่</div>
         </div>
-
-        <!-- Live Progress & Log -->
-        <div class="card stack">
-          <div class="card-head" style="margin-bottom:2px;">
-            <h2>ความคืบหน้าและบันทึกการทำงาน (Flash Log)</h2>
-            <button type="button" class="btn sm" id="clearFlashLogBtn">ล้าง Log</button>
-          </div>
-          <div class="flash-progress-wrap">
-            <div class="row" style="justify-content:space-between;">
-              <span class="muted" id="flashProgressText">พร้อมทำงาน</span>
-              <strong class="mono" id="flashProgressPct">0%</strong>
-            </div>
-            <div class="flash-progress-bar">
-              <div class="flash-progress-fill" id="flashProgressFill"></div>
-            </div>
-          </div>
-          <pre id="flashLogBox" class="raw-log" style="min-height:220px; max-height:320px;">รอคำสั่งทดสอบหรืออัดไฟล์...</pre>
+        <div class="row" style="gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn sm" id="meReviewChangesBtn" disabled>สรุปรายการที่แก้ (0)</button>
+          <button type="button" class="btn" id="meRevertAllBtn" disabled>คืนค่าเดิมทั้งหมด</button>
+          <button type="button" class="btn p" id="meSaveAsBtn" disabled>บันทึกเป็นไฟล์ใหม่ (Save As .bin)</button>
+          <button type="button" class="btn me-btn-read-rom" id="meFlashEcuBtn" disabled>เขียนลงกล่อง ECU</button>
         </div>
       </div>
     </section>
@@ -1245,7 +1532,7 @@
           ไม่ต้องแสดงหน้านี้อีกในครั้งถัดไป
         </label>
         <div class="row" style="gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn sm" id="frStartDemoBtn">ทดลองดูหน้าปัด (Demo)</button>
+          <button type="button" class="btn sm hidden" id="frStartDemoBtn" disabled>ทดลองดูหน้าปัด (Demo)</button>
           <button type="button" class="btn sm" id="frGoConnectBtn">ไปหน้าเชื่อมต่อสาย FTDI</button>
           <button type="button" class="btn p" id="frCloseStartBtn">เริ่มใช้งานเลย →</button>
         </div>
@@ -1261,7 +1548,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="lockTitle">ProNaluedon Moto — ล็อกอินด้วยรหัสเครื่อง (HWID)</h2>
-            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.2.1</span>
+            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.3.0</span>
           </div>
           <p>คัดลอกรหัส HWID เครื่องของคุณส่งให้แอดมินเพื่อขอรับ License Key (รายเดือน หรือ ถาวร)</p>
         </div>
@@ -1354,7 +1641,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="updModalTitle">ศูนย์อัปเดตและเวอร์ชันโปรแกรม</h2>
-            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.2.1</span>
+            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.3.0</span>
           </div>
           <p id="updModalSubtitle">ตรวจสอบเวอร์ชันล่าสุด แนะนำการอัปเดต และอัปเกรดภายในโปรแกรมอัตโนมัติ</p>
         </div>
@@ -1364,7 +1651,7 @@
         <div class="upd-ver-compare">
           <div class="lic-info-cell">
             <span>เวอร์ชันที่ติดตั้งอยู่</span>
-            <strong class="mono" id="updModalCurVer">v1.2.1</strong>
+            <strong class="mono" id="updModalCurVer">v1.3.0</strong>
           </div>
           <div class="lic-info-cell">
             <span>เวอร์ชันล่าสุดที่พบ</span>
@@ -1416,21 +1703,364 @@
     </div>
   </div>
 
+  <!-- 4-Step Dark-Green Read / Write ECU ROM Wizard Modal -->
+  <div class="welcome-modal-backdrop hidden" id="readRomModal" role="dialog" aria-modal="true" aria-labelledby="rrModalTitle">
+    <div class="welcome-modal rr-modal wiz-modal-dark">
+      <div class="ecm-lib-head wiz-head">
+        <div>
+          <span class="wiz-kicker">HONDA K-LINE • ANTI-BRICK WIZARD</span>
+          <h2 id="rrModalTitle" style="margin:2px 0 0;">ดูด / อัดไฟล์กล่อง ECU (4 ขั้นตอน)</h2>
+          <div class="wiz-sub" id="rrModalSub">ใช้ HondaECU บน Desktop เพื่อดูด/อัดกล่อง Keihin จริง พร้อมเช็กลิสต์กันกล่องหลับ 7 ข้อ</div>
+        </div>
+        <button type="button" class="btn sm wiz-close-btn" id="rrCloseBtn">ปิด</button>
+      </div>
+
+      <!-- 4-Step Wizard Stepper -->
+      <div class="wiz-stepper" id="wizStepper" role="tablist">
+        <button type="button" class="wiz-step active" data-wiz-step="1" id="wizStepBtn1"><span class="wiz-num">1</span><span>เชื่อมสาย</span></button>
+        <button type="button" class="wiz-step" data-wiz-step="2" id="wizStepBtn2"><span class="wiz-num">2</span><span>ตรวจกล่อง</span></button>
+        <button type="button" class="wiz-step" data-wiz-step="3" id="wizStepBtn3"><span class="wiz-num">3</span><span>ดูด หรือ อัด</span></button>
+        <button type="button" class="wiz-step" data-wiz-step="4" id="wizStepBtn4"><span class="wiz-num">4</span><span>เสร็จ</span></button>
+      </div>
+
+      <!-- Web Read-Only Notice -->
+      <div class="wiz-banner is-warn web-only" id="wizWebReadOnlyNotice">
+        <strong>โหมดเว็บ (อ่านอย่างเดียว):</strong> หน้าเว็บสามารถอ่านรหัสกล่อง (ECM ID), ดูค่าสด และแก้ไฟล์ <code>.bin/.xdf</code> ได้ — ส่วนการดูด/อัด ROM จริงต้องทำผ่านโปรแกรม <strong>Desktop (.exe) + HondaECU</strong> เพื่อความปลอดภัยสูงสุด
+      </div>
+
+      <!-- STEP 1: Connect Cable & HondaECU Engine -->
+      <div class="stack wiz-pane" id="wizPane1" style="gap:12px;">
+        <div class="seg-ctrl" role="group" aria-label="ช่องทางเชื่อมต่อกล่อง">
+          <button type="button" class="seg-btn desktop-only active" id="rrModeFtdiBtn">สาย FTDI D2XX (Desktop Windows)</button>
+          <button type="button" class="seg-btn" id="rrModeWebSerBtn">Web Serial K-Line (อ่าน ECM ID / ค่าสด)</button>
+        </div>
+
+        <!-- Desktop FTDI selector -->
+        <div class="wiz-card desktop-only" id="rrFtdiBox">
+          <div class="row" style="gap:8px; flex-wrap:wrap; align-items:flex-end;">
+            <div class="field" style="flex:1; min-width:220px;">
+              <label for="rrFtdiSelect">สาย FTDI K-Line ที่ตรวจพบ</label>
+              <select id="rrFtdiSelect"></select>
+            </div>
+            <button type="button" class="btn sm" id="rrFtdiScanBtn">สแกนสาย FTDI</button>
+            <button type="button" class="btn wiz-btn-green sm" id="rrFtdiProbeBtn">เชื่อมต่อ &amp; อ่านกล่อง →</button>
+          </div>
+        </div>
+
+        <!-- HondaECU Engine Status Card (Desktop Only) -->
+        <div class="wiz-card desktop-only" id="wizHondaEcuCard">
+          <div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <strong style="font-size:13.5px;">เครื่องยนต์ดูด/อัดจริง: HondaECU (Keihin K-Line)</strong>
+              <div class="wiz-sub" id="wizHondaEcuStatus">กำลังค้นหา HondaECU.exe / HondaECU.py ในเครื่อง...</div>
+            </div>
+            <div class="row" style="gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn sm" id="wizHondaEcuRefreshBtn">ค้นหาใหม่</button>
+              <button type="button" class="btn sm" id="wizHondaEcuGuideBtn">วิธีติดตั้ง HondaECU ↗</button>
+            </div>
+          </div>
+          <div class="row" style="gap:8px; align-items:center; margin-top:6px;">
+            <input type="text" id="wizHondaEcuPathInput" class="mono" placeholder="เส้นทางไฟล์ HondaECU.exe หรือ HondaECU.py (ค้นหาอัตโนมัติ)" style="flex:1;" />
+          </div>
+        </div>
+
+        <!-- Web Serial selector -->
+        <div class="wiz-card hidden" id="rrWebSerBox">
+          <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+            <span class="st-pill st-mute" id="rrWebSerStatus">ยังไม่เลือกสาย Serial</span>
+            <div class="row" style="gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn sm" id="rrWebSerPickBtn">เลือกสาย Serial</button>
+              <button type="button" class="btn wiz-btn-green sm" id="rrWebSerConnectBtn">เชื่อมต่อ &amp; อ่านกล่อง →</button>
+              <button type="button" class="btn danger sm" id="rrWebSerDiscBtn">ตัดสาย</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="row" style="justify-content:flex-end; gap:8px;">
+          <button type="button" class="btn wiz-btn-green" id="wizNextToStep2Btn">ถัดไป: ตรวจกล่อง ECU →</button>
+        </div>
+      </div>
+
+      <!-- STEP 2: ECU Inspection Big Cards -->
+      <div class="stack wiz-pane hidden" id="wizPane2" style="gap:12px;">
+        <div class="wiz-ecu-grid">
+          <div class="wiz-stat-card">
+            <span class="wiz-stat-lbl">รุ่นรถจักรยานยนต์ (จากฐานข้อมูล 111 รุ่น)</span>
+            <strong class="wiz-stat-val" id="rrDetectedModel">—</strong>
+            <small class="wiz-stat-sub" id="rrDetectedVendor">ค่ายกล่อง: —</small>
+          </div>
+          <div class="wiz-stat-card">
+            <span class="wiz-stat-lbl">ECM ID ดิบจากกล่อง (5 ไบต์)</span>
+            <strong class="wiz-stat-val mono" id="rrDetectedEcmid">—</strong>
+            <small class="wiz-stat-sub mono" id="rrDetectedPart">Part Code: —</small>
+          </div>
+          <div class="wiz-stat-card">
+            <span class="wiz-stat-lbl">แรงดันแบตเตอรี่ (เกณฑ์ ≥ 12.2V)</span>
+            <strong class="wiz-stat-val mono" id="rrDetectedVolt">—</strong>
+            <small class="wiz-stat-sub" id="rrDetectedVoltHint">รออ่านจากกล่อง</small>
+          </div>
+          <div class="wiz-stat-card">
+            <span class="wiz-stat-lbl">รอบเครื่องยนต์ (เกณฑ์ 0 RPM)</span>
+            <strong class="wiz-stat-val mono" id="rrDetectedRpm">—</strong>
+            <small class="wiz-stat-sub" id="rrDetectedPowerHint">สถานะไฟคอม: กำลังตรวจสอบ...</small>
+          </div>
+        </div>
+
+        <!-- Red Shindengen Lock Banner -->
+        <div class="wiz-banner is-danger hidden" id="wizShindengenLockBanner" role="alert">
+          <strong>🔒 กล่อง Shindengen รุ่นนี้ยังไม่รองรับการดูด/อัด:</strong> ปุ่มดูดและอัดไฟล์ถูกล็อกเพื่อความปลอดภัย — คุณยังสามารถเปิดแก้ไฟล์ <code>.bin/.xdf</code> และดูค่าสดได้ตามปกติ (จะปลดล็อกทีละรุ่นเมื่อทดสอบกับกล่องจริงผ่านแล้ว)
+        </div>
+
+        <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <button type="button" class="btn sm" id="wizBackToStep1Btn">← ย้อนกลับ</button>
+          <div class="row" style="gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn sm" id="wizReprobeBtn">อ่านกล่องใหม่อีกครั้ง</button>
+            <button type="button" class="btn wiz-btn-green" id="wizGoReadStepBtn">ไปขั้น 3: ดูดไฟล์ .bin →</button>
+            <button type="button" class="btn wiz-btn-green" id="wizGoWriteStepBtn">ไปขั้น 3: อัดไฟล์ลงกล่อง →</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 3: Read OR Write Action + 7-Check Anti-Brick Gate -->
+      <div class="stack wiz-pane hidden" id="wizPane3" style="gap:12px;">
+        <div class="seg-ctrl" role="group" aria-label="เลือกโหมดดูดหรืออัด">
+          <button type="button" class="seg-btn active" data-ecu-io-tab="read" id="ecuIoReadTabBtn">ดูดไฟล์จากกล่อง (.bin)</button>
+          <button type="button" class="seg-btn" data-ecu-io-tab="write" id="ecuIoWriteTabBtn">อัดไฟล์ลงกล่อง (Flash ECU)</button>
+        </div>
+
+        <!-- Pane A: Read ROM -->
+        <div class="stack" id="ecuIoReadPane" style="gap:10px;">
+          <div class="wiz-card">
+            <div style="font-size:13px; margin-bottom:8px;">
+              <strong>ลำดับการทำงาน:</strong> ดูด <code>.bin</code> จากกล่องผ่าน HondaECU → อ่าน ECM ID จริง → จับคู่ <code>.xdf</code> ที่ตรงรหัสจากคลัง ECM Library ให้อัตโนมัติ (ถ้าอ่านไม่ครบจะยกเลิกทันที ไม่เติมค่ามั่ว)
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="rrTypeSelect">ค่ายกล่อง ECU</label>
+                <select id="rrTypeSelect">
+                  <option value="keihin">Keihin K-Line (รองรับผ่าน HondaECU)</option>
+                  <option value="shindengen">Shindengen K-Line (ล็อก — ยังไม่รองรับ)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="rrSizeSelect">ขนาด ROM ที่จะดูด</label>
+                <select id="rrSizeSelect">
+                  <option value="48">48 KB</option>
+                  <option value="56">56 KB</option>
+                  <option value="64" selected>64 KB</option>
+                  <option value="96">96 KB</option>
+                  <option value="128">128 KB</option>
+                  <option value="256">256 KB</option>
+                  <option value="384">384 KB</option>
+                </select>
+              </div>
+              <div class="field hidden">
+                <label for="rrKeyInput">Security Key</label>
+                <input type="text" id="rrKeyInput" value="HelloHowAreYou" />
+              </div>
+              <div class="field hidden">
+                <label for="rrOffsetInput">ROM Start Offset</label>
+                <input type="text" id="rrOffsetInput" value="00000000" class="mono" />
+              </div>
+            </div>
+          </div>
+
+          <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn sm" id="wizBackFromReadBtn">← กลับไปขั้น 2</button>
+            <div class="row" style="gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn danger" id="rrCancelBtn" disabled>ยกเลิก</button>
+              <button type="button" class="btn wiz-btn-green" id="rrStartBtn">เริ่มดูดไฟล์ .bin จากกล่อง</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pane B: Write / Flash ECU with Strict 7-Item Anti-Brick Checklist -->
+        <div class="stack hidden" id="ecuIoWritePane" style="gap:10px;">
+          <div class="wiz-card stack" style="gap:6px;">
+            <div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <strong style="font-size:13.5px;">ไฟล์ .bin ที่จะอัดลงกล่อง (แก้ Checksum อัตโนมัติ)</strong>
+              <button type="button" class="btn sm" id="fwPickOtherBtn">เลือกไฟล์ .bin อื่นจากเครื่อง...</button>
+            </div>
+            <div class="mono" id="fwRomSummary" style="font-size:12.5px;">ยังไม่ได้เปิดไฟล์ .bin</div>
+          </div>
+
+          <div class="wiz-card stack" id="fwSafetyBox" style="gap:8px;">
+            <div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <strong>เช็กลิสต์กันกล่องหลับ 7 ข้อ (ต้องผ่านครบทุกข้อ ไม่มีปุ่มข้าม)</strong>
+              <button type="button" class="btn wiz-btn-green sm" id="fwPreFlightBtn">ตรวจเช็กลิสต์ทั้ง 7 ข้อเดี๋ยวนี้</button>
+            </div>
+            <div class="wiz-banner is-info" id="fwSafetyBanner">กด "ตรวจเช็กลิสต์ทั้ง 7 ข้อเดี๋ยวนี้" เพื่อตรวจ ECM ID จริง, ขนาดไฟล์, Checksum, แบตเตอรี่ และสถานะสายชาร์จโน๊ตบุ๊ก</div>
+            <div class="stack" id="fwSafetyList" style="gap:5px;"></div>
+          </div>
+
+          <!-- Mandatory Type "ยืนยัน" + Power & Backup Guard -->
+          <div class="wiz-card stack" style="gap:10px;">
+            <div class="wiz-toggle-grid">
+              <label class="sw" title="สำรองไฟล์เดิมก่อนเขียนลงกล่องเสมอ">
+                <input type="checkbox" id="fwBackupFirstChk" checked />
+                ดูด/สำรองไฟล์เดิมอัตโนมัติก่อนอัดทุกครั้ง
+              </label>
+              <label class="sw" title="เปิดโหมดซ้อมเขียน (Dry-Run) เพื่อทดสอบโดยยังไม่เขียนจริง">
+                <input type="checkbox" id="fwDryRunChk" />
+                ซ้อมเขียนก่อน (Dry-Run ยังไม่เขียนจริง)
+              </label>
+            </div>
+            <div class="wiz-confirm-strip">
+              <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
+                <label for="fwConfirmWordInput" style="font-size:12.5px; font-weight:600;">พิมพ์คำว่า <code style="color:#4ade80; font-weight:700;">ยืนยัน</code> เพื่อปลดล็อกปุ่มอัด:</label>
+                <input type="text" id="fwConfirmWordInput" placeholder="พิมพ์คำว่า ยืนยัน" autocomplete="off" style="width:165px;" />
+              </div>
+              <label class="sw" style="flex:1; min-width:240px;">
+                <input type="checkbox" id="fwConfirmChk" />
+                เสียบสายชาร์จโน๊ตบุ๊กแล้ว และห้ามปิดกุญแจระหว่างอัด
+              </label>
+            </div>
+            <div class="hidden">
+              <input type="text" id="fwKeyInput" value="HelloHowAreYou" />
+              <select id="fwTypeSelect">
+                <option value="keihin">Keihin K-Line</option>
+                <option value="shindengen">Shindengen K-Line</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn sm" id="wizBackFromWriteBtn">← กลับไปขั้น 2</button>
+            <button type="button" class="btn wiz-btn-green" id="fwFlashStartBtn" disabled>เริ่มอัดไฟล์ลงกล่อง ECU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 4: Progress, Backup & Post-Flash Verification -->
+      <div class="stack wiz-pane hidden" id="wizPane4" style="gap:12px;">
+        <div class="wiz-card stack" style="gap:10px;">
+          <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+            <strong class="mono" id="rrProgressText" style="font-size:14px;">พร้อมทำงาน</strong>
+            <strong class="mono wiz-pct-big" id="rrProgressPct">0%</strong>
+          </div>
+          <div class="flash-progress-bar wiz-progress-bar">
+            <div class="flash-progress-fill wiz-progress-fill" id="rrProgressFill"></div>
+          </div>
+          <div class="wiz-banner is-info hidden" id="wizPostVerifyCard"></div>
+          <div class="wiz-banner is-info hidden" id="wizAutoXdfStatus"></div>
+          <div class="wiz-sub mono hidden" id="wizBackupPathLine"></div>
+        </div>
+
+        <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <button type="button" class="btn sm" id="wizBackToStep3Btn">← กลับไปขั้น 3</button>
+          <div class="row" style="gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn" id="rrSaveBtn" disabled>บันทึกไฟล์ .bin ลงเครื่อง</button>
+            <button type="button" class="btn wiz-btn-green" id="rrLoadTuneBtn" disabled>เปิดตารางในหน้าจูนทันที →</button>
+          </div>
+        </div>
+      </div>
+
+      <details class="wiz-log-details" open>
+        <summary>บันทึกรายละเอียดการสื่อสาร (K-Line / HondaECU Log)</summary>
+        <pre id="rrLogBox" class="raw-log wiz-log-box">เลือกสายและกด "เชื่อมต่อ &amp; อ่านกล่อง" เพื่อเริ่มต้น</pre>
+      </details>
+    </div>
+  </div>
+
+  <!-- Factory Change Summary Modal (สรุปรายการแก้ค่าโรงงานก่อนบันทึก/เขียน) -->
+  <div class="welcome-modal-backdrop hidden" id="changeSummaryModal" role="dialog" aria-modal="true" aria-labelledby="csModalTitle">
+    <div class="welcome-modal rr-modal">
+      <div class="ecm-lib-head">
+        <div>
+          <h2 id="csModalTitle" style="margin:0;">สรุปการปรับแต่งค่าจากโรงงาน (Stock → Tuned)</h2>
+          <div class="muted" id="csSummaryMeta" style="font-size:12.5px; margin-top:2px;">-</div>
+        </div>
+        <button type="button" class="btn sm" id="csCloseBtn">ปิด</button>
+      </div>
+
+      <div class="me-alert-banner is-info" id="csChecksumLine">Smart Checksum: -</div>
+      <div class="stack" id="csDiffList" style="max-height:360px; overflow-y:auto; gap:8px;"></div>
+
+      <div class="row" style="gap:8px; flex-wrap:wrap; justify-content:flex-end;">
+        <button type="button" class="btn p" id="csSaveAsBtn">บันทึกเป็นไฟล์ .bin ใหม่ (Save As)</button>
+        <button type="button" class="btn me-btn-read-rom" id="csFlashBtn">ไปหน้าเขียนลงกล่อง ECU →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ECM Library Modal (111 Honda Models + .bin/.xdf Upload) -->
+  <div class="welcome-modal-backdrop hidden" id="ecmLibraryModal" role="dialog" aria-modal="true" aria-labelledby="ecmLibTitle">
+    <div class="welcome-modal ecm-lib-modal">
+      <div class="ecm-lib-head">
+        <div>
+          <h2 id="ecmLibTitle" style="margin:0;">ECM Library (คลังกล่อง Honda 111 รุ่น)</h2>
+          <div class="muted" id="ecmLibSub" style="font-size:12.5px; margin-top:2px;">ค้นหาจาก ECM ID จริง, Part Code หรือชื่อรุ่นรถ แล้วกด "โหลดชุดนี้" เข้าสู่ Tuning Pro ทันที</div>
+        </div>
+        <div class="row" style="gap:8px;">
+          <button type="button" class="btn sm" id="ecmLibRefreshBtn">รีเฟรชคลัง</button>
+          <button type="button" class="btn sm" id="ecmLibCloseBtn">ปิด</button>
+        </div>
+      </div>
+
+      <div class="ecm-lib-controls">
+        <input type="text" id="ecmLibSearchInput" placeholder="ค้นหา ECM ID, Part Code, รุ่นรถ เช่น 0106A70D01, K3MH-T71, Giorno, Wave 125i..." style="flex:1; min-width:240px;" />
+        <div class="seg-ctrl" role="group" aria-label="กรองคลัง ECM">
+          <button type="button" class="seg-btn active" data-ecmlib-filter="all">ทั้งหมด (111)</button>
+          <button type="button" class="seg-btn" data-ecmlib-filter="ready">พร้อมโหลด</button>
+          <button type="button" class="seg-btn" data-ecmlib-filter="keihin">Keihin</button>
+          <button type="button" class="seg-btn" data-ecmlib-filter="shindengen">Shindengen</button>
+        </div>
+      </div>
+
+      <!-- Admin-only Inline Upload Drawer -->
+      <div class="card ecm-lib-upload-drawer hidden" id="ecmLibUploadDrawer">
+        <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
+          <strong id="ecmLibUploadTargetTitle">อัปโหลดไฟล์คู่เข้าคลังกลาง: -</strong>
+          <button type="button" class="btn sm" id="ecmLibUploadCloseBtn">ยกเลิก</button>
+        </div>
+        <div class="row" style="gap:10px; flex-wrap:wrap; align-items:flex-end; margin-top:8px;">
+          <div class="field" style="flex:1; min-width:200px;">
+            <label for="ecmLibUploadBinInput">ไฟล์ .bin (Stock/Tuned ประจำรุ่น)</label>
+            <input type="file" id="ecmLibUploadBinInput" accept=".bin,.BIN" />
+          </div>
+          <div class="field" style="flex:1; min-width:200px;">
+            <label for="ecmLibUploadXdfInput">ไฟล์ .xdf (นิยามตารางประจำรุ่น)</label>
+            <input type="file" id="ecmLibUploadXdfInput" accept=".xdf,.XDF" />
+          </div>
+          <button type="button" class="btn p" id="ecmLibUploadSaveBtn">อัปโหลดเข้าคลัง</button>
+        </div>
+      </div>
+
+      <div class="ecm-lib-table-wrap">
+        <table class="ecm-lib-table">
+          <thead>
+            <tr>
+              <th>ECM ID จริง</th>
+              <th>PART CODE / รุ่นรถ</th>
+              <th>กล่อง</th>
+              <th>ขนาด</th>
+              <th>ไฟล์ (.bin / .xdf)</th>
+              <th>จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="ecmLibTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toastBox" role="status" aria-live="polite"></div>
 
-  <script src="../core/thaiDictionary.js?v=28"></script>
-  <script src="../core/obdProtocol.js?v=28"></script>
-  <script src="../core/elmBleTransport.js?v=28"></script>
-  <script src="../core/simulator.js?v=28"></script>
-  <script src="../core/diagnosticsEngine.js?v=28"></script>
-  <script src="../core/xdfParser.js?v=28"></script>
-  <script src="../core/cuwParser.js?v=28"></script>
-  <script src="../core/hondaRom.js?v=28"></script>
-  <script src="../core/hondaEcuDb.js?v=28"></script>
-  <script src="../core/releaseConfig.js?v=28"></script>
-  <script src="charts.js?v=28"></script>
-  <script src="webBridge.js?v=28"></script>
-  <script src="app.js?v=28"></script>
-  <script src="tuneStudio.js?v=28"></script>
+  <script src="../core/thaiDictionary.js?v=40"></script>
+  <script src="../core/obdProtocol.js?v=40"></script>
+  <script src="../core/elmBleTransport.js?v=40"></script>
+  <script src="../core/simulator.js?v=40"></script>
+  <script src="../core/diagnosticsEngine.js?v=40"></script>
+  <script src="../core/xdfParser.js?v=40"></script>
+  <script src="../core/cuwParser.js?v=40"></script>
+  <script src="../core/hondaRom.js?v=40"></script>
+  <script src="../core/hondaEcuDb.js?v=40"></script>
+  <script src="../core/releaseConfig.js?v=40"></script>
+  <script src="../core/tuneEditorEngine.js?v=40"></script>
+  <script src="../core/webKlineFlasher.js?v=40"></script>
+  <script src="charts.js?v=40"></script>
+  <script src="webBridge.js?v=40"></script>
+  <script src="app.js?v=40"></script>
+  <script src="mapEditor.js?v=40"></script>
 </body>
 </html>

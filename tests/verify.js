@@ -16,6 +16,9 @@ const LicenseManager = require('../src/main/licenseManager');
 const Diag = require('../src/core/diagnosticsEngine');
 const WebAuth = require('../src/server/webAuth');
 const ElmBle = require('../src/core/elmBleTransport');
+const TuneEngine = require('../src/core/tuneEditorEngine');
+const EcmLibrary = require('../src/server/ecmLibrary');
+const WebKline = require('../src/core/webKlineFlasher');
 const { CarSimulator, SCENARIO_PROFILES } = require('../src/core/simulator');
 const Thai = require('../src/core/thaiDictionary');
 
@@ -357,7 +360,7 @@ async function runTests() {
   assert.strictEqual(romInfo.checksumValid, true);
 
   const demoDef = Xdf.parseXdf(demoRom.xdfXml);
-  assert.strictEqual(demoDef.tables.length, 4); // 2 maps + 2 constants
+  assert.strictEqual(demoDef.tables.length, 6); // 2 maps + 2 axis tables + 2 constants
   assert.strictEqual(demoDef.flags.length, 2);
 
   const fuelMap = demoDef.tables.find((t) => t.name.includes('Main Fuel'));
@@ -811,17 +814,17 @@ async function runTests() {
   }
 
   console.log('13. Testing ReleaseConfig & In-App Auto-Updater dev-mode safety...');
-  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.2.1');
-  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.2.1'), 'ProNaluedon-Moto-Setup-1.2.1.exe');
+  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.3.0');
+  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.3.0'), 'ProNaluedon-Moto-Setup-1.3.0.exe');
   assert.strictEqual(ReleaseConfig.isGithubConfigured('YOUR_GITHUB_USERNAME', 'ProNaluedon-Moto'), false);
   assert.strictEqual(ReleaseConfig.isGithubConfigured('somchai', 'ProNaluedon-Moto'), true);
   assert.strictEqual(
     ReleaseConfig.getGithubReleasesPageUrl('somchai', 'ProNaluedon-Moto'),
     'https://github.com/somchai/ProNaluedon-Moto/releases'
   );
-  assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 3);
+  assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 4);
 
-  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.2.1' }, () => null);
+  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.3.0' }, () => null);
   assert.strictEqual(mockDevState.phase, 'dev');
   assert.strictEqual(mockDevState.isPackaged, false);
   const devCheckRes = await AppUpdater.checkForUpdates();
@@ -1335,6 +1338,605 @@ async function runTests() {
   assert.ok(plistTxt.includes('NSBluetoothPeripheralUsageDescription'));
   const wfTxt = fs.readFileSync(path.resolve(__dirname, '../.github/workflows/build-ios-ipa.yml'), 'utf8');
   assert.ok(wfTxt.includes('ProNaluedon-Moto-iOS-Unsigned.ipa'));
+
+  console.log('20. Testing TuneEditorEngine (Smart Checksum, Batch Edit, Undo/Redo, Diff, Live Trace, CSV/TSV)...');
+  const demoPack = HondaRom.buildDemoHondaRomAndXdf();
+  const demoXdf = Xdf.parseXdf(demoPack.xdfXml);
+  assert.ok(demoXdf.tables.length >= 2);
+  const fuelTbl = demoXdf.tables.find((t) => /Fuel/i.test(t.name)) || demoXdf.tables[0];
+
+  const stockRom = new Uint8Array(demoPack.romBytes);
+  const workRom = new Uint8Array(stockRom);
+
+  // History Stack & Batch Edit (pct, add, set + clamping)
+  const hist = TuneEngine.createHistoryStack(20);
+  const sel = new Set(['0,0', '0,1', '1,0', '1,1']);
+  const beforePct = new Uint8Array(workRom);
+  const pctRes = TuneEngine.applyBatchEdit(workRom, fuelTbl, sel, 'pct', 10);
+  assert.strictEqual(pctRes.ok, true);
+  assert.strictEqual(pctRes.count, 4);
+  assert.strictEqual(hist.record(beforePct, workRom, 'Fuel +10%'), true);
+  assert.strictEqual(hist.canUndo(), true);
+
+  // Diff vs stock
+  const diff1 = TuneEngine.computeTableDiff(stockRom, workRom, fuelTbl);
+  assert.strictEqual(diff1.changedCount, 4);
+  assert.ok(diff1.deltaValues[0][0] > 0);
+
+  // Clamping detection on u8 saturation
+  const beforeClamp = new Uint8Array(workRom);
+  const clampRes = TuneEngine.applyBatchEdit(workRom, fuelTbl, new Set(['0,0']), 'set', 99999);
+  assert.strictEqual(clampRes.ok, true);
+  assert.ok(clampRes.clampedCount >= 1);
+  assert.strictEqual(hist.record(beforeClamp, workRom, 'Clamp test'), true);
+
+  // Undo twice restores exact stockRom bytes; Redo brings back change
+  assert.strictEqual(hist.undo(workRom).ok, true);
+  assert.strictEqual(hist.undo(workRom).ok, true);
+  assert.strictEqual(Buffer.compare(Buffer.from(workRom), Buffer.from(stockRom)), 0);
+  assert.strictEqual(hist.canRedo(), true);
+  assert.strictEqual(hist.redo(workRom).ok, true);
+  assert.ok(TuneEngine.computeTableDiff(stockRom, workRom, fuelTbl).changedCount > 0);
+
+  // Smart Checksum: Honda 8-bit auto-fix on valid stock ROM
+  const chkEvalHonda = TuneEngine.evaluateSmartChecksum(stockRom, workRom, demoXdf);
+  assert.strictEqual(chkEvalHonda.mode, 'honda-8bit');
+  assert.strictEqual(chkEvalHonda.willAutoFix, true);
+  const chkApplyHonda = TuneEngine.applySmartChecksum(stockRom, workRom, demoXdf);
+  assert.strictEqual(chkApplyHonda.applied, true);
+  assert.strictEqual(HondaRom.inspectHondaRom(chkApplyHonda.bytes).checksumValid, true);
+
+  // Smart Checksum: Non-8-bit (Shindengen-style) safely skips unless forceFix: true
+  const nonStdOrig = new Uint8Array(stockRom);
+  nonStdOrig[0x10] = (nonStdOrig[0x10] + 0x17) & 0xff; // deliberately non-zero sum8
+  const nonStdEdit = new Uint8Array(nonStdOrig);
+  nonStdEdit[fuelTbl.address] = (nonStdEdit[fuelTbl.address] + 2) & 0xff;
+  const skipEval = TuneEngine.evaluateSmartChecksum(nonStdOrig, nonStdEdit, demoXdf);
+  assert.strictEqual(skipEval.mode, 'skip-nonstandard');
+  assert.strictEqual(skipEval.willAutoFix, false);
+  const skipApply = TuneEngine.applySmartChecksum(nonStdOrig, nonStdEdit, demoXdf);
+  assert.strictEqual(skipApply.applied, false);
+  const forceApply = TuneEngine.applySmartChecksum(nonStdOrig, nonStdEdit, demoXdf, { forceFix: true });
+  assert.strictEqual(forceApply.applied, true);
+  assert.strictEqual(HondaRom.inspectHondaRom(forceApply.bytes).checksumValid, true);
+
+  // Smart Checksum: XDF <XDFCHECKSUM> storeAddress support
+  const xdfWithStore = {
+    checksums: [{ sizeBits: 8, storeAddress: HondaRom.defaultChecksumOffsetForSize(stockRom.length) }]
+  };
+  const xdfStoreEval = TuneEngine.evaluateSmartChecksum(stockRom, workRom, xdfWithStore);
+  assert.strictEqual(xdfStoreEval.mode, 'xdf-store');
+  assert.strictEqual(xdfStoreEval.willAutoFix, true);
+
+  // Live Trace cell lookup
+  const fuelRead = Cuw.readTable(workRom, fuelTbl);
+  const tracePos = TuneEngine.locateLiveTraceCell(fuelTbl, fuelRead, { rpm: 4000, throttle: 50 });
+  assert.strictEqual(tracePos.matched, true);
+  assert.ok(tracePos.row >= 0 && tracePos.row < fuelTbl.rows);
+  assert.ok(tracePos.col >= 0 && tracePos.col < fuelTbl.cols);
+
+  // CSV & TSV round-trip
+  const csvOut = TuneEngine.exportTableToCsv(fuelTbl, fuelRead);
+  assert.ok(csvOut.startsWith('\uFEFF'));
+  assert.ok(csvOut.split('\r\n').length >= fuelTbl.rows + 1);
+  const tsvStr = TuneEngine.formatSelectionTsv(fuelRead, new Set(['0,0', '0,1']), 2);
+  assert.ok(tsvStr.includes('\t'));
+  const pasteRes = TuneEngine.pasteTsvIntoTable(workRom, fuelTbl, 2, 0, tsvStr);
+  assert.strictEqual(pasteRes.ok, true);
+  assert.strictEqual(pasteRes.count, 2);
+
+  console.log('21. Testing Shared ECM Library (111 Models), WebKlineFlasher & AFR Autotune...');
+  const libTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pnd-ecmlib-'));
+  try {
+    const lib = EcmLibrary.createEcmLibrary({ libraryDir: libTmpDir });
+    const cat0 = lib.listCatalog();
+    assert.strictEqual(cat0.ok, true);
+    assert.strictEqual(cat0.totalModels, 111);
+    assert.strictEqual(cat0.readyCount, 0);
+
+    // Upload .bin and Thai .xdf to Giorno+ K3MH-T71 (0106A70D01)
+    const upBin = lib.uploadLibraryFile({
+      ecmidCompact: '0106A70D01',
+      partCode: 'K3MH-T71',
+      kind: 'bin',
+      fileName: 'K3MH_stock.bin',
+      bytes: demoPack.romBytes
+    });
+    assert.strictEqual(upBin.ok, true);
+    assert.strictEqual(upBin.entry.hasBin, true);
+
+    const upXdf = lib.uploadLibraryFile({
+      ecmidCompact: '0106A70D01',
+      partCode: 'K3MH-T71',
+      kind: 'xdf',
+      fileName: 'K3MH_def.xdf',
+      base64Data: Buffer.from(demoPack.xdfXml, 'utf8').toString('base64')
+    });
+    assert.strictEqual(upXdf.ok, true);
+    assert.strictEqual(upXdf.entry.hasXdf, true);
+
+    const cat1 = lib.listCatalog();
+    assert.strictEqual(cat1.readyCount, 1);
+
+    const rdBin = lib.readLibraryFile(upBin.fileName, { asText: false });
+    assert.strictEqual(rdBin.ok, true);
+    assert.strictEqual(rdBin.bytes.length, demoPack.romBytes.length);
+
+    const rdXdf = lib.readLibraryFile(upXdf.fileName, { asText: true });
+    assert.strictEqual(rdXdf.ok, true);
+    assert.ok(rdXdf.text.includes('XDFFORMAT'));
+
+    // Strict .bin / .xdf only enforcement
+    assert.strictEqual(
+      lib.uploadLibraryFile({
+        ecmidCompact: '0106A70D01',
+        partCode: 'K3MH-T71',
+        kind: 'bin',
+        fileName: 'bad.rom',
+        bytes: demoPack.romBytes
+      }).ok,
+      false
+    );
+    assert.strictEqual(
+      lib.uploadLibraryFile({
+        ecmidCompact: '0106A70D01',
+        partCode: 'K3MH-T71',
+        kind: 'xdf',
+        fileName: 'bad.xml',
+        base64Data: Buffer.from(demoPack.xdfXml, 'utf8').toString('base64')
+      }).ok,
+      false
+    );
+    assert.strictEqual(lib.readLibraryFile('test.rom').ok, false);
+    assert.strictEqual(lib.readLibraryFile('test.xml').ok, false);
+
+    // Path traversal rejection
+    const trav = lib.readLibraryFile('../secret.bin');
+    assert.strictEqual(trav.ok, false);
+
+    // Delete cleanup
+    const delRes = lib.deleteLibraryFile({ ecmidCompact: '0106A70D01', partCode: 'K3MH-T71', kind: 'both' });
+    assert.strictEqual(delRes.ok, true);
+    assert.strictEqual(lib.listCatalog().readyCount, 0);
+  } finally {
+    fs.rmSync(libTmpDir, { recursive: true, force: true });
+  }
+
+  // Test WebKlineFlasher Security Key parsing & Mock Web Serial session
+  const asciiKey = WebKline.parseSecurityKey('HelloHowAreYou');
+  assert.strictEqual(asciiKey.length, 14);
+  assert.strictEqual(asciiKey[0], 0x48);
+  const hexKey = WebKline.parseSecurityKey('AA BB CC');
+  assert.deepStrictEqual(Array.from(hexKey), [0xAA, 0xBB, 0xCC]);
+
+  // Build valid Honda K-Line frames for mock port responses (2 prefix bytes + 5 ECMID bytes)
+  const ecmidBody = [0x02, 0x0C, 0x71, 0x00, 0x00, 0x00, 0x01, 0x06, 0xA7, 0x0D, 0x01];
+  ecmidBody.push(Obd.hondaChecksum(ecmidBody));
+  const tbl11Body = new Array(20).fill(0x10);
+  tbl11Body[0] = 0x02; tbl11Body[1] = 21; tbl11Body[2] = 0x71; tbl11Body[3] = 0x11;
+  tbl11Body[4] = 0x00; tbl11Body[5] = 0x00; // RPM = 0 (safe engine off)
+  tbl11Body[16] = 128; // Voltage = 12.8V
+  tbl11Body[17] = 0;   // Speed = 0
+  tbl11Body.push(Obd.hondaChecksum(tbl11Body));
+
+  let mockRxChunks = [];
+  let mockBreakHistory = [];
+  let mockCancelled = false;
+  const mockPort = {
+    getInfo: () => ({ usbVendorId: 0x0403, usbProductId: 0x6001 }),
+    setSignals: async (sig) => { mockBreakHistory.push(Boolean(sig && sig.break)); },
+    open: async (cfg) => { assert.strictEqual(cfg.baudRate, 10400); mockCancelled = false; },
+    close: async () => { mockCancelled = true; },
+    readable: {
+      getReader: () => ({
+        read: async () => {
+          while (!mockRxChunks.length && !mockCancelled) {
+            await new Promise((r) => setTimeout(r, 8));
+          }
+          if (mockCancelled) return { value: undefined, done: true };
+          return { value: mockRxChunks.shift(), done: false };
+        },
+        cancel: async () => { mockCancelled = true; },
+        releaseLock: () => {}
+      })
+    },
+    writable: {
+      getWriter: () => ({
+        write: async (tx) => {
+          const arr = Array.from(tx);
+          // Echo + Response
+          if (arr[0] === 0x72 && arr[2] === 0x71 && arr[3] === 0x00) {
+            mockRxChunks.push(Uint8Array.from([...arr, ...ecmidBody]));
+          } else if (arr[0] === 0x72 && arr[2] === 0x71 && arr[3] === 0x11) {
+            mockRxChunks.push(Uint8Array.from([...arr, ...tbl11Body]));
+          } else if (arr[0] === 0x72 && arr[2] === 0x23) {
+            const reqLen = arr[6];
+            const block = new Array(reqLen).fill(0x5A);
+            const hdr = [0x02, reqLen + 4, 0x63, ...block];
+            hdr.push(Obd.hondaChecksum(hdr));
+            mockRxChunks.push(Uint8Array.from([...arr, ...hdr]));
+          } else {
+            mockRxChunks.push(Uint8Array.from([...arr, 0x02, 0x04, 0x00, 0xFA]));
+          }
+        },
+        releaseLock: () => {}
+      })
+    }
+  };
+
+  const mockKline = WebKline.createWebKlineSession({
+    serialApi: { requestPort: async () => mockPort }
+  });
+  assert.strictEqual(mockKline.isSupported(), true);
+  assert.strictEqual((await mockKline.selectPort()).ok, true);
+  assert.strictEqual((await mockKline.connect()).ok, true);
+  assert.deepStrictEqual(mockBreakHistory, [true, false]);
+
+  const idProbe = await mockKline.readEcmId();
+  assert.strictEqual(idProbe.ok, true);
+  assert.strictEqual(idProbe.ecuIdDecoded.ecmidCompact, '0106A70D01');
+  assert.strictEqual(idProbe.voltage, 12.8);
+
+  // Read ROM (4 KB small test read via mock port)
+  const dumpRes = await mockKline.readRom({ romType: 'keihin', romSizeKb: 4, chunkSize: 128 });
+  assert.strictEqual(dumpRes.ok, true);
+  assert.strictEqual(dumpRes.bytes.length, 4096);
+  assert.strictEqual(dumpRes.bytes[0], 0x5A);
+
+  // Build realistic non-blank 256 KB ROM for flashRom safety gate checks
+  const realisticRom = new Uint8Array(stockRom);
+  for (let i = 0x20000; i < 0x22000; i++) realisticRom[i] = (i * 7 + 3) & 0xFE;
+  HondaRom.fixHondaChecksum(realisticRom, HondaRom.defaultChecksumOffsetForSize(realisticRom.length));
+
+  // Flash ROM Anti-Brick Gate: mismatched code MUST be blocked on dryRun=false
+  const mismatchFlash = await mockKline.flashRom({
+    romBytes: realisticRom,
+    romName: '38770-KWW-642_wrong_ecu.bin',
+    dryRun: false
+  });
+  assert.strictEqual(mismatchFlash.ok, false);
+  assert.strictEqual(mismatchFlash.blocked, true);
+
+  // Flash ROM Dry-Run PASSES when filename matches connected Giorno+ K3MH-T71 (256 KB)
+  const matchDryFlash = await mockKline.flashRom({
+    romBytes: realisticRom,
+    romName: '30400-K3MH-T71-TH-01.bin',
+    dryRun: true
+  });
+  assert.strictEqual(matchDryFlash.ok, true);
+  assert.strictEqual(matchDryFlash.blocked, false);
+  await mockKline.disconnect();
+
+  // AFR Target Autotune test
+  const autoSess = TuneEngine.createAutotuneSession(fuelTbl, 13.2, 0.30);
+  const autoRom = new Uint8Array(stockRom);
+  const beforeAuto = Cuw.readTable(autoRom, fuelTbl).values[tracePos.row][tracePos.col];
+  for (let k = 0; k < 3; k++) {
+    TuneEngine.recordAutotuneSample(autoSess, tracePos, { rpm: 4500, throttle: 50, coolant: 85, afr: 14.5 });
+  }
+  const autoRes = TuneEngine.applyAutotuneSuggestions(autoRom, fuelTbl, autoSess, 3);
+  assert.strictEqual(autoRes.ok, true);
+  assert.ok(autoRes.updatedCells >= 1);
+  const afterAuto = Cuw.readTable(autoRom, fuelTbl).values[tracePos.row][tracePos.col];
+  assert.ok(afterAuto >= beforeAuto);
+
+  // Extended XdfParser checks: <XDFHEADER flags="0x1">, UTF-16LE BOM, smart auto-categorization, Encrypted 0x052297
+  const hdrAttrXml = `<?xml version="1.0" encoding="utf-8"?>
+  <XDFFORMAT version="1.60">
+    <XDFHEADER flags="0x1">
+      <deftitle>Header Flags Test</deftitle>
+      <CATEGORY index="0" name="Honda Fuel" />
+    </XDFHEADER>
+    <XDFTABLE uniqueid="0x901">
+      <title>Ignition Timing 1-4</title>
+      <XDFAXIS id="x"><indexcount>2</indexcount></XDFAXIS>
+      <XDFAXIS id="y"><indexcount>2</indexcount></XDFAXIS>
+      <XDFAXIS id="z">
+        <EMBEDDEDDATA mmedaddress="0x100" mmedelementsizebits="8" mmedrowcount="2" mmedcolcount="2" />
+        <units>deg BTDC</units>
+        <MATH equation="X*0.5"><VAR id="X" /></MATH>
+      </XDFAXIS>
+    </XDFTABLE>
+  </XDFFORMAT>`;
+  const parsedHdrAttr = Xdf.parseXdf(hdrAttrXml);
+  assert.deepStrictEqual(parsedHdrAttr.categories, ['Honda Fuel']);
+  assert.strictEqual(parsedHdrAttr.tables[0].category, 'ตารางองศาไฟ (Ignition)');
+
+  const utf16LeHeader = Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from('<XDFFORMAT><XDFTABLE uniqueid="1"><title>Main Fuel</title><XDFAXIS id="z"><EMBEDDEDDATA mmedaddress="0x10" mmedrowcount="1" mmedcolcount="1"/></XDFAXIS></XDFTABLE></XDFFORMAT>', 'utf16le')]);
+  const utf16Decoded = Xdf.decodeXdfBytes(utf16LeHeader);
+  assert.strictEqual(Xdf.parseXdf(utf16Decoded).tables.length, 1);
+
+  // Suite 22: Bare hex mmedaddress, trailing NUL trimming, encrypted detection & buildXdfXml round-trip
+  console.log('22. Testing XdfParser bare hex addresses, NUL trim & buildXdfXml round-trip...');
+  const bareHexXml = `<XDFFORMAT><XDFTABLE uniqueid="0x11"><title>Fuel Custom</title><XDFAXIS id="x"><indexcount>2</indexcount></XDFAXIS><XDFAXIS id="y"><indexcount>2</indexcount></XDFAXIS><XDFAXIS id="z"><EMBEDDEDDATA mmedaddress="3CFD2" mmedelementsizebits="16" mmedtypeflags="0x02" mmedrowcount="2" mmedcolcount="2" /><MATH equation="X*0.1"><VAR id="X" /></MATH></XDFAXIS></XDFTABLE></XDFFORMAT>\u0000\u0000`;
+  const parsedBare = Xdf.parseXdf(bareHexXml);
+  assert.strictEqual(parsedBare.encrypted, undefined);
+  assert.strictEqual(parsedBare.tables.length, 1);
+  assert.strictEqual(parsedBare.tables[0].address, 0x3CFD2);
+  assert.strictEqual(parsedBare.tables[0].type, 'u16le');
+
+  const encBuf = Buffer.from('05229700000000000000000000000000', 'hex');
+  const encParsed = Xdf.parseXdf(Xdf.decodeXdfBytes(encBuf));
+  assert.strictEqual(encParsed.encrypted, true);
+  assert.strictEqual(encParsed.tables.length, 0);
+
+  const builtXml = Xdf.buildXdfXml(
+    { deftitle: 'Custom Giorno Test', expectedRomSize: 49152 },
+    parsedBare.tables
+  );
+  const reParsed = Xdf.parseXdf(builtXml);
+  assert.strictEqual(reParsed.tables.length, 1);
+  assert.strictEqual(reParsed.tables[0].name, 'Fuel Custom');
+  assert.strictEqual(reParsed.tables[0].address, 0x3CFD2);
+  assert.strictEqual(reParsed.tables[0].rows, 2);
+  assert.strictEqual(reParsed.tables[0].cols, 2);
+  assert.strictEqual(reParsed.tables[0].type, 'u16le');
+  assert.strictEqual(reParsed.meta.expectedRomSize, 49152);
+
+  // Suite 23: Linked <VAR>, IF(...) & non-linear 4096/X inversion + Factory Quick Helpers & Change Summary
+  console.log('23. Testing Linked <VAR>, IF(...), non-linear 4096/X inversion & Factory Change Summary...');
+  {
+    const linkedXml = `<?xml version="1.0" encoding="utf-8"?>
+  <XDFFORMAT version="1.60">
+    <XDFCONSTANT uniqueid="0x2D29">
+      <title>Stoich AFR</title>
+      <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10" mmedelementsizebits="16" />
+      <decimalpl>2</decimalpl>
+      <MATH equation="4096/X"><VAR id="X" /></MATH>
+    </XDFCONSTANT>
+    <XDFTABLE uniqueid="0x2D30">
+      <title>Fuel Linked AFR</title>
+      <XDFAXIS id="x"><indexcount>1</indexcount></XDFAXIS>
+      <XDFAXIS id="y"><indexcount>1</indexcount></XDFAXIS>
+      <XDFAXIS id="z">
+        <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x20" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="1" />
+        <decimalpl>2</decimalpl>
+        <MATH equation="(1024/X) * Stoich">
+          <VAR id="X" />
+          <VAR id="Stoich" type="link" linkid="0x2D29" />
+        </MATH>
+      </XDFAXIS>
+    </XDFTABLE>
+  </XDFFORMAT>`;
+    const s23LinkedParsed = Xdf.parseXdf(linkedXml);
+    const s23CtxMap = new Map(s23LinkedParsed.tables.map((t) => [String(t.uniqueId).toLowerCase(), t]));
+    const s23LinkRom = new Uint8Array(64);
+    const s23StoichConst = s23LinkedParsed.tables.find((t) => t.uniqueId === '0x2D29');
+    const s23LinkedTbl = s23LinkedParsed.tables.find((t) => t.uniqueId === '0x2D30');
+    assert.strictEqual(Cuw.writeTableCell(s23LinkRom, s23StoichConst, 0, 0, 14.68, s23CtxMap), true);
+    const s23StoichRead = Cuw.readTable(s23LinkRom, s23StoichConst, s23CtxMap);
+    assert.ok(Math.abs(s23StoichRead.values[0][0] - 14.68) < 0.05, `Expected ~14.68, got ${s23StoichRead.values[0][0]}`);
+    assert.strictEqual(Cuw.writeTableCell(s23LinkRom, s23LinkedTbl, 0, 0, 12.8, s23CtxMap), true);
+    const s23LinkedRead = Cuw.readTable(s23LinkRom, s23LinkedTbl, s23CtxMap);
+    assert.ok(Math.abs(s23LinkedRead.values[0][0] - 12.8) < 0.08, `Expected ~12.8, got ${s23LinkedRead.values[0][0]}`);
+
+    assert.strictEqual(Xdf.evalMathEquation('IF(X==0xFF; 0; X*0.5)', 0xFF), 0);
+    assert.strictEqual(Xdf.evalMathEquation('IF(X==0xFF; 0; X*0.5)', 20), 10);
+
+    const expDemo = HondaRom.buildDemoHondaRomAndXdf();
+    const expXdf = Xdf.parseXdf(expDemo.xdfXml);
+    assert.strictEqual(expXdf.patches.length, 1);
+    assert.strictEqual(expXdf.tables[0].categories.length, 2);
+    const expAll = [...expXdf.tables, ...expXdf.flags, ...expXdf.patches];
+    const buckets = TuneEngine.categorizeFactoryQuickItems(expAll);
+    assert.ok(buckets.limiters.length >= 2);
+    assert.ok(buckets.fuelMaps.length >= 1);
+    assert.ok(buckets.ignMaps.length >= 1);
+    assert.ok(buckets.switches.length >= 3);
+
+    const expOrig = new Uint8Array(expDemo.romBytes);
+    const expEdit = new Uint8Array(expDemo.romBytes);
+    const s23RevConst = buckets.limiters.find((t) => /Rev Limiter/i.test(t.name));
+    const backfirePatch = expXdf.patches[0];
+    Cuw.writeTableCell(expEdit, s23RevConst, 0, 0, 11800);
+    Cuw.applyPatch(expEdit, backfirePatch, 'apply');
+    const chgSummary = TuneEngine.buildFactoryChangeSummary(expOrig, expEdit, expAll);
+    assert.strictEqual(chgSummary.totalChangedItems, 2);
+    assert.ok(chgSummary.items.some((x) => /Rev Limiter/i.test(x.name) && x.afterText.includes('11800')));
+    assert.ok(chgSummary.items.some((x) => /Backfire/i.test(x.name) && x.afterText === 'applied'));
+  }
+
+  // Suite 24: Thai 25x21 Moto Demo ROM + TunerPro Heatmap Palette & 3D Surface Colors
+  console.log('24. Testing Thai 25x21 Moto Demo ROM, TunerPro Palette & 3D Surface CSS...');
+  {
+    const thDemo = HondaRom.buildThaiMotoDemoRomAndXdf();
+    assert.strictEqual(thDemo.romBytes.length, 262144);
+    const thInfo = HondaRom.inspectHondaRom(thDemo.romBytes);
+    assert.strictEqual(thInfo.checksumValid, true);
+
+    const thXdf = Xdf.parseXdf(thDemo.xdfXml);
+    assert.ok(thXdf.tables.length >= 10); // 6 tables + 4 constants
+    assert.ok(thXdf.flags.length >= 8);
+    assert.strictEqual(thXdf.patches.length, 1);
+
+    const mainFuel = thXdf.tables.find((t) => t.name.includes('TPS vs RPM Load'));
+    const mainIgn = thXdf.tables.find((t) => t.name.includes('Ignition :ไฟ-หลัก'));
+    assert.ok(mainFuel && mainFuel.rows === 25 && mainFuel.cols === 21);
+    assert.ok(mainIgn && mainIgn.rows === 25 && mainIgn.cols === 21);
+
+    const readFuel = Cuw.readTable(thDemo.romBytes, mainFuel);
+    assert.strictEqual(readFuel.values.length, 25);
+    assert.strictEqual(readFuel.values[0].length, 21);
+    assert.ok(readFuel.min > 0.5 && readFuel.max < 15);
+    assert.ok(thXdf.flags.some((f) => f.name.includes('ยกเลิกขาตั้ง')));
+    assert.ok(thXdf.flags.some((f) => f.name.includes('O2 SENSOR #1')));
+
+    const tpLow = TuneEngine.valueToHeatmapCss(1, 1, 10, false, 'tunerpro');
+    const tpMid = TuneEngine.valueToHeatmapCss(5.5, 1, 10, false, 'tunerpro');
+    const tpHigh = TuneEngine.valueToHeatmapCss(10, 1, 10, false, 'tunerpro');
+    assert.ok(tpLow.bg.startsWith('rgb(') && tpMid.bg.startsWith('rgb(') && tpHigh.bg.startsWith('rgb('));
+    assert.notStrictEqual(tpLow.bg, tpHigh.bg);
+    const s3d = TuneEngine.valueTo3dSurfaceCss(5.5, 1, 10);
+    assert.ok(s3d.startsWith('hsl('));
+  }
+
+  // Suite 25: Fail-Safe ROM Read, Shindengen Lock, ERR Table Guard, Live Trace Axis Override & Offline AI Assistant
+  console.log('25. Testing Fail-Safe ROM Read, Shindengen Lock, ERR Cells, Live Trace Axis & AI Tuning Assistant...');
+  {
+    // 25a. Strict K-Line read block validator: reject truncated & bad checksum (never pad 0xFF)
+    const validData = [0x11, 0x22, 0x33, 0x44];
+    const goodFrame = [0x02, 8, 0x63, ...validData];
+    goodFrame.push(Obd.hondaChecksum(goodFrame));
+    const okBlk = FtdiFlasher.validateKlineReadBlock(goodFrame, 4);
+    assert.strictEqual(okBlk.ok, true);
+    assert.deepStrictEqual(okBlk.data, validData);
+    assert.strictEqual(WebKline.validateKlineReadBlock(goodFrame, 4).ok, true);
+
+    const shortBlk = FtdiFlasher.validateKlineReadBlock(goodFrame.slice(0, 5), 4);
+    assert.strictEqual(shortBlk.ok, false);
+    const badChkFrame = goodFrame.slice();
+    badChkFrame[badChkFrame.length - 1] ^= 0xFF;
+    assert.strictEqual(FtdiFlasher.validateKlineReadBlock(badChkFrame, 4).ok, false);
+    assert.strictEqual(WebKline.validateKlineReadBlock(badChkFrame, 4).ok, false);
+
+    // 25b. Shindengen Lock on readRom & Pre-Flight enforceVendorSupport
+    const shindReadFtdi = await FtdiFlasher.ftdiReadRom({ romType: 'shindengen', romSizeKb: 256 });
+    assert.strictEqual(shindReadFtdi.ok, false);
+    assert.strictEqual(shindReadFtdi.vendorLocked, true);
+
+    const shindWebSess = WebKline.createWebKlineSession({ serialApi: null });
+    const shindReadWeb = await shindWebSess.readRom({ romType: 'shindengen', romSizeKb: 256 });
+    assert.strictEqual(shindReadWeb.ok, false);
+    assert.strictEqual(shindReadWeb.vendorLocked, true);
+
+    const giornoFrame = [0x02, 0x0C, 0x71, 0x00, 0x00, 0x00, 0x01, 0x06, 0xA7, 0x0D, 0x01];
+    giornoFrame.push(Obd.hondaChecksum(giornoFrame));
+    const giornoDecoded = HondaEcuDb.decodeHondaEcuIdFrame(giornoFrame);
+    const giornoRom = new Uint8Array(262144);
+    for (let i = 0x100; i < 0x3000; i++) giornoRom[i] = (i * 5 + 1) & 0xFF;
+    const giornoEvalLocked = HondaEcuDb.evaluatePreFlashSafety({
+      liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: giornoDecoded, voltage: 12.6, rpm: 0, speed: 0 },
+      romAnalysis: HondaEcuDb.identifyRomFile(giornoRom, '30400-K3MH-T71-TH-01.bin'),
+      romBytes: giornoRom,
+      options: { enforceVendorSupport: true }
+    });
+    assert.strictEqual(giornoEvalLocked.canFlash, false);
+    assert.strictEqual(giornoEvalLocked.vendorSupport.isShindengen, true);
+    assert.strictEqual(giornoEvalLocked.vendorSupport.writeSupported, false);
+
+    // 25c. ERR Cell detection (out-of-bounds & invalid equation) + Flash blocking
+    const tinyRom = new Uint8Array(64);
+    const badAddrTbl = {
+      id: 'oob',
+      kind: 'table',
+      name: 'Out of Bounds Table',
+      address: 60,
+      rows: 3,
+      cols: 3,
+      type: 'u16le',
+      scale: 1,
+      offset: 0
+    };
+    const oobRead = Cuw.readTable(tinyRom, badAddrTbl);
+    assert.strictEqual(oobRead.hasErrors, true);
+    assert.ok(oobRead.errorCount >= 7);
+    assert.strictEqual(Number.isNaN(oobRead.values[2][2]), true);
+    assert.strictEqual(Cuw.writeTableCell(tinyRom, badAddrTbl, 2, 2, 10), false);
+
+    const divZeroTbl = {
+      id: 'div0',
+      kind: 'table',
+      name: 'Bad Formula Table',
+      address: 0,
+      rows: 1,
+      cols: 1,
+      type: 'u8',
+      scale: 1,
+      offset: 0,
+      equation: '100/X'
+    };
+    const divRead = Cuw.readTable(tinyRom, divZeroTbl);
+    assert.strictEqual(divRead.hasErrors, true);
+    assert.strictEqual(divRead.errorCount, 1);
+
+    const errAudit = TuneEngine.auditAllTablesForErrors(tinyRom, [badAddrTbl, divZeroTbl]);
+    assert.strictEqual(errAudit.hasErrors, true);
+    assert.strictEqual(errAudit.errorItems.length, 2);
+
+    const errFlashBlock = HondaEcuDb.evaluatePreFlashSafety({
+      liveProbe: { ecuResponded: true, pingOkCount: 3, pingTotal: 3, ecmidConsistent: true, ecuIdDecoded: decodedK58, voltage: 12.7, rpm: 0, speed: 0 },
+      romAnalysis: k58Analysis,
+      romBytes: k58RomBytes,
+      options: { hasTableErrors: true }
+    });
+    assert.strictEqual(errFlashBlock.canFlash, false);
+
+    // 25d. Live Trace axis override (TPS vs MAP)
+    const mapTblDef = {
+      id: 'map_fuel',
+      kind: 'table',
+      name: 'IAP/RPM Fuel',
+      rows: 3,
+      cols: 3,
+      x_unit: '',
+      y_unit: 'RPM'
+    };
+    const mapTblData = {
+      xAxis: [20, 60, 100],
+      yAxis: [2000, 5000, 8000],
+      values: [[1, 2, 3], [2, 3, 4], [3, 4, 5]]
+    };
+    const posMap = TuneEngine.locateLiveTraceCell(mapTblDef, mapTblData, { rpm: 5000, throttle: 20, map: 98 }, { loadAxisOverride: 'map' });
+    const posTps = TuneEngine.locateLiveTraceCell(mapTblDef, mapTblData, { rpm: 5000, throttle: 20, map: 98 }, { loadAxisOverride: 'tps' });
+    assert.strictEqual(posMap.col, 2); // MAP=98 -> col 2 (100)
+    assert.strictEqual(posTps.col, 0); // TPS=20 -> col 0 (20)
+
+    // 25e. Offline AI Beginner Tuning Assistant: Ignition danger, Rev danger, Spike warning, +/-5% clamped AFR suggestion
+    const dangerIgnDef = { id: 'ign_t', kind: 'table', name: 'Ignition :ไฟ-หลัก', rows: 3, cols: 3, decimalpl: 1 };
+    const dangerIgnData = {
+      values: [
+        [15, 16, 17],
+        [18, 46, 20], // 46 deg BTDC -> danger + neighbor jump spike!
+        [19, 21, 22]
+      ],
+      errors: [[null, null, null], [null, null, null], [null, null, null]],
+      min: 15,
+      max: 46
+    };
+    const aiIgn = TuneEngine.analyzeTableForBeginner(dangerIgnDef, dangerIgnData);
+    assert.strictEqual(aiIgn.role, 'ignition');
+    assert.ok(aiIgn.dangerCount >= 1);
+    assert.strictEqual(aiIgn.cellMarks['1,1'].level, 'danger');
+
+    const aiRevDef = { id: 'rev_t', kind: 'constant', name: 'Limitter #1', rows: 1, cols: 1, decimalpl: 0 };
+    const aiRev = TuneEngine.analyzeTableForBeginner(aiRevDef, { values: [[13500]], errors: [[null]], min: 13500, max: 13500 });
+    assert.strictEqual(aiRev.role, 'rev_limit');
+    assert.ok(aiRev.dangerCount >= 1);
+
+    // Fuel suggestion strictly clamped to +/-5% even with huge AFR deviation (e.g. AFR 18.0 vs Target 13.0)
+    const aiFuelRom = new Uint8Array(stockRom);
+    const aiFuelTblData = Cuw.readTable(aiFuelRom, fuelTbl);
+    const aiSess = TuneEngine.createAutotuneSession(fuelTbl, 13.0, 0.50);
+    for (let s = 0; s < 4; s++) {
+      TuneEngine.recordAutotuneSample(aiSess, { matched: true, row: 1, col: 1 }, { rpm: 4000, throttle: 40, coolant: 85, afr: 18.0 });
+    }
+    const aiFuelRes = TuneEngine.analyzeTableForBeginner(fuelTbl, aiFuelTblData, { autotuneSession: aiSess, maxPctStep: 5, minSamples: 3 });
+    assert.strictEqual(aiFuelRes.suggestions.length, 1);
+    assert.ok(Math.abs(aiFuelRes.suggestions[0].pctDelta) <= 5.0, 'AI fuel suggestion MUST be strictly clamped within +/-5%');
+    const beforeAiVal = aiFuelTblData.values[1][1];
+    const applyAi = TuneEngine.applyAiFuelSuggestions(aiFuelRom, fuelTbl, aiFuelRes.suggestions, null, 5);
+    assert.strictEqual(applyAi.ok, true);
+    const afterAiVal = Cuw.readTable(aiFuelRom, fuelTbl).values[1][1];
+    assert.ok(afterAiVal > beforeAiVal && afterAiVal <= beforeAiVal * 1.055);
+
+    // 25f. AI Symptom Presets (low_bog, exhaust_filter) on 25x21 Thai Fuel Map
+    const thDemo2 = HondaRom.buildThaiMotoDemoRomAndXdf();
+    const thXdf2 = Xdf.parseXdf(thDemo2.xdfXml);
+    const thFuel2 = thXdf2.tables.find((t) => t.name.includes('TPS vs RPM Load'));
+    const thFuelWork = new Uint8Array(thDemo2.romBytes);
+    const thFuelRead = Cuw.readTable(thFuelWork, thFuel2);
+    assert.strictEqual(TuneEngine.AI_SYMPTOM_PRESETS.length, 6);
+    const symLow = TuneEngine.buildAiSymptomRecommendation(thFuel2, thFuelRead, 'low_bog');
+    assert.strictEqual(symLow.ok, true);
+    assert.ok(symLow.cellCount >= 10);
+    assert.strictEqual(symLow.suggestions[0].pctDelta, 3.0);
+    const sampleCell = symLow.suggestions[0];
+    const symApply = TuneEngine.applyAiSymptomSuggestions(thFuelWork, thFuel2, symLow.suggestions);
+    assert.strictEqual(symApply.ok, true);
+    assert.strictEqual(symApply.updatedCells, symLow.cellCount);
+    const afterSym = Cuw.readTable(thFuelWork, thFuel2).values[sampleCell.row][sampleCell.col];
+    assert.ok(afterSym > sampleCell.currentVal && afterSym <= sampleCell.currentVal * 1.05);
+  }
 
   console.log('ALL TESTS PASSED!');
 }

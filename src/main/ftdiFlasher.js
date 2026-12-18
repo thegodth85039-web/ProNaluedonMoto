@@ -841,6 +841,9 @@ async function ftdiPreFlightCheck(options = {}, emitLog = () => {}) {
     romName = '',
     checksumOffset,
     fixChecksum = false,
+    hasTableErrors = false,
+    enforceVendorSupport = false,
+    requireChecksum = false,
     customDb = {}
   } = options;
 
@@ -921,7 +924,7 @@ async function ftdiPreFlightCheck(options = {}, emitLog = () => {}) {
       romAnalysis,
       romBytes: rom,
       customDb,
-      options: { fixChecksum }
+      options: { fixChecksum, hasTableErrors, enforceVendorSupport, requireChecksum }
     });
 
     if (evaluation.canFlash) {
@@ -964,6 +967,196 @@ function parseHexKey(str) {
   return out;
 }
 
+let readRomCancelFlag = false;
+
+function cancelFtdiReadRom() {
+  readRomCancelFlag = true;
+  return { ok: true };
+}
+
+function parseAsciiOrHexKey(str) {
+  const raw = String(str || '').trim();
+  if (!raw) return null;
+  if (/^(?:0x)?[0-9a-fA-F]{2}(?:\s+(?:0x)?[0-9a-fA-F]{2})+$/.test(raw) || /^0x[0-9a-fA-F]+$/i.test(raw)) {
+    return parseHexKey(raw);
+  }
+  const out = [];
+  for (let i = 0; i < raw.length; i++) out.push(raw.charCodeAt(i) & 0xff);
+  return out.length ? out : null;
+}
+
+function validateKlineReadBlock(rxBytes, reqLen) {
+  const rx = Array.from(rxBytes || []);
+  if (!Number.isInteger(reqLen) || reqLen <= 0) {
+    return { ok: false, error: 'ความยาวบล็อกที่ร้องขอไม่ถูกต้อง' };
+  }
+  if (rx.length < reqLen + 4) {
+    return {
+      ok: false,
+      error: `ข้อมูลที่ได้รับไม่ครบ (${rx.length} bytes, ต้องการอย่างน้อย ${reqLen + 4} bytes) — ยกเลิกทันทีเพื่อไม่ให้ได้ไฟล์มั่ว`
+    };
+  }
+  if (rx.includes(0x7F) && rx.length <= 8) {
+    return { ok: false, error: 'กล่องปฏิเสธการอ่านข้อมูล (Negative Response 0x7F)' };
+  }
+  const frameLenExpected = reqLen + 4;
+  for (let i = 0; i <= rx.length - frameLenExpected; i++) {
+    const hdr = rx[i];
+    const fLen = rx[i + 1];
+    const sid = rx[i + 2];
+    if ((hdr === 0x02 || hdr === 0x72) && (sid === 0x63 || sid === 0x23) && fLen === frameLenExpected) {
+      const frame = rx.slice(i, i + frameLenExpected);
+      const expectedChk = Obd.hondaChecksum(frame.slice(0, -1));
+      if (frame[frame.length - 1] !== expectedChk) {
+        return { ok: false, error: 'Checksum ของบล็อกข้อมูลผิดพลาด — ยกเลิกการดูดเพื่อกันไฟล์เสีย' };
+      }
+      return { ok: true, data: frame.slice(3, 3 + reqLen) };
+    }
+  }
+  return {
+    ok: false,
+    error: `รูปแบบเฟรมข้อมูลไม่ถูกต้องหรือไม่ครบ ${reqLen} bytes — ยกเลิกทันทีเพื่อไม่เติมค่ามั่ว`
+  };
+}
+
+async function ftdiReadRom(options = {}, emitProgress = () => {}) {
+  const {
+    deviceIndex = 0,
+    romType = 'keihin',
+    romSizeKb = 64,
+    startOffset = '00000000',
+    securityKey = 'HelloHowAreYou',
+    chunkSize = 128,
+    customDb = {}
+  } = options;
+
+  if (String(romType || '').toLowerCase() === 'shindengen') {
+    return {
+      ok: false,
+      blocked: true,
+      vendorLocked: true,
+      error: 'กล่อง Shindengen รุ่นนี้ยังไม่รองรับการดูด/อัด (รองรับเฉพาะแก้ไฟล์ .bin/.xdf และดูค่าสด)'
+    };
+  }
+
+  const loaded = loadFtdiDll();
+  if (!loaded.ok) return { ok: false, error: loaded.error };
+  const f = loaded.api;
+  readRomCancelFlag = false;
+
+  const emit = (pct, extra = {}) => emitProgress(Object.assign({ pct }, extra));
+
+  if (liveSession.active) {
+    emit(2, { message: 'กำลังพักสาย FTDI Live ชั่วคราวเพื่อดูดไฟล์ ROM...' });
+    await stopFtdiLiveSession('released_for_flasher');
+    await sleep(160);
+  }
+
+  let handle = null;
+  try {
+    const totalBytes = Math.max(4096, Number(romSizeKb) * 1024);
+    const baseOffset = parseInt(String(startOffset || '0').replace(/^0x/i, ''), 16) || 0;
+    const keyBytes = parseAsciiOrHexKey(securityKey);
+
+    emit(4, { message: `เปิดสาย FTDI Index ${deviceIndex} และปลุกกล่อง K-Line...` });
+    handle = await openAndInitHondaKline(f, deviceIndex, (m) => emit(6, { message: m }));
+
+    const liveSnap = await readLiveEcuSnapshot(f, handle, (m) => emit(7, { message: m }));
+    const liveLookup = liveSnap.ecuIdDecoded && liveSnap.ecuIdDecoded.valid
+      ? HondaEcuDb.lookupEcmid(liveSnap.ecuIdDecoded.ecmidCompact, customDb)
+      : { known: false };
+    if (liveLookup.known && String(liveLookup.vendor || '').toLowerCase() === 'shindengen') {
+      return {
+        ok: false,
+        blocked: true,
+        vendorLocked: true,
+        ecuLookup: liveLookup,
+        ecmidHex: liveSnap.ecuIdDecoded.ecmidHex,
+        error: `กล่อง ${liveLookup.partNumber || ''} (${liveLookup.model || 'Shindengen'}) เป็นกล่อง Shindengen ซึ่งยังไม่รองรับการดูด/อัด`
+      };
+    }
+
+    if (keyBytes && keyBytes.length >= 2) {
+      const unlockCmd = buildHondaFrame([0x27, 0xE0, ...keyBytes]);
+      const unlockRes = await ftdiWriteAndRead(f, handle, unlockCmd, 320);
+      emit(8, { message: `Security Access RX: [${bytesToHex(unlockRes.rx) || 'EMPTY'}]` });
+      if (!unlockRes.rx || !unlockRes.rx.length || unlockRes.rx.includes(0x7F)) {
+        return { ok: false, error: `กล่อง ECU ปฏิเสธหรือไม่ตอบรับ Security Access (RX: ${bytesToHex(unlockRes.rx) || 'EMPTY'})` };
+      }
+    }
+
+    const out = new Uint8Array(totalBytes);
+    const startedAt = Date.now();
+    const step = Math.max(16, Math.min(240, Number(chunkSize) || 128));
+    let offset = 0;
+
+    while (offset < totalBytes) {
+      if (readRomCancelFlag) {
+        return { ok: false, aborted: true, error: 'ยกเลิกการดูดไฟล์จากกล่องแล้ว' };
+      }
+      const reqLen = Math.min(step, totalBytes - offset);
+      const absAddr = baseOffset + offset;
+      const frame = buildHondaFrame([
+        0x23,
+        (absAddr >> 16) & 0xFF,
+        (absAddr >> 8) & 0xFF,
+        absAddr & 0xFF,
+        reqLen & 0xFF
+      ]);
+      const res = await ftdiWriteAndRead(f, handle, frame, 260);
+      const blk = validateKlineReadBlock(res.rx, reqLen);
+      if (!blk.ok) {
+        return {
+          ok: false,
+          error: `อ่านข้อมูลที่ตำแหน่ง 0x${absAddr.toString(16).toUpperCase()} ไม่สำเร็จ: ${blk.error}`
+        };
+      }
+      for (let j = 0; j < reqLen; j++) {
+        out[offset + j] = blk.data[j] & 0xFF;
+      }
+
+      offset += reqLen;
+      const elapsedSec = Math.max(0.05, (Date.now() - startedAt) / 1000);
+      const kbps = (offset / 1024) / elapsedSec;
+      const etaSec = kbps > 0 ? Math.max(0, Math.round(((totalBytes - offset) / 1024) / kbps)) : 0;
+      const pct = Math.min(100, Math.round((offset / totalBytes) * 10000) / 100);
+      emit(pct, {
+        readBytes: offset,
+        totalBytes,
+        kbps: Math.round(kbps * 100) / 100,
+        etaSec,
+        message: `กำลังดูดไฟล์ ROM (${pct.toFixed(1)}%)`
+      });
+    }
+
+    const inspectOut = HondaRom.inspectHondaRom(out);
+    if (inspectOut.isCorruptOrBlank) {
+      return {
+        ok: false,
+        error: 'ข้อมูลที่ดูดมาว่างเปล่าทั้งหมด (0xFF/0x00) — ยกเลิกอัตโนมัติเพื่อไม่ให้ได้ไฟล์เสีย'
+      };
+    }
+
+    return {
+      ok: true,
+      bytes: Array.from(out),
+      sizeBytes: out.length,
+      ecmidCompact: liveSnap.ecuIdDecoded && liveSnap.ecuIdDecoded.valid ? liveSnap.ecuIdDecoded.ecmidCompact : '',
+      ecmidHex: liveSnap.ecuIdDecoded && liveSnap.ecuIdDecoded.valid ? liveSnap.ecuIdDecoded.ecmidHex : '',
+      ecuLookup: liveLookup,
+      fileName: liveLookup.known && liveLookup.partNumber
+        ? `${liveLookup.partNumber}_stock.bin`
+        : `read_${romType}_${romSizeKb}kb.bin`
+    };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  } finally {
+    if (handle !== null) {
+      try { f.FT_Close(handle); } catch (_) {}
+    }
+  }
+}
+
 function buildHondaFrame(payload) {
   // Format: [0x72, totalLen, ...payload, chk]
   const totalLen = payload.length + 3;
@@ -983,6 +1176,7 @@ async function ftdiFlashRom(options = {}, emitProgress = () => {}) {
     dryRun = true,
     checksumOffset,
     fixChecksum = false,
+    hasTableErrors = false,
     backupDir,
     customDb = {}
   } = options;
@@ -1077,7 +1271,7 @@ async function ftdiFlashRom(options = {}, emitProgress = () => {}) {
       romAnalysis,
       romBytes: rom,
       customDb,
-      options: { fixChecksum }
+      options: { fixChecksum, enforceVendorSupport: !dryRun, hasTableErrors, requireChecksum: !dryRun }
     });
 
     if (evaluation.liveSummary) {
@@ -1179,12 +1373,31 @@ async function ftdiFlashRom(options = {}, emitProgress = () => {}) {
       }
     }
 
-    emit(100, 'เขียนไฟล์ ROM ผ่าน FTDI สำเร็จครบ 100%!');
+    emit(98, 'เขียนข้อมูลครบ 100% — กำลังอ่าน ECM ID ซ้ำเพื่อยืนยันว่ากล่องตื่นปกติ...');
+    await sleep(600);
+    let postSnap = null;
+    try {
+      postSnap = await readLiveEcuSnapshot(f, handle, (m) => emit(99, m));
+    } catch (_) {}
+    const expectedHex = evaluation.liveSummary ? evaluation.liveSummary.ecmidHex : '';
+    const postHex = postSnap && postSnap.ecuIdDecoded && postSnap.ecuIdDecoded.valid ? postSnap.ecuIdDecoded.ecmidHex : '';
+    const wakeMatched = Boolean(postHex && (!expectedHex || postHex === expectedHex));
+    const postFlashVerify = {
+      ok: wakeMatched,
+      ecmidHex: postHex || '-',
+      expectedEcmidHex: expectedHex || '-',
+      matched: wakeMatched,
+      message: wakeMatched
+        ? `ยืนยันกล่องตื่นปกติ! อ่าน ECM ID ซ้ำตรงกัน (${postHex})`
+        : 'เขียนไฟล์ครบแล้ว แต่ยังไม่อ่าน ECM ID ซ้ำได้ — กรุณาปิดกุญแจ OFF รอ 5 วินาทีแล้วเปิด ON เพื่อตรวจสอบอีกครั้ง'
+    };
+    emit(100, postFlashVerify.message);
     return {
       ok: true,
       dryRun: false,
       backupPath,
-      message: 'เขียนไฟล์เข้ากล่อง ECU สำเร็จครบ 100% กรุณาปิดกุญแจ OFF รอ 5 วินาทีแล้วเปิดใหม่'
+      postFlashVerify,
+      message: postFlashVerify.message
     };
   } catch (err) {
     emit(0, `ข้อผิดพลาด: ${err.message}`, 'err');
@@ -1245,6 +1458,8 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
     checksumHex = '0x3fff8',
     romSizeKb = 256,
     fixChecksum = false,
+    hasTableErrors = false,
+    backupDir = '',
     deviceIndex = 0,
     customDb = {}
   } = options;
@@ -1256,15 +1471,28 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
     }
 
     const args = [];
+    let preFlightExpectedHex = '';
+    let readProbeMeta = null;
+    let autoBackupPath = null;
+
     if (action === 'write' || action === 'recover') {
       if (!romPath || !fs.existsSync(romPath)) {
         return resolve({ ok: false, blocked: true, error: 'ไม่พบไฟล์ .bin ต้นทางสำหรับส่งให้ HondaECU' });
       }
 
       if (action === 'write') {
-        emitProgress({ pct: 4, message: 'กำลังรัน Pre-Flight Check ตรวจรหัสกล่องจริง + แบต + รอบเครื่อง ก่อนเรียก HondaECU write...' });
+        emitProgress({ pct: 4, message: 'กำลังรัน Pre-Flight Check ตรวจรหัสกล่องจริง + ค่ายกล่อง + แบต + รอบเครื่อง ก่อนเรียก HondaECU write...' });
         const preFlight = await ftdiPreFlightCheck(
-          { deviceIndex, romPath, checksumOffset: checksumHex, fixChecksum, customDb },
+          {
+            deviceIndex,
+            romPath,
+            checksumOffset: checksumHex,
+            fixChecksum,
+            hasTableErrors,
+            enforceVendorSupport: true,
+            requireChecksum: true,
+            customDb
+          },
           (p) => {
             if (p && p.message) emitProgress({ pct: 6, message: p.message, level: p.level || 'info' });
           }
@@ -1281,9 +1509,20 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
           return resolve({
             ok: false,
             blocked: true,
+            vendorLocked: Boolean(preFlight.evaluation && preFlight.evaluation.vendorSupport && preFlight.evaluation.vendorSupport.isShindengen),
             evaluation: preFlight.evaluation || null,
             error: msg
           });
+        }
+        preFlightExpectedHex = (preFlight.evaluation.liveSummary && preFlight.evaluation.liveSummary.ecmidHex) || '';
+        if (backupDir) {
+          try {
+            fs.mkdirSync(backupDir, { recursive: true });
+            const base = path.basename(romPath, path.extname(romPath)).replace(/[^a-zA-Z0-9_-]/g, '_');
+            autoBackupPath = path.join(backupDir, `${base}_preflash_${Date.now()}.bin`);
+            fs.copyFileSync(romPath, autoBackupPath);
+            emitProgress({ pct: 8, message: `สำรองไฟล์ที่จะอัดไว้ที่: ${autoBackupPath}` });
+          } catch (_) {}
         }
         emitProgress({ pct: 10, message: 'Pre-Flight Check ผ่านครบ 100% — ปิดพอร์ต FTDI และส่งไม้ต่อให้ HondaECU...' });
       } else {
@@ -1315,7 +1554,25 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
       if (!outputPath) {
         return resolve({ ok: false, error: 'กรุณาระบุตำแหน่งบันทึกไฟล์ Backup (.bin)' });
       }
-      if (romSizeKb) args.push('--rom-size', String(romSizeKb));
+      emitProgress({ pct: 4, message: 'กำลังอ่าน ECM ID จริงจากกล่องก่อนดูด ROM ผ่าน HondaECU...' });
+      readProbeMeta = await ftdiProbeEcu({ deviceIndex, customDb }, (p) => {
+        if (p && p.message) emitProgress({ pct: 6, message: p.message, level: 'info' });
+      });
+      await sleep(250);
+      if (readProbeMeta && readProbeMeta.ecuLookup && String(readProbeMeta.ecuLookup.vendor || '').toLowerCase() === 'shindengen') {
+        const msg = `กล่อง ${readProbeMeta.ecuLookup.partNumber || ''} (${readProbeMeta.ecuLookup.model || 'Shindengen'}) เป็นกล่อง Shindengen ซึ่งยังไม่รองรับการดูด/อัดผ่าน HondaECU`;
+        emitProgress({ pct: 0, message: msg, level: 'err' });
+        return resolve({
+          ok: false,
+          blocked: true,
+          vendorLocked: true,
+          ecuLookup: readProbeMeta.ecuLookup,
+          ecmidHex: readProbeMeta.ecmidHex || '',
+          error: msg
+        });
+      }
+      const effSizeKb = (readProbeMeta && readProbeMeta.ecuLookup && readProbeMeta.ecuLookup.expectedRomKb) || romSizeKb;
+      if (effSizeKb) args.push('--rom-size', String(effSizeKb));
       args.push('read', outputPath);
     } else {
       // validate_checksum
@@ -1364,14 +1621,81 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
         resolve({ ok: false, error: `ไม่สามารถเปิด HondaECU: ${err.message}`, output: outLines.join('\n') });
       });
 
-      child.on('close', (code) => {
-        emitProgress({ pct: code === 0 ? 100 : 0, message: `HondaECU จบการทำงาน (Exit code ${code})`, level: code === 0 ? 'info' : 'err' });
+      child.on('close', async (code) => {
+        if (code !== 0) {
+          emitProgress({ pct: 0, message: `HondaECU จบการทำงานผิดพลาด (Exit code ${code})`, level: 'err' });
+          return resolve({
+            ok: false,
+            exitCode: code,
+            outputPath,
+            backupPath: autoBackupPath,
+            output: outLines.join('\n'),
+            error: `HondaECU จบการทำงานด้วยรหัสผิดพลาด (${code})`
+          });
+        }
+
+        if (action === 'read') {
+          try {
+            if (!outputPath || !fs.existsSync(outputPath)) {
+              return resolve({ ok: false, exitCode: code, error: 'HondaECU ทำงานจบแต่ไม่พบไฟล์ .bin ที่ดูดออกมา' });
+            }
+            const buf = new Uint8Array(fs.readFileSync(outputPath));
+            const insp = HondaRom.inspectHondaRom(buf);
+            if (!buf.length || insp.isCorruptOrBlank) {
+              return resolve({ ok: false, exitCode: code, error: 'ไฟล์ที่ดูดออกมาว่างเปล่าหรือไม่สมบูรณ์ (0xFF/0x00) — ยกเลิกอัตโนมัติ' });
+            }
+            emitProgress({ pct: 100, message: `ดูดไฟล์ .bin สำเร็จ (${(buf.length / 1024).toFixed(0)} KB)!` });
+            return resolve({
+              ok: true,
+              exitCode: 0,
+              outputPath,
+              fileName: path.basename(outputPath),
+              sizeBytes: buf.length,
+              bytes: Array.from(buf),
+              ecmidCompact: (readProbeMeta && readProbeMeta.ecmidCompact) || '',
+              ecmidHex: (readProbeMeta && readProbeMeta.ecmidHex) || '',
+              ecuLookup: (readProbeMeta && readProbeMeta.ecuLookup) || { known: false },
+              output: outLines.join('\n')
+            });
+          } catch (rdErr) {
+            return resolve({ ok: false, exitCode: code, error: `อ่านไฟล์ที่ดูดมาไม่สำเร็จ: ${rdErr.message}` });
+          }
+        }
+
+        if (action === 'write') {
+          emitProgress({ pct: 95, message: 'HondaECU เขียนครบแล้ว — กำลังอ่าน ECM ID ซ้ำเพื่อยืนยันว่ากล่องตื่นปกติ...' });
+          await sleep(700);
+          const wakeProbe = await ftdiProbeEcu({ deviceIndex, customDb }).catch(() => null);
+          const postHex = wakeProbe && wakeProbe.ecmidHex ? wakeProbe.ecmidHex : '';
+          const wakeMatched = Boolean(postHex && (!preFlightExpectedHex || postHex === preFlightExpectedHex));
+          const postFlashVerify = {
+            ok: wakeMatched,
+            ecmidHex: postHex || '-',
+            expectedEcmidHex: preFlightExpectedHex || '-',
+            matched: wakeMatched,
+            message: wakeMatched
+              ? `ยืนยันกล่องตื่นปกติ! อ่าน ECM ID ซ้ำตรงกัน (${postHex})`
+              : 'อัดไฟล์ผ่าน HondaECU สำเร็จ แต่ยังไม่อ่าน ECM ID ซ้ำได้ — กรุณาปิดกุญแจ OFF 5 วินาทีแล้วเปิด ON เพื่อตรวจสอบ'
+          };
+          emitProgress({ pct: 100, message: postFlashVerify.message, level: wakeMatched ? 'info' : 'warn' });
+          return resolve({
+            ok: true,
+            exitCode: 0,
+            backupPath: autoBackupPath,
+            postFlashVerify,
+            output: outLines.join('\n'),
+            error: null
+          });
+        }
+
+        emitProgress({ pct: 100, message: 'HondaECU จบการทำงานสำเร็จ (Exit code 0)', level: 'info' });
         resolve({
-          ok: code === 0,
-          exitCode: code,
+          ok: true,
+          exitCode: 0,
           outputPath,
+          backupPath: autoBackupPath,
           output: outLines.join('\n'),
-          error: code === 0 ? null : `HondaECU จบการทำงานด้วยรหัสผิดพลาด (${code})`
+          error: null
         });
       });
     } catch (err) {
@@ -1382,9 +1706,12 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
 
 module.exports = {
   discoverFtdiDevices,
+  validateKlineReadBlock,
   ftdiProbeEcu,
   ftdiPreFlightCheck,
   ftdiFlashRom,
+  ftdiReadRom,
+  cancelFtdiReadRom,
   detectHondaEcuTool,
   runHondaEcuCli,
   startFtdiLiveSession,

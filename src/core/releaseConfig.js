@@ -7,10 +7,10 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const APP_VERSION = '1.2.1';
+  const APP_VERSION = '1.3.0';
   const PRODUCT_NAME = 'ProNaluedon Moto';
-  const GITHUB_OWNER = 'YOUR_GITHUB_USERNAME';
-  const GITHUB_REPO = 'ProNaluedon-Moto';
+  const GITHUB_OWNER = 'thegodth85039-web';
+  const GITHUB_REPO = 'ProNaluedonMoto';
   const INSTALLER_PREFIX = 'ProNaluedon-Moto-Setup-';
   const FTDI_DRIVER_URL = 'https://ftdichip.com/drivers/d2xx-drivers/';
 
@@ -38,6 +38,19 @@
   }
 
   const CHANGELOGS = [
+    {
+      version: '1.3.0',
+      date: '2026-12-19',
+      title: 'ตัวแก้ตาราง .bin/.xdf เต็มจอแบบ TunerPro + Wizard ดูด/อัด 4 ขั้น + AI ช่วยจูนออฟไลน์',
+      items: [
+        'หน้าจูนเต็มความกว้างหน้าจอ (100% Full-Width) พร้อมตาราง 25×21, ปุ่มพับแผงซ้าย/เต็มจอตาราง, แถบเลื่อนลื่นชัด และเส้นลากปรับขนาดแผงโครงสร้างพารามิเตอร์',
+        'ล็อกรับเฉพาะไฟล์ .BIN และ .XDF ทั้งในโปรแกรมและเว็บ พร้อมแสดงช่อง ERR สีแดงและบล็อกการอัดทันทีหากที่อยู่เกินไฟล์หรือสูตรคำนวณผิด',
+        'หน้าต่างดูด/อัดไฟล์กล่อง ECU แบบ Wizard 4 ขั้น โทนมืดเขียวมรกต ใช้ HondaECU ดูด/อัด Keihin ผ่าน FTDI, จับคู่ .xdf อัตโนมัติจากคลัง ECM Library 111 รุ่น และล็อกกล่อง Shindengen เพื่อความปลอดภัย',
+        'เช็กลิสต์กันกล่องหลับ 7 ข้อ (บังคับผ่านครบทุกข้อ + พิมพ์คำว่า "ยืนยัน" + กันคอมหลับ + เช็กสายชาร์จโน๊ตบุ๊ก + สำรองไฟล์เดิม + อ่าน ECM ID ซ้ำหลังอัด)',
+        'แถบค่าสดจริง 7 ช่อง (RPM, TPS, AFR/O2, IGN, INJ, BATT, ECT) + Live Trace พร้อมรอยทางและตัวเลือกแกน TPS/MAP และปิดโหมดจำลองในโหมดใช้งานจริง',
+        'แผงขวา "🤖 AI ช่วยจูน" (ทำงานในเครื่อง ไม่ต้องใช้เน็ต) ครบ 3 โหมด: เลือกอาการ/สเปกรถ 6 อาการพร้อมพรีวิวบนตาราง, สแกนจุดอันตรายอัตโนมัติ และเสนอปรับน้ำมันจาก AFR/O2 จริงไม่เกิน ±5%'
+      ]
+    },
     {
       version: '1.2.1',
       date: '2026-12-18',

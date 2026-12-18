@@ -494,35 +494,132 @@ note = ความสัมพันธ์ระหว่างองศาค�
     return tableDef.address + row * stride + col * elemSize;
   }
 
-  function readTable(romBytes, tableDef) {
+  function getRawBoundsForType(typeStr) {
+    switch (String(typeStr || 'u8').toLowerCase()) {
+      case 'i8': return [-128, 127];
+      case 'u16le':
+      case 'u16be': return [0, 65535];
+      case 'i16le':
+      case 'i16be': return [-32768, 32767];
+      case 'u32le':
+      case 'u32be': return [0, 4294967295];
+      case 'i32le':
+      case 'i32be': return [-2147483648, 2147483647];
+      case 'f32le':
+      case 'f32be': return [-1e6, 1e6];
+      default: return [0, 255];
+    }
+  }
+
+  function resolveTableMathVars(romBytes, tableDef, contextMap, visited) {
+    const vars = tableDef && Array.isArray(tableDef.mathVars) ? tableDef.mathVars : [];
+    if (!vars.length || !romBytes) return null;
+    const seen = visited || new Set();
+    if (tableDef.uniqueId) seen.add(String(tableDef.uniqueId).trim().toLowerCase());
+    const out = {};
+    for (const v of vars) {
+      if (!v || !v.id) continue;
+      const key = String(v.id).toLowerCase();
+      if (v.type === 'link' && v.linkid && contextMap instanceof Map) {
+        const refId = String(v.linkid).trim().toLowerCase();
+        if (seen.has(refId)) continue;
+        const targetItem = contextMap.get(refId);
+        if (targetItem && (targetItem.kind === 'constant' || targetItem.kind === 'table')) {
+          const nextSeen = new Set(seen);
+          nextSeen.add(refId);
+          const refTbl = readTable(romBytes, targetItem, contextMap, nextSeen);
+          if (refTbl && refTbl.values && refTbl.values[0] && refTbl.values[0][0] !== undefined) {
+            out[key] = Number(refTbl.values[0][0]);
+          }
+        }
+      } else if (v.type === 'address' && Number.isInteger(v.address) && v.address >= 0 && v.address < romBytes.length) {
+        const bits = Number(v.sizeinbits) || 8;
+        const t = bits === 32 ? 'u32le' : (bits === 16 ? 'u16le' : 'u8');
+        out[key] = readTypedValue(romBytes, v.address, t);
+      }
+    }
+    return Object.keys(out).length ? out : null;
+  }
+
+  function readTable(romBytes, tableDef, contextMap = null, visited = null) {
     const grid = [];
     const rawGrid = [];
+    const errGrid = [];
+    const axisErrors = [];
+    let errorCount = 0;
     let min = Infinity;
     let max = -Infinity;
+    const romLen = romBytes ? romBytes.length : 0;
+    const elemSize = typeSize(tableDef.type);
+    const rows = Number.isInteger(tableDef.rows) && tableDef.rows > 0 ? tableDef.rows : 0;
+    const cols = Number.isInteger(tableDef.cols) && tableDef.cols > 0 ? tableDef.cols : 0;
 
-    for (let r = 0; r < tableDef.rows; r++) {
+    if (rows <= 0 || cols <= 0) {
+      axisErrors.push('ขนาดตารางไม่ถูกต้อง (rows/cols <= 0)');
+    }
+
+    const mathVarValues = resolveTableMathVars(romBytes, tableDef, contextMap, visited);
+
+    for (let r = 0; r < rows; r++) {
       const rowVals = [];
       const rowRaw = [];
-      for (let c = 0; c < tableDef.cols; c++) {
+      const rowErrs = [];
+      for (let c = 0; c < cols; c++) {
         const addr = cellOffset(tableDef, r, c);
+        if (!Number.isInteger(addr) || addr < 0 || addr + elemSize > romLen) {
+          rowRaw.push(NaN);
+          rowVals.push(NaN);
+          rowErrs.push(`ที่อยู่ 0x${Math.max(0, Number(addr) || 0).toString(16).toUpperCase()} เกินขนาดไฟล์ (${romLen} bytes)`);
+          errorCount += 1;
+          continue;
+        }
         const raw = readTypedValue(romBytes, addr, tableDef.type);
-        const rawPhys = (tableDef.equation && XdfParser)
-          ? XdfParser.evalMathEquation(tableDef.equation, raw)
-          : (raw * tableDef.scale + tableDef.offset);
+        let rawPhys;
+        try {
+          rawPhys = (tableDef.equation && XdfParser)
+            ? XdfParser.evalMathEquation(tableDef.equation, raw, mathVarValues, { strict: true })
+            : (raw * tableDef.scale + tableDef.offset);
+        } catch (_) {
+          rawPhys = NaN;
+        }
+        if (!Number.isFinite(rawPhys)) {
+          rowRaw.push(raw);
+          rowVals.push(NaN);
+          rowErrs.push(`สูตรคำนวณ "${tableDef.equation || 'scale/offset'}" ให้ค่าไม่ถูกต้อง (NaN/Infinity)`);
+          errorCount += 1;
+          continue;
+        }
         const phys = roundVal(rawPhys, tableDef.scale, tableDef.decimalpl);
         rowRaw.push(raw);
         rowVals.push(phys);
+        rowErrs.push(null);
         if (phys < min) min = phys;
         if (phys > max) max = phys;
       }
       grid.push(rowVals);
       rawGrid.push(rowRaw);
+      errGrid.push(rowErrs);
+    }
+
+    if (tableDef.x_address !== null && tableDef.x_address !== undefined && (!Array.isArray(tableDef.staticXAxis) || !tableDef.staticXAxis.length)) {
+      const xStride = tableDef.x_stride !== null && tableDef.x_stride !== undefined ? tableDef.x_stride : typeSize(tableDef.x_type);
+      const xEnd = tableDef.x_address + Math.max(0, cols - 1) * xStride + typeSize(tableDef.x_type);
+      if (tableDef.x_address < 0 || xEnd > romLen) {
+        axisErrors.push(`แกน X (0x${Math.max(0, tableDef.x_address).toString(16).toUpperCase()}) เกินขนาดไฟล์ .bin`);
+      }
+    }
+    if (tableDef.y_address !== null && tableDef.y_address !== undefined && (!Array.isArray(tableDef.staticYAxis) || !tableDef.staticYAxis.length)) {
+      const yStride = tableDef.y_stride !== null && tableDef.y_stride !== undefined ? tableDef.y_stride : typeSize(tableDef.y_type);
+      const yEnd = tableDef.y_address + Math.max(0, rows - 1) * yStride + typeSize(tableDef.y_type);
+      if (tableDef.y_address < 0 || yEnd > romLen) {
+        axisErrors.push(`แกน Y (0x${Math.max(0, tableDef.y_address).toString(16).toUpperCase()}) เกินขนาดไฟล์ .bin`);
+      }
     }
 
     const xAxis = readAxis(
       romBytes,
       tableDef.x_address,
-      tableDef.cols,
+      cols,
       tableDef.x_type,
       tableDef.x_scale,
       tableDef.x_offset,
@@ -533,7 +630,7 @@ note = ความสัมพันธ์ระหว่างองศาค�
     const yAxis = readAxis(
       romBytes,
       tableDef.y_address,
-      tableDef.rows,
+      rows,
       tableDef.y_type,
       tableDef.y_scale,
       tableDef.y_offset,
@@ -546,6 +643,10 @@ note = ความสัมพันธ์ระหว่างองศาค�
       def: tableDef,
       values: grid,
       rawValues: rawGrid,
+      errors: errGrid,
+      errorCount,
+      axisErrors,
+      hasErrors: errorCount > 0 || axisErrors.length > 0,
       xAxis,
       yAxis,
       min: Number.isFinite(min) ? min : 0,
@@ -553,16 +654,27 @@ note = ความสัมพันธ์ระหว่างองศาค�
     };
   }
 
-  function writeTableCell(romBytes, tableDef, row, col, physicalValue) {
+  function writeTableCell(romBytes, tableDef, row, col, physicalValue, contextMap = null) {
+    if (!romBytes || !tableDef) return false;
     if (row < 0 || row >= tableDef.rows || col < 0 || col >= tableDef.cols) return false;
+    if (!Number.isFinite(Number(physicalValue))) return false;
+    const elemSize = typeSize(tableDef.type);
     const addr = cellOffset(tableDef, row, col);
+    if (!Number.isInteger(addr) || addr < 0 || addr + elemSize > romBytes.length) return false;
+    const mathVarValues = resolveTableMathVars(romBytes, tableDef, contextMap, null);
     let raw;
     if (tableDef.equation && XdfParser) {
-      raw = XdfParser.invertMathEquation(tableDef.equation, Number(physicalValue));
+      raw = XdfParser.invertMathEquation(
+        tableDef.equation,
+        Number(physicalValue),
+        mathVarValues,
+        getRawBoundsForType(tableDef.type)
+      );
     } else {
       const scale = tableDef.scale || 1;
       raw = (Number(physicalValue) - (tableDef.offset || 0)) / scale;
     }
+    if (!Number.isFinite(raw)) return false;
     if (!String(tableDef.type || '').startsWith('f32')) {
       raw = Math.round(raw);
     }

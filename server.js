@@ -6,6 +6,7 @@ const os = require('os');
 const { execFile } = require('child_process');
 const ReleaseConfig = require('./src/core/releaseConfig');
 const WebAuth = require('./src/server/webAuth');
+const EcmLibrary = require('./src/server/ecmLibrary');
 
 let koffi = null;
 let PassThruMsg = null;
@@ -32,6 +33,7 @@ const RELEASE_DIR = path.join(ROOT_DIR, 'release');
 const UI_ALLOWED_DIR = path.join(ROOT_DIR, 'src', 'ui') + path.sep;
 const CORE_ALLOWED_DIR = path.join(ROOT_DIR, 'src', 'core') + path.sep;
 const webAuth = WebAuth.createWebAuth({ dataDir: path.join(ROOT_DIR, 'private-keys') });
+const ecmLibrary = EcmLibrary.createEcmLibrary({ libraryDir: path.join(ROOT_DIR, 'data', 'ecm-library') });
 
 function findLatestReleaseArtifact(rx) {
   try {
@@ -146,7 +148,7 @@ function readJsonBody(req) {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 5 * 1024 * 1024) req.destroy();
+      if (raw.length > 8 * 1024 * 1024) req.destroy();
     });
     req.on('end', () => {
       if (!raw.trim()) return resolve({});
@@ -646,6 +648,69 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, resDel.ok ? 200 : 400, resDel);
     }
     return sendJson(res, 404, { ok: false, error: 'Unknown admin API endpoint' });
+  }
+
+  // Authenticated ECM Library Routes (accessible locally & over public tunnel for Tuning Pro + K-Line Hub)
+  if (pathname === '/api/ecm-library' && req.method === 'GET') {
+    const sess = getReqSession(req);
+    if (!sess.valid) {
+      return sendJson(res, 401, { ok: false, error: 'กรุณาเข้าสู่ระบบเว็บก่อนเปิดคลัง ECM Library' });
+    }
+    return sendJson(res, 200, Object.assign({}, ecmLibrary.listCatalog(), { isAdmin: sess.user.role === 'admin' }));
+  }
+
+  if (pathname === '/api/ecm-library/file' && req.method === 'GET') {
+    const sess = getReqSession(req);
+    if (!sess.valid) {
+      return sendJson(res, 401, { ok: false, error: 'กรุณาเข้าสู่ระบบเว็บก่อนโหลดไฟล์จากคลัง' });
+    }
+    const reqName = urlObj.searchParams.get('name') || '';
+    const asText = urlObj.searchParams.get('asText') === '1';
+    const r = ecmLibrary.readLibraryFile(reqName, { asText });
+    if (!r.ok) {
+      return sendJson(res, 404, { ok: false, error: r.error || 'ไม่พบไฟล์' });
+    }
+    if (asText) {
+      return sendJson(res, 200, { ok: true, fileName: r.fileName, text: r.text });
+    }
+    const binBuf = Buffer.from(r.bytes || []);
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${r.fileName}"`,
+      'Content-Length': binBuf.length,
+      'Cache-Control': 'no-store'
+    });
+    return res.end(binBuf);
+  }
+
+  if (pathname === '/api/ecm-library/upload' && req.method === 'POST') {
+    const sess = getReqSession(req);
+    if (!sess.valid) {
+      return sendJson(res, 401, { ok: false, error: 'กรุณาเข้าสู่ระบบก่อน' });
+    }
+    if (sess.user.role !== 'admin') {
+      return sendJson(res, 403, { ok: false, error: 'เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่อัปโหลดเข้าคลังกลางได้' });
+    }
+    const body = await readJsonBody(req);
+    try {
+      const upRes = ecmLibrary.uploadLibraryFile(body);
+      return sendJson(res, upRes.ok ? 200 : 400, upRes);
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (pathname === '/api/ecm-library/delete' && req.method === 'POST') {
+    const sess = getReqSession(req);
+    if (!sess.valid) {
+      return sendJson(res, 401, { ok: false, error: 'กรุณาเข้าสู่ระบบก่อน' });
+    }
+    if (sess.user.role !== 'admin') {
+      return sendJson(res, 403, { ok: false, error: 'เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่ลบไฟล์คลังกลางได้' });
+    }
+    const body = await readJsonBody(req);
+    const delRes = ecmLibrary.deleteLibraryFile(body);
+    return sendJson(res, delRes.ok ? 200 : 400, delRes);
   }
 
   const isPublicTunnel = Boolean(

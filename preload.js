@@ -36,6 +36,10 @@ contextBridge.exposeInMainWorld('ecuAPI', {
   garageSave: (data) => ipcRenderer.invoke('garage:save', data),
 
   tuneWriteTempRom: (opts) => ipcRenderer.invoke('tune:writeTempRom', opts),
+  ecmLibraryList: () => ipcRenderer.invoke('ecmLibrary:list'),
+  ecmLibraryReadFile: (opts) => ipcRenderer.invoke('ecmLibrary:readFile', opts),
+  ecmLibraryUpload: (opts) => ipcRenderer.invoke('ecmLibrary:upload', opts),
+  ecmLibraryDelete: (opts) => ipcRenderer.invoke('ecmLibrary:delete', opts),
   ecuDbList: () => ipcRenderer.invoke('ecuDb:list'),
   ecuDbRegister: (opts) => ipcRenderer.invoke('ecuDb:register', opts),
   ecuDbRemove: (ecmidHex) => ipcRenderer.invoke('ecuDb:remove', ecmidHex),
@@ -43,6 +47,8 @@ contextBridge.exposeInMainWorld('ecuAPI', {
   ftdiProbe: (opts) => ipcRenderer.invoke('ftdi:probe', opts),
   ftdiPreFlight: (opts) => ipcRenderer.invoke('ftdi:preFlight', opts),
   ftdiFlash: (opts) => ipcRenderer.invoke('ftdi:flash', opts),
+  ftdiReadRom: (opts) => ipcRenderer.invoke('ftdi:readRom', opts),
+  ftdiCancelReadRom: () => ipcRenderer.invoke('ftdi:cancelReadRom'),
   ftdiLiveStart: (opts) => ipcRenderer.invoke('ftdiLive:start', opts),
   ftdiLiveStop: () => ipcRenderer.invoke('ftdiLive:stop'),
   ftdiLiveStatus: () => ipcRenderer.invoke('ftdiLive:status'),
@@ -57,6 +63,8 @@ contextBridge.exposeInMainWorld('ecuAPI', {
   },
   hondaEcuDetect: () => ipcRenderer.invoke('hondaEcu:detect'),
   hondaEcuRun: (opts) => ipcRenderer.invoke('hondaEcu:run', opts),
+  hondaEcuOpenDownloadGuide: () => ipcRenderer.invoke('hondaEcu:openDownloadGuide'),
+  getPowerState: () => ipcRenderer.invoke('system:getPowerState'),
   onFlashProgress: (cb) => {
     if (typeof cb !== 'function') return () => {};
     const handler = (_event, payload) => cb(payload);

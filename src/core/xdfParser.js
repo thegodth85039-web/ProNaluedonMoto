@@ -19,6 +19,15 @@
       .replace(/&amp;/g, '&');
   }
 
+  function escapeXml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+  }
+
   function parseAttrs(attrStr) {
     const attrs = {};
     if (!attrStr) return attrs;
@@ -38,6 +47,15 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
+  function parseAddressInt(val, fallback) {
+    if (val === undefined || val === null || val === '') return fallback;
+    const s = String(val).trim();
+    if (/^-?0x[0-9a-f]+$/i.test(s)) return parseInt(s, 16);
+    if (/^-?[0-9a-f]+$/i.test(s) && /[a-f]/i.test(s)) return parseInt(s, 16);
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
   function getTagText(block, tagName) {
     const re = new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)</${tagName}>`, 'i');
     const m = block.match(re);
@@ -50,16 +68,46 @@
     return m ? parseAttrs(m[1]) : null;
   }
 
-  // Safe recursive-descent arithmetic evaluator (supports +, -, *, /, ^, parentheses, X/x)
-  function evalMathEquation(equation, xVal) {
+  // Safe recursive-descent arithmetic evaluator (supports +, -, *, /, ^, comparisons, IF(), min/max/abs, hex literals, and linked VARs)
+  function evalMathEquation(equation, xVal, varValues = null, options = null) {
+    const strict = Boolean(options && options.strict);
     const expr = String(equation || 'X').trim();
     if (!expr || expr.toUpperCase() === 'X') return Number(xVal);
+
+    const varMap = new Map();
+    if (varValues && typeof varValues === 'object') {
+      if (varValues instanceof Map) {
+        varValues.forEach((v, k) => varMap.set(String(k).toLowerCase(), Number(v)));
+      } else {
+        Object.keys(varValues).forEach((k) => varMap.set(String(k).toLowerCase(), Number(varValues[k])));
+      }
+    }
 
     let pos = 0;
     const len = expr.length;
 
     function skipWs() {
       while (pos < len && /\s/.test(expr[pos])) pos++;
+    }
+
+    function parseComparison() {
+      let left = parseExpr();
+      skipWs();
+      const rest = expr.slice(pos);
+      const cmp = rest.match(/^(==|!=|<=|>=|<|>)/);
+      if (cmp) {
+        pos += cmp[1].length;
+        const right = parseExpr();
+        switch (cmp[1]) {
+          case '==': return left === right ? 1 : 0;
+          case '!=': return left !== right ? 1 : 0;
+          case '<=': return left <= right ? 1 : 0;
+          case '>=': return left >= right ? 1 : 0;
+          case '<': return left < right ? 1 : 0;
+          case '>': return left > right ? 1 : 0;
+        }
+      }
+      return left;
     }
 
     function parseExpr() {
@@ -85,7 +133,7 @@
           const op = expr[pos++];
           const right = parsePower();
           if (op === '*') left = left * right;
-          else left = right === 0 ? 0 : left / right;
+          else left = right === 0 ? (strict ? NaN : 0) : left / right;
         } else {
           break;
         }
@@ -114,14 +162,43 @@
       return parsePrimary();
     }
 
+    function parseArgList() {
+      const args = [];
+      skipWs();
+      if (pos < len && expr[pos] === ')') {
+        pos++;
+        return args;
+      }
+      while (pos < len) {
+        args.push(parseComparison());
+        skipWs();
+        if (pos < len && (expr[pos] === ',' || expr[pos] === ';')) {
+          pos++;
+          continue;
+        }
+        if (pos < len && expr[pos] === ')') {
+          pos++;
+          break;
+        }
+        break;
+      }
+      return args;
+    }
+
     function parsePrimary() {
       skipWs();
       if (pos < len && expr[pos] === '(') {
         pos++;
-        const val = parseExpr();
+        const val = parseComparison();
         skipWs();
         if (pos < len && expr[pos] === ')') pos++;
         return val;
+      }
+      // Hex literal (e.g. 0xFF)
+      const hexMatch = expr.slice(pos).match(/^0x[0-9a-f]+/i);
+      if (hexMatch) {
+        pos += hexMatch[0].length;
+        return parseInt(hexMatch[0], 16);
       }
       // Number literal
       const numMatch = expr.slice(pos).match(/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/);
@@ -129,40 +206,115 @@
         pos += numMatch[0].length;
         return parseFloat(numMatch[0]);
       }
-      // Variable (X or other single identifier defaults to xVal)
+      // Variable or function call
       const idMatch = expr.slice(pos).match(/^[a-zA-Z_][a-zA-Z0-9_]*/);
       if (idMatch) {
-        pos += idMatch[0].length;
-        // Skip optional function call parens if present (e.g. THIS())
+        const name = idMatch[0];
+        const lower = name.toLowerCase();
+        pos += name.length;
         skipWs();
         if (pos < len && expr[pos] === '(') {
           pos++;
-          if (pos < len && expr[pos] === ')') pos++;
+          const args = parseArgList();
+          if (lower === 'if') {
+            if (args.length >= 3) return args[0] ? args[1] : args[2];
+            return args[0] || 0;
+          }
+          if (lower === 'min') return args.length ? Math.min(...args) : 0;
+          if (lower === 'max') return args.length ? Math.max(...args) : 0;
+          if (lower === 'abs') return args.length ? Math.abs(args[0]) : 0;
+          return Number(xVal);
         }
-        return Number(xVal);
+        if (lower === 'x') return Number(xVal);
+        if (lower === 'true') return 1;
+        if (lower === 'false') return 0;
+        if (varMap.has(lower)) {
+          const v = varMap.get(lower);
+          return Number.isFinite(v) ? v : (strict ? NaN : Number(xVal));
+        }
+        return strict ? NaN : Number(xVal);
       }
-      // Unexpected character fallback
-      return Number(xVal);
+      return strict ? NaN : Number(xVal);
     }
 
     try {
-      const result = parseExpr();
-      return Number.isFinite(result) ? result : Number(xVal);
+      const result = parseComparison();
+      skipWs();
+      if (strict && pos < len) return NaN;
+      return Number.isFinite(result) ? result : (strict ? NaN : Number(xVal));
     } catch (_) {
-      return Number(xVal);
+      return strict ? NaN : Number(xVal);
     }
   }
 
-  function invertMathEquation(equation, targetPhys) {
+  function invertMathEquation(equation, targetPhys, varValues = null, rawBounds = null) {
     const expr = String(equation || 'X').trim();
-    if (!expr || expr.toUpperCase() === 'X') return Number(targetPhys);
-    const y0 = evalMathEquation(expr, 0);
-    const y100 = evalMathEquation(expr, 100);
-    const slope = (y100 - y0) / 100;
-    if (!Number.isFinite(slope) || Math.abs(slope) < 1e-12) {
-      return Number(targetPhys);
+    const target = Number(targetPhys);
+    if (!Number.isFinite(target)) return 0;
+    if (!expr || expr.toUpperCase() === 'X') return target;
+
+    const loBound = (rawBounds && Number.isFinite(rawBounds[0])) ? rawBounds[0] : 0;
+    const hiBound = (rawBounds && Number.isFinite(rawBounds[1])) ? rawBounds[1] : 65535;
+    const lo = Math.min(loBound, hiBound);
+    const hi = Math.max(loBound, hiBound);
+
+    // Test strict linear affine relationship safely away from x=0 singularity
+    const y0 = evalMathEquation(expr, 0, varValues);
+    const y1 = evalMathEquation(expr, 1, varValues);
+    const y51 = evalMathEquation(expr, 51, varValues);
+    const y2 = evalMathEquation(expr, 2, varValues);
+    const y100 = evalMathEquation(expr, 100, varValues);
+    const midPred = (y2 + y100) / 2;
+    const isLinear = Number.isFinite(y0) && Number.isFinite(y1) && Number.isFinite(y2) && Number.isFinite(y51) && Number.isFinite(y100)
+      && Math.abs(y51 - midPred) < 1e-6
+      && Math.abs((y2 - y1) - (y1 - y0)) < 1e-6;
+    if (isLinear) {
+      const slope = (y100 - y0) / 100;
+      if (Number.isFinite(slope) && Math.abs(slope) >= 1e-12) {
+        return (target - y0) / slope;
+      }
+      return target;
     }
-    return (Number(targetPhys) - y0) / slope;
+
+    // Bounded non-linear solver (supports 4096/X, (1024/X)*Stoich, signed intervals, etc.)
+    const solveSubRange = (a, b) => {
+      let bestX = a;
+      let bestErr = Infinity;
+      const samples = 48;
+      for (let i = 0; i <= samples; i++) {
+        const x = a + ((b - a) * i) / samples;
+        const val = evalMathEquation(expr, x, varValues);
+        if (!Number.isFinite(val)) continue;
+        const err = Math.abs(val - target);
+        if (err < bestErr) {
+          bestErr = err;
+          bestX = x;
+        }
+      }
+      // Refine around best bracket with local bisection/golden refinement
+      const step = (b - a) / samples;
+      let l = Math.max(a, bestX - step);
+      let r = Math.min(b, bestX + step);
+      for (let iter = 0; iter < 42; iter++) {
+        const m1 = l + (r - l) / 3;
+        const m2 = r - (r - l) / 3;
+        const e1 = Math.abs(evalMathEquation(expr, m1, varValues) - target);
+        const e2 = Math.abs(evalMathEquation(expr, m2, varValues) - target);
+        if (e1 < bestErr) { bestErr = e1; bestX = m1; }
+        if (e2 < bestErr) { bestErr = e2; bestX = m2; }
+        if (e1 <= e2) r = m2;
+        else l = m1;
+      }
+      return { x: bestX, err: bestErr };
+    };
+
+    if (lo < 0 && hi > 0) {
+      const neg = solveSubRange(lo, -1e-4);
+      const pos = solveSubRange(1e-4, hi);
+      return neg.err < pos.err ? neg.x : pos.x;
+    }
+    const safeLo = (lo === 0 && hi >= 1 && !Number.isFinite(4096 / 0) && /\/\s*x\b/i.test(expr)) ? 1 : lo;
+    return solveSubRange(safeLo, hi).x;
   }
 
   function decodeType(bits, typeFlags, defaults) {
@@ -192,20 +344,42 @@
     return { type, colMajor };
   }
 
-  function extractBaseEquation(block) {
-    const re = /<MATH\b([^>]*)>/gi;
+  function extractBaseMath(block) {
+    const re = /<MATH\b([^>]*)>([\s\S]*?)<\/MATH>|<MATH\b([^>]*)\/>/gi;
     let m;
-    let firstEq = null;
+    let firstMath = null;
     while ((m = re.exec(block)) !== null) {
-      const attrs = parseAttrs(m[1]);
+      const attrStr = m[1] !== undefined ? m[1] : (m[3] || '');
+      const bodyStr = m[2] || '';
+      const attrs = parseAttrs(attrStr);
       if (attrs.equation) {
-        if (!firstEq) firstEq = attrs.equation;
+        const vars = [];
+        const vRe = /<VAR\b([^>]*)\/?>/gi;
+        let vm;
+        while ((vm = vRe.exec(bodyStr)) !== null) {
+          const va = parseAttrs(vm[1]);
+          if (va.id && va.id.toLowerCase() !== 'x') {
+            vars.push({
+              id: va.id,
+              type: (va.type || '').toLowerCase(),
+              linkid: va.linkid ? String(va.linkid).trim() : '',
+              address: va.address !== undefined ? parseAddressInt(va.address, null) : null,
+              sizeinbits: va.sizeinbits !== undefined ? parseIntAuto(va.sizeinbits, 8) : null
+            });
+          }
+        }
+        const entry = { equation: attrs.equation, vars };
+        if (!firstMath) firstMath = entry;
         if (attrs.row === undefined && attrs.col === undefined) {
-          return attrs.equation;
+          return entry;
         }
       }
     }
-    return firstEq || 'X';
+    return firstMath || { equation: 'X', vars: [] };
+  }
+
+  function extractBaseEquation(block) {
+    return extractBaseMath(block).equation;
   }
 
   function decodeXdfBytes(inputBytes) {
@@ -213,15 +387,45 @@
       ? inputBytes
       : new Uint8Array(inputBytes || 0);
     if (!arr.length) return '';
+    // Handle UTF-16 BOM / UTF-8 BOM from Windows tools
+    if (arr.length >= 2 && arr[0] === 0xFF && arr[1] === 0xFE) {
+      return new TextDecoder('utf-16le').decode(arr.slice(2));
+    }
+    if (arr.length >= 2 && arr[0] === 0xFE && arr[1] === 0xFF) {
+      try {
+        return new TextDecoder('utf-16be').decode(arr.slice(2));
+      } catch (_) {}
+    }
+    const cleanArr = (arr.length >= 3 && arr[0] === 0xEF && arr[1] === 0xBB && arr[2] === 0xBF) ? arr.slice(3) : arr;
     try {
-      return new TextDecoder('utf-8', { fatal: true }).decode(arr);
+      return new TextDecoder('utf-8', { fatal: true }).decode(cleanArr);
     } catch (_) {
       try {
-        return new TextDecoder('windows-874').decode(arr);
+        return new TextDecoder('windows-874').decode(cleanArr);
       } catch (_w) {
-        return new TextDecoder('latin1').decode(arr);
+        return new TextDecoder('latin1').decode(cleanArr);
       }
     }
+  }
+
+  function inferSmartCategory(title, unit = '', kind = 'table') {
+    const s = `${title || ''} ${unit || ''}`.toLowerCase();
+    if (kind === 'flag' || kind === 'patch' || /\b(flag|patch|o2|closed\s*loop|decel|sensor|feedback|backfire)\b/.test(s)) {
+      return 'สวิตช์และฟังก์ชัน (Flags & Patches)';
+    }
+    if (/\b(fuel|inj|injector|afr|ve|lambda|enrich|trim)\b|น้ำมัน|ฉีด|เชื้อเพลิง/.test(s)) {
+      return 'ตารางน้ำมัน (Fuel)';
+    }
+    if (/\b(ign|ignition|spark|timing|advance|btdc|dwell)\b|องศา|จุดระเบิด|\bไฟ/.test(s)) {
+      return 'ตารางองศาไฟ (Ignition)';
+    }
+    if (/\b(axis|breakpoint|tps|tp|iap|map)\b|แกน|ลิ้นเร่ง|เปอร์เซ็นต์/.test(s) && kind === 'table') {
+      return 'แกนรอบและคันเร่ง (RPM / TPS Axes)';
+    }
+    if (kind === 'constant' || /\b(rev|limit|limiter|idle|cut)\b|รอบตัด|ปลดรอบ|เดินเบา/.test(s)) {
+      return 'รอบตัดและค่าเดี่ยว (Limiters & Constants)';
+    }
+    return 'ตารางอื่นๆ (Tables)';
   }
 
   function extractCategories(block, categoryMap) {
@@ -280,8 +484,8 @@
   }
 
   function parseXdf(xmlText) {
-    const text = String(xmlText || '');
-    const isBinaryOrEncrypted = text.includes('\u0000') || !/<XDFFORMAT|<XDFTABLE|<XDFHEADER/i.test(text);
+    const text = String(xmlText || '').replace(/\u0000+$/, '');
+    const isBinaryOrEncrypted = text.includes('\u0000') || !/<XDFFORMAT|<XDFHEADER|<XDFTABLE|<XDFCONSTANT|<XDFFLAG/i.test(text);
     if (isBinaryOrEncrypted) {
       return {
         meta: {
@@ -301,12 +505,12 @@
       };
     }
 
-    const headerMatch = text.match(/<XDFHEADER>([\s\S]*?)<\/XDFHEADER>/i);
+    const headerMatch = text.match(/<XDFHEADER\b[^>]*>([\s\S]*?)<\/XDFHEADER>/i);
     const headerXml = headerMatch ? headerMatch[1] : '';
 
     const baseAttrs = getTagAttrs(headerXml, 'BASEOFFSET') || {};
     const baseOffset = {
-      offset: parseIntAuto(baseAttrs.offset, 0),
+      offset: parseAddressInt(baseAttrs.offset, 0),
       subtract: parseIntAuto(baseAttrs.subtract, 0) === 1
     };
 
@@ -376,7 +580,7 @@
       const xEmb = getTagAttrs(xXml, 'EMBEDDEDDATA') || {};
       const yEmb = getTagAttrs(yXml, 'EMBEDDEDDATA') || {};
 
-      const zAddr = zEmb.mmedaddress !== undefined ? applyBaseOffset(parseIntAuto(zEmb.mmedaddress, null), baseOffset) : null;
+      const zAddr = zEmb.mmedaddress !== undefined ? applyBaseOffset(parseAddressInt(zEmb.mmedaddress, null), baseOffset) : null;
       if (zAddr === null) continue;
 
       const xLabels = parseAxisLabels(xXml);
@@ -392,8 +596,8 @@
       const zFlags = zEmb.mmedtypeflags !== undefined ? parseIntAuto(zEmb.mmedtypeflags, 0) : null;
       const decodedZ = decodeType(zBits, zFlags, defaults);
 
-      const xAddr = xEmb.mmedaddress !== undefined ? applyBaseOffset(parseIntAuto(xEmb.mmedaddress, null), baseOffset) : null;
-      const yAddr = yEmb.mmedaddress !== undefined ? applyBaseOffset(parseIntAuto(yEmb.mmedaddress, null), baseOffset) : null;
+      const xAddr = xEmb.mmedaddress !== undefined ? applyBaseOffset(parseAddressInt(xEmb.mmedaddress, null), baseOffset) : null;
+      const yAddr = yEmb.mmedaddress !== undefined ? applyBaseOffset(parseAddressInt(yEmb.mmedaddress, null), baseOffset) : null;
 
       const xBits = parseIntAuto(xEmb.mmedelementsizebits, defaults.datasizeinbits);
       const yBits = parseIntAuto(yEmb.mmedelementsizebits, defaults.datasizeinbits);
@@ -431,13 +635,16 @@
       const decimalpl = decRaw !== '' ? parseIntAuto(decRaw, 2) : 2;
       const xDecRaw = getTagText(xXml, 'decimalpl');
       const yDecRaw = getTagText(yXml, 'decimalpl');
+      const zMath = extractBaseMath(zXml);
+      const xMath = xXml ? extractBaseMath(xXml) : { equation: 'X', vars: [] };
+      const yMath = yXml ? extractBaseMath(yXml) : { equation: 'X', vars: [] };
 
       tables.push({
         id: `tbl_${uniqueId}_${tables.length}`,
         uniqueId: String(uniqueId),
         kind: 'table',
         name: title,
-        category: cats[0] || '',
+        category: cats[0] || inferSmartCategory(title, getTagText(zXml, 'units') || '', 'table'),
         categories: cats,
         cpu: 'XDF',
         cal: meta.deftitle,
@@ -448,7 +655,8 @@
         colMajor: decodedZ.colMajor,
         scale: 1,
         offset: 0,
-        equation: extractBaseEquation(zXml),
+        equation: zMath.equation,
+        mathVars: zMath.vars,
         decimalpl,
         unit: getTagText(zXml, 'units') || '',
         row_stride: rowStride,
@@ -457,7 +665,8 @@
         x_scale: 1,
         x_offset: 0,
         x_stride: xStride,
-        x_equation: xXml ? extractBaseEquation(xXml) : 'X',
+        x_equation: xMath.equation,
+        x_mathVars: xMath.vars,
         x_decimalpl: xDecRaw !== '' ? parseIntAuto(xDecRaw, 0) : null,
         x_unit: getTagText(xXml, 'units') || '',
         x_linkObjId: xAddr === null ? xLinkObjId : null,
@@ -467,7 +676,8 @@
         y_scale: 1,
         y_offset: 0,
         y_stride: yStride,
-        y_equation: yXml ? extractBaseEquation(yXml) : 'X',
+        y_equation: yMath.equation,
+        y_mathVars: yMath.vars,
         y_decimalpl: yDecRaw !== '' ? parseIntAuto(yDecRaw, 0) : null,
         y_unit: getTagText(yXml, 'units') || '',
         y_linkObjId: yAddr === null ? yLinkObjId : null,
@@ -488,20 +698,21 @@
       const uniqueId = cAttrs.uniqueid || `xdf_c_${uidCounter++}`;
       const emb = getTagAttrs(block, 'EMBEDDEDDATA') || {};
 
-      const addr = emb.mmedaddress !== undefined ? applyBaseOffset(parseIntAuto(emb.mmedaddress, null), baseOffset) : null;
+      const addr = emb.mmedaddress !== undefined ? applyBaseOffset(parseAddressInt(emb.mmedaddress, null), baseOffset) : null;
       if (addr === null) continue;
 
       const bits = parseIntAuto(emb.mmedelementsizebits, defaults.datasizeinbits);
       const flagsVal = emb.mmedtypeflags !== undefined ? parseIntAuto(emb.mmedtypeflags, 0) : null;
       const decoded = decodeType(bits, flagsVal, defaults);
       const decRaw = getTagText(block, 'decimalpl');
+      const cMath = extractBaseMath(block);
 
       tables.push({
         id: `const_${uniqueId}_${tables.length}`,
         uniqueId: String(uniqueId),
         kind: 'constant',
         name: title,
-        category: cats[0] || '',
+        category: cats[0] || inferSmartCategory(title, getTagText(block, 'units') || '', 'constant'),
         categories: cats,
         cpu: 'XDF',
         cal: meta.deftitle,
@@ -512,7 +723,8 @@
         colMajor: false,
         scale: 1,
         offset: 0,
-        equation: extractBaseEquation(block),
+        equation: cMath.equation,
+        mathVars: cMath.vars,
         decimalpl: decRaw !== '' ? parseIntAuto(decRaw, 2) : 2,
         unit: getTagText(block, 'units') || '',
         row_stride: Math.max(1, Math.floor(bits / 8)),
@@ -573,7 +785,7 @@
       const uniqueId = fAttrs.uniqueid || `xdf_f_${uidCounter++}`;
       const emb = getTagAttrs(block, 'EMBEDDEDDATA') || {};
 
-      const addr = emb.mmedaddress !== undefined ? applyBaseOffset(parseIntAuto(emb.mmedaddress, null), baseOffset) : null;
+      const addr = emb.mmedaddress !== undefined ? applyBaseOffset(parseAddressInt(emb.mmedaddress, null), baseOffset) : null;
       if (addr === null) continue;
 
       const bits = parseIntAuto(emb.mmedelementsizebits, 8);
@@ -586,7 +798,7 @@
         uniqueId: String(uniqueId),
         kind: 'flag',
         name: title,
-        category: cats[0] || '',
+        category: cats[0] || inferSmartCategory(title, '', 'flag'),
         categories: cats,
         address: addr,
         type: decoded.type,
@@ -611,7 +823,7 @@
       let em;
       while ((em = entryRe.exec(block)) !== null) {
         const eAttrs = parseAttrs(em[1]);
-        const addr = eAttrs.address !== undefined ? applyBaseOffset(parseIntAuto(eAttrs.address, null), baseOffset) : null;
+        const addr = eAttrs.address !== undefined ? applyBaseOffset(parseAddressInt(eAttrs.address, null), baseOffset) : null;
         if (addr === null) continue;
         const patchBytes = parseHexByteString(eAttrs.patchdata || '');
         const baseBytes = parseHexByteString(eAttrs.basedata || '');
@@ -649,11 +861,11 @@
       const title = getTagText(block, 'title') || `Checksum_${uidCounter++}`;
       const reg = getTagAttrs(block, 'REGION') || {};
       const emb = getTagAttrs(block, 'EMBEDDEDDATA') || {};
-      const startAddress = reg.startaddress !== undefined ? parseIntAuto(reg.startaddress, null) : null;
-      const endAddress = reg.endaddress !== undefined ? parseIntAuto(reg.endaddress, null) : null;
+      const startAddress = reg.startaddress !== undefined ? parseAddressInt(reg.startaddress, null) : null;
+      const endAddress = reg.endaddress !== undefined ? parseAddressInt(reg.endaddress, null) : null;
       const storeAddress = reg.storeaddress !== undefined
-        ? parseIntAuto(reg.storeaddress, null)
-        : (emb.mmedaddress !== undefined ? applyBaseOffset(parseIntAuto(emb.mmedaddress, null), baseOffset) : null);
+        ? parseAddressInt(reg.storeaddress, null)
+        : (emb.mmedaddress !== undefined ? applyBaseOffset(parseAddressInt(emb.mmedaddress, null), baseOffset) : null);
       const sizeBits = parseIntAuto(reg.datasizebits || emb.mmedelementsizebits, 8);
       checksums.push({
         id: `chk_${cAttrs.uniqueid || checksums.length}`,
@@ -675,11 +887,149 @@
     };
   }
 
+  function encodeTypeMeta(typeStr, colMajor = false) {
+    const t = String(typeStr || 'u8').toLowerCase();
+    let bits = 8;
+    if (t.includes('32')) bits = 32;
+    else if (t.includes('16')) bits = 16;
+    let flags = 0;
+    if (t.startsWith('i')) flags |= 0x01;
+    if (t.endsWith('le')) flags |= 0x02;
+    if (colMajor) flags |= 0x04;
+    if (t.startsWith('f')) flags |= 0x10000;
+    return { bits, flagsHex: `0x${flags.toString(16).toUpperCase()}` };
+  }
+
+  function formatHexAddr(addr) {
+    return `0x${Math.max(0, Number(addr) || 0).toString(16).toUpperCase()}`;
+  }
+
+  function buildXdfXml(meta = {}, items = []) {
+    const list = Array.isArray(items) ? items : [];
+    const deftitle = meta.deftitle || 'ProNaluedon Custom XDF';
+    const desc = meta.description || 'Generated by ProNaluedon Moto (.bin/.xdf)';
+    const author = meta.author || 'ProNaluedon Moto';
+    const romSizeAttr = Number.isFinite(Number(meta.expectedRomSize)) && Number(meta.expectedRomSize) > 0
+      ? ` size="${formatHexAddr(meta.expectedRomSize)}"`
+      : '';
+
+    const catNames = [];
+    list.forEach((it) => {
+      if (it && it.category && !catNames.includes(it.category)) catNames.push(it.category);
+    });
+    const catIdxByName = new Map();
+    catNames.forEach((name, i) => catIdxByName.set(name, i + 1));
+
+    const headerParts = [
+      `  <XDFHEADER>`,
+      `    <flags>0x1</flags>`,
+      `    <deftitle>${escapeXml(deftitle)}</deftitle>`,
+      `    <description>${escapeXml(desc)}</description>`,
+      `    <author>${escapeXml(author)}</author>`,
+      `    <BASEOFFSET offset="0" subtract="0" />`,
+      `    <DEFAULTS datasizeinbits="8" sigdigits="2" outputtype="1" signed="0" lsbfirst="1" float="0" />`,
+      romSizeAttr ? `    <REGION type="0xFFFFFFFF" startaddress="0x0"${romSizeAttr} regionflags="0x0" name="Binary File" />` : '',
+      ...catNames.map((name, idx) => `    <CATEGORY index="0x${idx.toString(16).toUpperCase()}" name="${escapeXml(name)}" />`),
+      `  </XDFHEADER>`
+    ].filter(Boolean);
+
+    const bodyParts = [];
+    list.forEach((it, idx) => {
+      if (!it) return;
+      const uid = it.uniqueId && /^0x[0-9a-f]+$/i.test(String(it.uniqueId))
+        ? it.uniqueId
+        : `0x${(0x1000 + idx).toString(16).toUpperCase()}`;
+      const catId = it.category && catIdxByName.has(it.category) ? catIdxByName.get(it.category) : null;
+      const catMem = catId ? `\n    <CATEGORYMEM index="0" category="${catId}" />` : '';
+      const noteTag = it.note ? `\n    <description>${escapeXml(it.note)}</description>` : '';
+
+      if (it.kind === 'constant') {
+        const tm = encodeTypeMeta(it.type, false);
+        bodyParts.push(
+`  <XDFCONSTANT uniqueid="${escapeXml(uid)}">
+    <title>${escapeXml(it.name || `Constant_${idx + 1}`)}</title>${noteTag}${catMem}
+    <EMBEDDEDDATA mmedtypeflags="${tm.flagsHex}" mmedaddress="${formatHexAddr(it.address)}" mmedelementsizebits="${tm.bits}" />
+    <units>${escapeXml(it.unit || '')}</units>
+    <decimalpl>${Number.isInteger(it.decimalpl) ? it.decimalpl : 2}</decimalpl>
+    <MATH equation="${escapeXml(it.equation || 'X')}"><VAR id="X" /></MATH>
+  </XDFCONSTANT>`
+        );
+      } else if (it.kind === 'flag') {
+        const tm = encodeTypeMeta(it.type || 'u8', false);
+        bodyParts.push(
+`  <XDFFLAG uniqueid="${escapeXml(uid)}">
+    <title>${escapeXml(it.name || `Flag_${idx + 1}`)}</title>${noteTag}${catMem}
+    <EMBEDDEDDATA mmedtypeflags="${tm.flagsHex}" mmedaddress="${formatHexAddr(it.address)}" mmedelementsizebits="${tm.bits}" />
+    <mask>${formatHexAddr(it.mask || 1)}</mask>
+  </XDFFLAG>`
+        );
+      } else if (it.kind === 'table') {
+        const rows = Math.max(1, Number(it.rows) || 1);
+        const cols = Math.max(1, Number(it.cols) || 1);
+        const zm = encodeTypeMeta(it.type, Boolean(it.colMajor));
+        const xm = encodeTypeMeta(it.x_type || 'u8', false);
+        const ym = encodeTypeMeta(it.y_type || 'u8', false);
+        const elemBytes = Math.max(1, Math.floor(zm.bits / 8));
+        const rowStrideBits = (it.row_stride && it.row_stride > 0) ? it.row_stride * 8 : (cols * elemBytes * 8);
+
+        let xAxisBody = `      <indexcount>${cols}</indexcount>\n      <units>${escapeXml(it.x_unit || '')}</units>`;
+        if (it.x_address !== null && it.x_address !== undefined) {
+          xAxisBody += `\n      <EMBEDDEDDATA mmedtypeflags="${xm.flagsHex}" mmedaddress="${formatHexAddr(it.x_address)}" mmedelementsizebits="${xm.bits}" mmedcolcount="${cols}" />`;
+          xAxisBody += `\n      <MATH equation="${escapeXml(it.x_equation || 'X')}"><VAR id="X" /></MATH>`;
+        } else {
+          const xLabels = Array.isArray(it.staticXAxis) && it.staticXAxis.length
+            ? it.staticXAxis
+            : Array.from({ length: cols }, (_, c) => c + 1);
+          for (let c = 0; c < cols; c++) {
+            const lbl = xLabels[c] !== undefined ? xLabels[c] : (c + 1);
+            xAxisBody += `\n      <LABEL index="${c}" value="${escapeXml(lbl)}" />`;
+          }
+        }
+
+        let yAxisBody = `      <indexcount>${rows}</indexcount>\n      <units>${escapeXml(it.y_unit || '')}</units>`;
+        if (it.y_address !== null && it.y_address !== undefined) {
+          yAxisBody += `\n      <EMBEDDEDDATA mmedtypeflags="${ym.flagsHex}" mmedaddress="${formatHexAddr(it.y_address)}" mmedelementsizebits="${ym.bits}" mmedrowcount="${rows}" />`;
+          yAxisBody += `\n      <MATH equation="${escapeXml(it.y_equation || 'X')}"><VAR id="X" /></MATH>`;
+        } else {
+          const yLabels = Array.isArray(it.staticYAxis) && it.staticYAxis.length
+            ? it.staticYAxis
+            : Array.from({ length: rows }, (_, r) => r + 1);
+          for (let r = 0; r < rows; r++) {
+            const lbl = yLabels[r] !== undefined ? yLabels[r] : (r + 1);
+            yAxisBody += `\n      <LABEL index="${r}" value="${escapeXml(lbl)}" />`;
+          }
+        }
+
+        bodyParts.push(
+`  <XDFTABLE uniqueid="${escapeXml(uid)}">
+    <title>${escapeXml(it.name || `Table_${idx + 1}`)}</title>${noteTag}${catMem}
+    <XDFAXIS id="x" uniqueid="0x0">
+${xAxisBody}
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+${yAxisBody}
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <EMBEDDEDDATA mmedtypeflags="${zm.flagsHex}" mmedaddress="${formatHexAddr(it.address)}" mmedelementsizebits="${zm.bits}" mmedrowcount="${rows}" mmedcolcount="${cols}" mmedmajorstridebits="${rowStrideBits}" mmedminorstridebits="0" />
+      <decimalpl>${Number.isInteger(it.decimalpl) ? it.decimalpl : 2}</decimalpl>
+      <units>${escapeXml(it.unit || '')}</units>
+      <MATH equation="${escapeXml(it.equation || 'X')}"><VAR id="X" /></MATH>
+    </XDFAXIS>
+  </XDFTABLE>`
+        );
+      }
+    });
+
+    return `<!-- ProNaluedon Moto XDF XML -->\n<XDFFORMAT version="1.60">\n${headerParts.join('\n')}\n${bodyParts.join('\n')}\n</XDFFORMAT>\n`;
+  }
+
   return {
     decodeXdfBytes,
+    inferSmartCategory,
     evalMathEquation,
     invertMathEquation,
     decodeType,
-    parseXdf
+    parseXdf,
+    buildXdfXml
   };
 }));

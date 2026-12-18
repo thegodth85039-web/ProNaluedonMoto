@@ -3,8 +3,10 @@ release/
 dist-web/
 private-keys/
 data/garage.json
+data/ecm-library/
 *.log
 ios/App/Pods/
 ios/App/build/
 ios/DerivedData/
 *.ipa
+LS_Based_Engine_Repository-master/

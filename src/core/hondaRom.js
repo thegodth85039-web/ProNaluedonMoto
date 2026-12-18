@@ -550,6 +550,11 @@
     writeU16LE(REV_LIMIT_ADDR, 10500);
     writeU16LE(IDLE_RPM_ADDR, 1450);
     rom[FLAGS_ADDR] = 0x03; // O2 Closed Loop ON + Decel Fuel Cut ON
+    // Stock bytes for Decel Pop / Backfire Patch at 0x2250
+    rom[0x2250] = 0x10;
+    rom[0x2251] = 0x20;
+    rom[0x2252] = 0x30;
+    rom[0x2253] = 0x40;
 
     fixHondaChecksum(rom, 0x3FFF8);
 
@@ -559,17 +564,22 @@
     <deftitle>Honda PGM-FI Keihin 256KB (Demo Template)</deftitle>
     <description>ไฟล์นิยามตารางตัวอย่างสำหรับทดลองแก้ไข .bin + .xdf (รองรับ Wave/Click/PCX/Forza รูปแบบมาตรฐาน)</description>
     <author>ProNaluedon Studio</author>
-    <fileversion>1.0</fileversion>
+    <fileversion>1.1</fileversion>
     <BASEOFFSET offset="0" subtract="0" />
     <DEFAULTS datasizeinbits="8" sigdigits="2" outputtype="1" signed="0" lsbfirst="1" float="0" />
-    <CATEGORY index="0" name="ตารางน้ำมัน (Fuel)" />
+    <CATEGORY index="0" name="การจ่ายน้ำมัน (Fuel)" />
     <CATEGORY index="1" name="องศาไฟจุดระเบิด (Ignition)" />
-    <CATEGORY index="2" name="รอบตัดและตั้งค่าเครื่อง (Limiters)" />
+    <CATEGORY index="2" name="รอบตัด &amp; ค่าโรงงาน (Limiters &amp; Switches)" />
+    <CATEGORY index="3" name="แกนรอบและคันเร่ง (RPM / TPS Axes)" />
+    <CATEGORY index="4" name="ตารางหลัก (Main Maps)" />
+    <CATEGORY index="5" name="รอบตัดและเดินเบา (RPM Control)" />
+    <CATEGORY index="6" name="สวิตช์และแพตช์โรงงาน (Switches &amp; Patches)" />
   </XDFHEADER>
   <XDFTABLE uniqueid="0x101" flags="0x30">
     <title>Main Fuel Map (ตารางน้ำมันหลัก)</title>
     <description>ปริมาณการฉีดน้ำมันเชื้อเพลิง (ms) เทียบกับรอบเครื่องยนต์และตำแหน่งลิ้นเร่ง (TP)</description>
     <CATEGORYMEM index="0" category="1" />
+    <CATEGORYMEM index="1" category="5" />
     <XDFAXIS id="x" uniqueid="0x0">
       <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10020" mmedelementsizebits="8" mmedcolcount="10" mmedmajorstridebits="8" />
       <units>% TP</units>
@@ -595,6 +605,7 @@
     <title>Ignition Timing Map (ตารางองศาไฟ)</title>
     <description>องศาไฟจุดระเบิดก่อน TDC (° BTDC)</description>
     <CATEGORYMEM index="0" category="2" />
+    <CATEGORYMEM index="1" category="5" />
     <XDFAXIS id="x" uniqueid="0x0">
       <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10020" mmedelementsizebits="8" mmedcolcount="10" mmedmajorstridebits="8" />
       <units>% TP</units>
@@ -616,10 +627,45 @@
       <MATH equation="X*0.5-10"><VAR id="X" /></MATH>
     </XDFAXIS>
   </XDFTABLE>
+  <XDFTABLE uniqueid="0x103" flags="0x30">
+    <title>RPM Axis Breakpoints (ตั้งแกนรอบ RPM)</title>
+    <description>ช่วงรอบเครื่องยนต์หลักสำหรับแกน Y ของตารางน้ำมันและองศาไฟ</description>
+    <CATEGORYMEM index="0" category="4" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>10</indexcount>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>1</indexcount>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10000" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="10" mmedmajorstridebits="160" />
+      <units>RPM</units>
+      <decimalpl>0</decimalpl>
+      <MATH equation="X"><VAR id="X" /></MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+  <XDFTABLE uniqueid="0x104" flags="0x30">
+    <title>TPS Axis Breakpoints (ตั้งเปอร์เซ็นต์คันเร่ง TPS)</title>
+    <description>ช่วงตำแหน่งลิ้นเร่ง (%) สำหรับแกน X ของตารางน้ำมันและองศาไฟ</description>
+    <CATEGORYMEM index="0" category="4" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <indexcount>10</indexcount>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <indexcount>1</indexcount>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10020" mmedelementsizebits="8" mmedrowcount="1" mmedcolcount="10" mmedmajorstridebits="80" />
+      <units>% TP</units>
+      <decimalpl>0</decimalpl>
+      <MATH equation="X"><VAR id="X" /></MATH>
+    </XDFAXIS>
+  </XDFTABLE>
   <XDFCONSTANT uniqueid="0x201">
     <title>Rev Limiter (รอบตัด)</title>
     <description>จำกัดรอบเครื่องยนต์สูงสุดของกล่อง (RPM)</description>
     <CATEGORYMEM index="0" category="3" />
+    <CATEGORYMEM index="1" category="6" />
     <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10400" mmedelementsizebits="16" />
     <units>RPM</units>
     <decimalpl>0</decimalpl>
@@ -629,6 +675,7 @@
     <title>Idle Target RPM (รอบเดินเบาเป้าหมาย)</title>
     <description>รอบเดินเบาที่กล่อง ECU พยายามรักษาไว้</description>
     <CATEGORYMEM index="0" category="3" />
+    <CATEGORYMEM index="1" category="6" />
     <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10404" mmedelementsizebits="16" />
     <units>RPM</units>
     <decimalpl>0</decimalpl>
@@ -638,6 +685,7 @@
     <title>O2 Closed Loop (เปิดชดเชย O2)</title>
     <description>เปิด/ปิดระบบชดเชยน้ำมันอัตโนมัติจากเซนเซอร์ O2</description>
     <CATEGORYMEM index="0" category="3" />
+    <CATEGORYMEM index="1" category="7" />
     <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10410" mmedelementsizebits="8" />
     <mask>0x01</mask>
   </XDFFLAG>
@@ -645,9 +693,17 @@
     <title>Decel Fuel Cut (ตัดน้ำมันตอนผ่อนคันเร่ง)</title>
     <description>ตัดการจ่ายน้ำมันเมื่อปิดคันเร่งที่รอบสูง</description>
     <CATEGORYMEM index="0" category="3" />
+    <CATEGORYMEM index="1" category="7" />
     <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10410" mmedelementsizebits="8" />
     <mask>0x02</mask>
   </XDFFLAG>
+  <XDFPATCH uniqueid="0x401">
+    <title>Decel Pop / Backfire Patch (แพตช์ยิงปังตอนยกคันเร่ง)</title>
+    <description>แพตช์ตัวอย่างปรับโหมดตัดน้ำมันตอนถอนคันเร่ง (Stock 10 20 30 40 -&gt; Patch 00 00 00 00)</description>
+    <CATEGORYMEM index="0" category="3" />
+    <CATEGORYMEM index="1" category="7" />
+    <XDFPATCHENTRY name="Decel Pop Control" address="0x2250" datasize="4" patchdata="00000000" basedata="10203040" />
+  </XDFPATCH>
 </XDFFORMAT>`;
 
     return {
@@ -655,6 +711,367 @@
       romFileName: 'demo_honda_keihin_256kb.bin',
       xdfXml,
       xdfFileName: 'demo_honda_keihin_256kb.xdf'
+    };
+  }
+
+  /**
+   * Rich 256KB Thai Honda PGM-FI Demo ROM + XDF matching classic 3-pane TunerPro tables & flags
+   * (25x21 Fuel & Ignition maps, 12x10 Idle maps, Limiters, Thai Flags & Patch).
+   */
+  function buildThaiMotoDemoRomAndXdf() {
+    const len = 262144; // 256 KB
+    const rom = new Uint8Array(len);
+    rom.fill(0xFF);
+
+    rom[0] = 0xE0;
+    rom[1] = 0x02;
+    rom[2] = 0x4C;
+    rom[3] = 0x74;
+    for (let i = 0x10; i < 0x100; i += 16) {
+      rom[i] = 0xE0;
+      rom[i + 1] = 0x02;
+    }
+    rom[len - 4] = 0x5A;
+    rom[len - 3] = 0x5A;
+    rom[len - 2] = 0x5A;
+    rom[len - 1] = 0x5A;
+
+    const writeU16LE = (addr, val) => {
+      const v = Math.max(0, Math.min(65535, Math.round(val)));
+      rom[addr] = v & 0xFF;
+      rom[addr + 1] = (v >> 8) & 0xFF;
+    };
+
+    // Axis breakpoints: 25 RPM rows (1000..9850), 21 TPS cols (0.0..69.9 %)
+    const RPM25_ADDR = 0x10000;      // 25 x u16le = 50 B
+    const TPS21_ADDR = 0x10040;      // 21 x u16le (X * 0.1) = 42 B
+    const MAIN_FUEL_ADDR = 0x10100;  // 25x21 u16le (1050 B -> 0x1051A)
+    const MAIN_IGN_ADDR = 0x10600;   // 25x21 u8 (525 B -> 0x1080D)
+
+    // Fast-Idle 12x10 maps
+    const IDLE_RPM12_ADDR = 0x10900; // 12 x u16le
+    const IDLE_TPS10_ADDR = 0x10920; // 10 x u16le (X * 0.1)
+    const IDLE_FUEL_ADDR = 0x10940;  // 12x10 u16le (240 B)
+    const IDLE_IGN_ADDR = 0x10B00;   // 12x10 u8 (120 B)
+
+    // Constants
+    const REV_LIM1_ADDR = 0x10C00;   // u16le
+    const REV_LIM2_ADDR = 0x10C04;   // u16le
+    const IDLE_CTRL_ADDR = 0x10C08;  // u16le
+    const AFR_TARGET_ADDR = 0x10C0C; // u16le (X * 0.1)
+
+    // Flags (2 bytes bitmask)
+    const FLAGS1_ADDR = 0x10C20;
+    const FLAGS2_ADDR = 0x10C21;
+
+    // Backfire Patch @ 0x2250
+    rom[0x2250] = 0x10;
+    rom[0x2251] = 0x20;
+    rom[0x2252] = 0x30;
+    rom[0x2253] = 0x40;
+
+    const rpm25 = [
+      1000, 1200, 1400, 1600, 1800, 2000, 2250, 2600, 3000, 3400,
+      3750, 4000, 4250, 4500, 4750, 5000, 5250, 5500, 5750, 6000,
+      6500, 7000, 7750, 8800, 9850
+    ];
+    const tps21Tenths = [
+      0, 4, 6, 10, 15, 20, 30, 40, 50, 60,
+      70, 80, 100, 120, 140, 160, 200, 250, 300, 450, 699
+    ];
+
+    rpm25.forEach((r, idx) => writeU16LE(RPM25_ADDR + idx * 2, r));
+    tps21Tenths.forEach((tp, idx) => writeU16LE(TPS21_ADDR + idx * 2, tp));
+
+    for (let r = 0; r < 25; r++) {
+      const rpmRatio = r / 24;
+      for (let c = 0; c < 21; c++) {
+        const tpRatio = c / 20;
+        const peak = Math.exp(-Math.pow((rpmRatio - 0.52) / 0.36, 2)) * 1.45;
+        const fuelMs = 1.04 + tpRatio * 7.85 + peak * (0.35 + tpRatio * 0.65) + (1 - rpmRatio) * 1.2 * (1 - tpRatio * 0.5);
+        writeU16LE(MAIN_FUEL_ADDR + (r * 21 + c) * 2, fuelMs / 0.004);
+
+        const ignDeg = 10.0 + Math.sin(rpmRatio * Math.PI * 0.85) * 23.5 - tpRatio * 6.5;
+        rom[MAIN_IGN_ADDR + (r * 21 + c)] = Math.max(0, Math.min(255, Math.round((ignDeg + 10) / 0.5)));
+      }
+    }
+
+    const idleRpm12 = [900, 1100, 1300, 1450, 1650, 1900, 2200, 2500, 2900, 3300, 3800, 4300];
+    const idleTps10 = [0, 3, 6, 10, 15, 22, 30, 40, 55, 80];
+    idleRpm12.forEach((r, idx) => writeU16LE(IDLE_RPM12_ADDR + idx * 2, r));
+    idleTps10.forEach((tp, idx) => writeU16LE(IDLE_TPS10_ADDR + idx * 2, tp));
+    for (let r = 0; r < 12; r++) {
+      for (let c = 0; c < 10; c++) {
+        const fuelMs = 1.55 + (c / 9) * 2.8 + (r / 11) * 0.9;
+        writeU16LE(IDLE_FUEL_ADDR + (r * 10 + c) * 2, fuelMs / 0.004);
+        const deg = 11.0 + (r / 11) * 12.0 - (c / 9) * 3.0;
+        rom[IDLE_IGN_ADDR + (r * 10 + c)] = Math.max(0, Math.min(255, Math.round((deg + 10) / 0.5)));
+      }
+    }
+
+    writeU16LE(REV_LIM1_ADDR, 10500);
+    writeU16LE(REV_LIM2_ADDR, 10800);
+    writeU16LE(IDLE_CTRL_ADDR, 1450);
+    writeU16LE(AFR_TARGET_ADDR, 132);
+    rom[FLAGS1_ADDR] = 0x5F; // O2#1 ON, ECT ON, TP ON, IAT ON, LTFT ON, Fuel Cut ON
+    rom[FLAGS2_ADDR] = 0x00; // ยกเลิกขาตั้ง/ปลดมัดสตาร์ท/ล็อคโหมด OFF initially
+
+    fixHondaChecksum(rom, 0x3FFF8);
+
+    const xdfXml = `<?xml version="1.0" encoding="utf-8"?>
+<XDFFORMAT version="1.60">
+  <XDFHEADER>
+    <deftitle>Honda PGM-FI 256KB Thai Pro Template (K3MH Style)</deftitle>
+    <description>ไฟล์ตัวอย่าง Honda 256KB โครงสร้างตารางและสวิตช์ภาษาไทยสำหรับปรับจูน 3 ช่อง (TPS vs RPM 25x21, ไฟหลัก, รอบตัด, O2/ขาตั้ง)</description>
+    <author>ProNaluedon Studio</author>
+    <fileversion>2.0</fileversion>
+    <BASEOFFSET offset="0" subtract="0" />
+    <DEFAULTS datasizeinbits="8" sigdigits="2" outputtype="1" signed="0" lsbfirst="1" float="0" />
+    <CATEGORY index="0" name="การจ่ายน้ำมัน (Fuel)" />
+    <CATEGORY index="1" name="องศาไฟจุดระเบิด (Ignition)" />
+    <CATEGORY index="2" name="รอบตัดและตั้งค่าเครื่อง (Limiters)" />
+    <CATEGORY index="3" name="แกนรอบและคันเร่ง (Axes)" />
+    <CATEGORY index="4" name="สวิตช์และเซ็นเซอร์ (Flags)" />
+  </XDFHEADER>
+
+  <XDFTABLE uniqueid="0x101" flags="0x30">
+    <title>TPS vs RPM Load - หลัก</title>
+    <description>ตารางจ่ายน้ำมันหลัก (ms) เทียบกับรอบเครื่องยนต์ (RPM) และตำแหน่งลิ้นเร่ง (% TP)</description>
+    <CATEGORYMEM index="0" category="1" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10040" mmedelementsizebits="16" mmedcolcount="21" mmedmajorstridebits="16" />
+      <units>% TP</units>
+      <indexcount>21</indexcount>
+      <decimalpl>1</decimalpl>
+      <MATH equation="X*0.1"><VAR id="X" /></MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10000" mmedelementsizebits="16" mmedrowcount="25" mmedmajorstridebits="16" />
+      <units>RPM</units>
+      <indexcount>25</indexcount>
+      <decimalpl>0</decimalpl>
+      <MATH equation="X"><VAR id="X" /></MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10100" mmedelementsizebits="16" mmedrowcount="25" mmedcolcount="21" mmedmajorstridebits="336" />
+      <units>ms</units>
+      <decimalpl>3</decimalpl>
+      <MATH equation="X*0.004"><VAR id="X" /></MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+
+  <XDFTABLE uniqueid="0x102" flags="0x30">
+    <title>Ignition :ไฟ-หลัก</title>
+    <description>ตารางองศาไฟจุดระเบิดหลัก (° BTDC)</description>
+    <CATEGORYMEM index="0" category="2" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10040" mmedelementsizebits="16" mmedcolcount="21" mmedmajorstridebits="16" />
+      <units>% TP</units>
+      <indexcount>21</indexcount>
+      <decimalpl>1</decimalpl>
+      <MATH equation="X*0.1"><VAR id="X" /></MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10000" mmedelementsizebits="16" mmedrowcount="25" mmedmajorstridebits="16" />
+      <units>RPM</units>
+      <indexcount>25</indexcount>
+      <decimalpl>0</decimalpl>
+      <MATH equation="X"><VAR id="X" /></MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10600" mmedelementsizebits="8" mmedrowcount="25" mmedcolcount="21" mmedmajorstridebits="168" />
+      <units>° BTDC</units>
+      <decimalpl>1</decimalpl>
+      <MATH equation="X*0.5-10"><VAR id="X" /></MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+
+  <XDFTABLE uniqueid="0x103" flags="0x30">
+    <title>TPS vs RPM Fast-Idle - เดินเบา</title>
+    <description>ตารางชดเชยน้ำมันช่วงเดินเบาและวอร์มเครื่อง</description>
+    <CATEGORYMEM index="0" category="1" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10920" mmedelementsizebits="16" mmedcolcount="10" mmedmajorstridebits="16" />
+      <units>% TP</units>
+      <indexcount>10</indexcount>
+      <decimalpl>1</decimalpl>
+      <MATH equation="X*0.1"><VAR id="X" /></MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10900" mmedelementsizebits="16" mmedrowcount="12" mmedmajorstridebits="16" />
+      <units>RPM</units>
+      <indexcount>12</indexcount>
+      <decimalpl>0</decimalpl>
+      <MATH equation="X"><VAR id="X" /></MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10940" mmedelementsizebits="16" mmedrowcount="12" mmedcolcount="10" mmedmajorstridebits="160" />
+      <units>ms</units>
+      <decimalpl>3</decimalpl>
+      <MATH equation="X*0.004"><VAR id="X" /></MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+
+  <XDFTABLE uniqueid="0x104" flags="0x30">
+    <title>Ignition :ไฟ-เดินเบา</title>
+    <description>องศาไฟช่วงรอบเดินเบาและออกตัว</description>
+    <CATEGORYMEM index="0" category="2" />
+    <XDFAXIS id="x" uniqueid="0x0">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10920" mmedelementsizebits="16" mmedcolcount="10" mmedmajorstridebits="16" />
+      <units>% TP</units>
+      <indexcount>10</indexcount>
+      <decimalpl>1</decimalpl>
+      <MATH equation="X*0.1"><VAR id="X" /></MATH>
+    </XDFAXIS>
+    <XDFAXIS id="y" uniqueid="0x0">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10900" mmedelementsizebits="16" mmedrowcount="12" mmedmajorstridebits="16" />
+      <units>RPM</units>
+      <indexcount>12</indexcount>
+      <decimalpl>0</decimalpl>
+      <MATH equation="X"><VAR id="X" /></MATH>
+    </XDFAXIS>
+    <XDFAXIS id="z">
+      <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10B00" mmedelementsizebits="8" mmedrowcount="12" mmedcolcount="10" mmedmajorstridebits="80" />
+      <units>° BTDC</units>
+      <decimalpl>1</decimalpl>
+      <MATH equation="X*0.5-10"><VAR id="X" /></MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+
+  <XDFTABLE uniqueid="0x105" flags="0x30">
+    <title>TPS</title>
+    <description>แกนเปอร์เซ็นต์คันเร่ง (% TP) ของตารางหลัก</description>
+    <CATEGORYMEM index="0" category="4" />
+    <XDFAXIS id="x"><indexcount>21</indexcount></XDFAXIS>
+    <XDFAXIS id="y"><indexcount>1</indexcount></XDFAXIS>
+    <XDFAXIS id="z">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10040" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="21" mmedmajorstridebits="336" />
+      <units>% TP</units>
+      <decimalpl>1</decimalpl>
+      <MATH equation="X*0.1"><VAR id="X" /></MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+
+  <XDFTABLE uniqueid="0x106" flags="0x30">
+    <title>RPM</title>
+    <description>แกนรอบเครื่องยนต์ (RPM) ของตารางหลัก</description>
+    <CATEGORYMEM index="0" category="4" />
+    <XDFAXIS id="x"><indexcount>25</indexcount></XDFAXIS>
+    <XDFAXIS id="y"><indexcount>1</indexcount></XDFAXIS>
+    <XDFAXIS id="z">
+      <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10000" mmedelementsizebits="16" mmedrowcount="1" mmedcolcount="25" mmedmajorstridebits="400" />
+      <units>RPM</units>
+      <decimalpl>0</decimalpl>
+      <MATH equation="X"><VAR id="X" /></MATH>
+    </XDFAXIS>
+  </XDFTABLE>
+
+  <XDFCONSTANT uniqueid="0x201">
+    <title>Limitter #1 (รอบตัดหลัก)</title>
+    <description>รอบตัดเครื่องยนต์หลัก (RPM)</description>
+    <CATEGORYMEM index="0" category="3" />
+    <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10C00" mmedelementsizebits="16" />
+    <units>RPM</units>
+    <decimalpl>0</decimalpl>
+    <MATH equation="X"><VAR id="X" /></MATH>
+  </XDFCONSTANT>
+  <XDFCONSTANT uniqueid="0x202">
+    <title>Limitter #2 (รอบตัดสำรอง)</title>
+    <description>รอบตัดเพดานที่ 2 (RPM)</description>
+    <CATEGORYMEM index="0" category="3" />
+    <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10C04" mmedelementsizebits="16" />
+    <units>RPM</units>
+    <decimalpl>0</decimalpl>
+    <MATH equation="X"><VAR id="X" /></MATH>
+  </XDFCONSTANT>
+  <XDFCONSTANT uniqueid="0x203">
+    <title>Idle Control รอบตัดเดินเบา</title>
+    <description>รอบเดินเบาเป้าหมาย (RPM)</description>
+    <CATEGORYMEM index="0" category="3" />
+    <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10C08" mmedelementsizebits="16" />
+    <units>RPM</units>
+    <decimalpl>0</decimalpl>
+    <MATH equation="X"><VAR id="X" /></MATH>
+  </XDFCONSTANT>
+  <XDFCONSTANT uniqueid="0x204">
+    <title>คุมAF (Target AFR)</title>
+    <description>เป้าหมายส่วนผสมอากาศ/น้ำมัน</description>
+    <CATEGORYMEM index="0" category="1" />
+    <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x10C0C" mmedelementsizebits="16" />
+    <units>AFR</units>
+    <decimalpl>1</decimalpl>
+    <MATH equation="X*0.1"><VAR id="X" /></MATH>
+  </XDFCONSTANT>
+
+  <XDFFLAG uniqueid="0x301">
+    <title>O2 SENSOR #1</title>
+    <description>เปิด/ปิดการทำงานของเซ็นเซอร์ O2 และ Closed-Loop</description>
+    <CATEGORYMEM index="0" category="5" />
+    <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10C20" mmedelementsizebits="8" />
+    <mask>0x01</mask>
+  </XDFFLAG>
+  <XDFFLAG uniqueid="0x302">
+    <title>ECT SENSOR</title>
+    <description>เปิด/ปิดการตรวจเช็กโค้ดเซ็นเซอร์อุณหภูมิเครื่อง</description>
+    <CATEGORYMEM index="0" category="5" />
+    <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10C20" mmedelementsizebits="8" />
+    <mask>0x02</mask>
+  </XDFFLAG>
+  <XDFFLAG uniqueid="0x303">
+    <title>TP sensor</title>
+    <description>เปิด/ปิดการตรวจเช็กเซ็นเซอร์เร่ง (TPS)</description>
+    <CATEGORYMEM index="0" category="5" />
+    <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10C20" mmedelementsizebits="8" />
+    <mask>0x04</mask>
+  </XDFFLAG>
+  <XDFFLAG uniqueid="0x304">
+    <title>IAT SENSOR</title>
+    <description>เปิด/ปิดการตรวจเช็กเซ็นเซอร์อุณหภูมิไอดี</description>
+    <CATEGORYMEM index="0" category="5" />
+    <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10C20" mmedelementsizebits="8" />
+    <mask>0x08</mask>
+  </XDFFLAG>
+  <XDFFLAG uniqueid="0x305">
+    <title>LTFT</title>
+    <description>เปิด/ปิดการเรียนรู้ชดเชยระยะยาว (Long Term Fuel Trim)</description>
+    <CATEGORYMEM index="0" category="5" />
+    <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10C20" mmedelementsizebits="8" />
+    <mask>0x10</mask>
+  </XDFFLAG>
+  <XDFFLAG uniqueid="0x306">
+    <title>ยกเลิกขาตั้ง</title>
+    <description>เปิดเพื่อยกเลิกสวิตช์ตัดการทำงานขาตั้งข้าง</description>
+    <CATEGORYMEM index="0" category="5" />
+    <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10C21" mmedelementsizebits="8" />
+    <mask>0x01</mask>
+  </XDFFLAG>
+  <XDFFLAG uniqueid="0x307">
+    <title>ปลดมัดสตาร์ท #1</title>
+    <description>ปิดการตรวจเช็กมัดไฟ/รีเลย์สตาร์ท</description>
+    <CATEGORYMEM index="0" category="5" />
+    <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10C21" mmedelementsizebits="8" />
+    <mask>0x02</mask>
+  </XDFFLAG>
+  <XDFFLAG uniqueid="0x308">
+    <title>ล็อคโหมด#1</title>
+    <description>เปิดเพื่อล็อคโหมดจ่ายน้ำมัน</description>
+    <CATEGORYMEM index="0" category="5" />
+    <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x10C21" mmedelementsizebits="8" />
+    <mask>0x04</mask>
+  </XDFFLAG>
+  <XDFPATCH uniqueid="0x401">
+    <title>Decel Pop / Backfire Patch (แพตช์ยิงปังตอนยกคันเร่ง)</title>
+    <description>แพตช์ปรับโหมดตัดน้ำมันตอนถอนคันเร่ง (Stock 10 20 30 40 -&gt; Patch 00 00 00 00)</description>
+    <CATEGORYMEM index="0" category="5" />
+    <XDFPATCHENTRY name="Decel Pop Control" address="0x2250" datasize="4" patchdata="00000000" basedata="10203040" />
+  </XDFPATCH>
+</XDFFORMAT>`;
+
+    return {
+      romBytes: rom,
+      romFileName: 'demo_honda_k3mh_256kb_thai.bin',
+      xdfXml,
+      xdfFileName: 'demo_honda_k3mh_256kb_thai.xdf'
     };
   }
 
@@ -675,6 +1092,7 @@
     findMatchingStockBin,
     resolveModifiedSaveDir,
     scanRomAsciiStrings,
-    buildDemoHondaRomAndXdf
+    buildDemoHondaRomAndXdf,
+    buildThaiMotoDemoRomAndXdf
   };
 }));

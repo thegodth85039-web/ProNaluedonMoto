@@ -833,23 +833,59 @@
       checks.push(makeCheck('battery_voltage', '6. แรงดันแบตเตอรี่ (12.2V–15.0V)', 'pass', true, `แรงดันแบตเตอรี่ปลอดภัย (${voltVal} V)`));
     }
 
-    // 7. 8-bit checksum status (Non-blocking warning for genuine Shindengen / RH850 ROMs)
+    // 7. 8-bit checksum status
+    const liveVendorStr = lookup.known ? String(lookup.vendor || '') : '';
+    const isShindengenEcu = liveVendorStr.toLowerCase() === 'shindengen';
+    const enforceVendorSupport = Boolean(options.enforceVendorSupport);
+    const hasTableErrors = Boolean(options.hasTableErrors);
+    const requireChecksum = Boolean(options.requireChecksum);
+
     if (romAnalysis) {
       const chkOk = fixChecksum || romAnalysis.inspect.checksumValid;
       checks.push(makeCheck(
         'checksum_status',
         '7. ผลรวม Checksum 8-bit',
-        chkOk ? 'pass' : 'warn',
-        false,
+        chkOk ? 'pass' : (requireChecksum && !isShindengenEcu ? 'fail' : 'warn'),
+        Boolean(requireChecksum && !isShindengenEcu),
         fixChecksum
           ? 'เปิดปรับ Checksum 8-bit อัตโนมัติตอนเขียน'
           : (romAnalysis.inspect.checksumValid
             ? `Checksum 8-bit ถูกต้อง (0x00 ที่ ${romAnalysis.inspect.checksumOffsetHex})`
-            : `Sum=0x${romAnalysis.inspect.sum8.toString(16).toUpperCase().padStart(2, '0')} ที่ ${romAnalysis.inspect.checksumOffsetHex} (แจ้งเตือนเท่านั้น — กล่อง Shindengen/RH850 ใช้ Checksum เฉพาะช่วง)`)
+            : `Sum=0x${romAnalysis.inspect.sum8.toString(16).toUpperCase().padStart(2, '0')} ที่ ${romAnalysis.inspect.checksumOffsetHex}${isShindengenEcu ? ' (แจ้งเตือนเท่านั้น — กล่อง Shindengen/RH850 ใช้ Checksum เฉพาะช่วง)' : ' (ต้องเปิดแก้ Checksum อัตโนมัติก่อนอัด)'}`)
       ));
     } else {
-      checks.push(makeCheck('checksum_status', '7. ผลรวม Checksum 8-bit', 'fail', false, 'ยังไม่ได้เลือกไฟล์ .bin'));
+      checks.push(makeCheck('checksum_status', '7. ผลรวม Checksum 8-bit', 'fail', Boolean(requireChecksum), 'ยังไม่ได้เลือกไฟล์ .bin'));
     }
+
+    if (hasTableErrors) {
+      checks.push(makeCheck(
+        'table_integrity',
+        '8. ความถูกต้องของตารางใน .xdf/.bin',
+        'fail',
+        true,
+        'พบช่อง ERR ในตาราง (ที่อยู่เกินไฟล์หรือสูตรคำนวณผิด) — ห้ามอัดลงกล่องจนกว่าจะแก้ไข'
+      ));
+    }
+
+    if (enforceVendorSupport && isShindengenEcu) {
+      checks.push(makeCheck(
+        'vendor_support',
+        'ค่ายกล่องที่รองรับการดูด/อัด',
+        'fail',
+        true,
+        'กล่อง Shindengen รุ่นนี้ยังไม่รองรับการดูด/อัด (รองรับเฉพาะแก้ไฟล์ .bin/.xdf และดูค่าสด)'
+      ));
+    }
+
+    const vendorSupport = {
+      vendor: liveVendorStr || null,
+      isShindengen: isShindengenEcu,
+      readSupported: Boolean(lookup.known && !isShindengenEcu),
+      writeSupported: Boolean(lookup.known && !isShindengenEcu),
+      lockReason: isShindengenEcu
+        ? 'กล่อง Shindengen รุ่นนี้ยังไม่รองรับการดูด/อัด (รองรับเฉพาะแก้ไฟล์ .bin/.xdf และดูค่าสด)'
+        : null
+    };
 
     const blockingReasons = checks.filter((c) => c.blocking && c.status !== 'pass').map((c) => c.detail);
     const canFlash = blockingReasons.length === 0;
@@ -861,12 +897,12 @@
       ecmidCompact: ecmidCompact || '',
       known: Boolean(lookup.known),
       source: lookup.source || null,
-      partNumber: lookup.known ? (lookup.partNumber || lookup.ecuCode) : (ecuIdDecoded.valid ? 'ยังไม่ลงทะเบียนในฐานข้อมูล' : 'ไม่อ่านค่าได้'),
+      partNumber: lookup.known ? (lookup.partNumber || lookup.ecuCode) : (ecuIdDecoded.valid ? 'ไม่พบรุ่นในฐานข้อมูล' : 'ไม่อ่านค่าได้'),
       ecuCode: lookup.known ? lookup.ecuCode : '',
       compatibleCodes: lookup.known && Array.isArray(lookup.compatibleCodes) ? lookup.compatibleCodes : [],
       partPrefix: lookup.known ? lookup.partPrefix : '',
       vendor: lookup.known ? (lookup.vendor || 'Honda ECU') : '-',
-      model: lookup.known ? (lookup.model || 'ไม่ระบุรุ่น') : (ecuIdDecoded.valid ? 'ยังไม่รู้จักรุ่นรถ (กดลงทะเบียนด้านล่าง)' : 'ไม่พบกล่อง ECU'),
+      model: lookup.known ? (lookup.model || 'ไม่พบรุ่นในฐานข้อมูล') : (ecuIdDecoded.valid ? 'ไม่พบรุ่นในฐานข้อมูล' : 'ไม่พบกล่อง ECU'),
       years: lookup.known ? (lookup.years || '') : '',
       expectedRomKb: lookup.known ? lookup.expectedRomKb : null,
       voltage: liveProbe.voltage != null ? liveProbe.voltage : null,
@@ -881,6 +917,7 @@
       canFlash,
       matchStatus,
       needsRegistration,
+      vendorSupport,
       binaryEcmidFound: binarySearch.found,
       binaryEcmidOffsetHex: binarySearch.offsetHex,
       blockingReasons,

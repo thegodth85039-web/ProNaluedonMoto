@@ -1,9 +1,10 @@
 (function () {
   'use strict';
 
-  // Web remains strictly view-only; activate FTDI Flasher ONLY in Desktop Electron
-  if (!window.ecuAPI || !window.ecuAPI.isDesktop) return;
-  document.body.classList.add('is-desktop');
+  // Run on BOTH Desktop and Web! Keep Windows-only FTDI D2XX & HondaECU CLI gated to IS_DESKTOP.
+  if (!window.ecuAPI) return;
+  const IS_DESKTOP = Boolean(window.ecuAPI.isDesktop);
+  if (IS_DESKTOP) document.body.classList.add('is-desktop');
 
   const Rom = window.HondaRom;
   const EcuDb = window.HondaEcuDb;
@@ -30,7 +31,10 @@
     preFlightForDevice: -1,
     invalidationNote: '',
     flashBusy: false,
-    flashLogs: []
+    flashLogs: [],
+    readRomAbortCtrl: null,
+    readRomLastBytes: null,
+    readRomLastName: ''
   };
 
   function $(id) {
@@ -137,6 +141,58 @@
     return Number.isFinite(n) ? n : 0;
   }
 
+  function loadFlashBufferIntoState(fileName, bytesArrayLike) {
+    const bytes = bytesArrayLike instanceof Uint8Array ? bytesArrayLike : new Uint8Array(bytesArrayLike || []);
+    if (!bytes.length) return false;
+    const meta = buildMetaFromBytes('', fileName || 'tuned_rom.bin', '', bytes);
+    fState.flashRomPath = `__memory__:${meta.fileName}`;
+    fState.flashRomName = meta.fileName;
+    fState.flashRomInfo = meta.info;
+    fState.flashRomBytes = bytes;
+    fState.flashRomAnalysis = meta.analysis;
+    invalidatePreFlight('โหลดไฟล์เข้าสู่หน่วยความจำ — กรุณากดตรวจสอบความพร้อมก่อนอัด');
+    updateFlashStatusUI();
+    updateHubCardsUI();
+    appendFlashLog(`โหลดไฟล์ .bin สำเร็จ: ${meta.fileName} (${meta.sizeKb} KB${meta.ecuCode ? ` • รหัส ${meta.ecuCode}` : ''})`);
+    return true;
+  }
+
+  function updateHubCardsUI() {
+    const fSum = fState.flashRomAnalysis;
+    if ($('hubCardFileName')) {
+      $('hubCardFileName').textContent = fSum ? `${fState.flashRomName}` : 'ยังไม่ได้เลือกไฟล์ .bin';
+    }
+    if ($('hubCardFileSize')) {
+      $('hubCardFileSize').textContent = fSum ? `${fSum.sizeKb} KB` : '-';
+    }
+    if ($('hubCardChkOffset')) {
+      $('hubCardChkOffset').textContent = fSum ? fSum.inspect.checksumOffsetHex : '-';
+    }
+    if ($('hubCardCrc32')) {
+      $('hubCardCrc32').textContent = fSum ? fSum.crc32Hex : '-';
+    }
+    if ($('hubCardChkStatus')) {
+      $('hubCardChkStatus').textContent = fSum
+        ? (fSum.inspect.checksumValid ? 'ถูกต้อง (0x00)' : `Sum=0x${fSum.inspect.sum8.toString(16).toUpperCase().padStart(2, '0')}`)
+        : '-';
+    }
+    const live = (fState.preFlight && fState.preFlight.liveSummary) || null;
+    const lp = fState.lastLiveProbe;
+    if (live) {
+      if ($('hubCardEcmid')) $('hubCardEcmid').textContent = live.ecmidHex || '-';
+      if ($('hubCardModel')) $('hubCardModel').textContent = live.model || '-';
+      if ($('hubCardPart')) $('hubCardPart').textContent = live.partNumber || '-';
+      if ($('hubCardVoltRpm')) $('hubCardVoltRpm').textContent = `${live.voltage != null ? `${live.voltage}V` : '-'} / ${live.rpm != null ? `${live.rpm} RPM` : '-'}`;
+    } else if (lp) {
+      const dec = lp.ecuIdDecoded || {};
+      const lk = dec.valid && EcuDb ? EcuDb.lookupEcmid(dec.ecmidCompact, fState.customDb) : { known: false };
+      if ($('hubCardEcmid')) $('hubCardEcmid').textContent = dec.valid ? dec.ecmidHex : '-';
+      if ($('hubCardModel')) $('hubCardModel').textContent = lk.known ? lk.model : (dec.valid ? 'ยังไม่รู้จักรุ่น' : '-');
+      if ($('hubCardPart')) $('hubCardPart').textContent = lk.known ? lk.partNumber : '-';
+      if ($('hubCardVoltRpm')) $('hubCardVoltRpm').textContent = `${lp.voltage != null ? `${lp.voltage}V` : '-'} / ${lp.rpm != null ? `${lp.rpm} RPM` : '-'}`;
+    }
+  }
+
   function isFixChecksumEnabled() {
     if (fState.flashEngine === 'hondaecu') {
       return Boolean($('hondaEcuFixChkCheckbox') && $('hondaEcuFixChkCheckbox').checked);
@@ -170,6 +226,7 @@
     }
     renderPreFlightDashboard();
     updateFlashButtonLock();
+    updateHubCardsUI();
   }
 
   function formatMmSs(ms) {
@@ -447,6 +504,7 @@
   function updateSafetyChecklist() {
     renderPreFlightDashboard();
     updateFlashButtonLock();
+    updateHubCardsUI();
   }
 
   function updateFlashStatusUI() {
@@ -553,6 +611,15 @@
       fState.extraBins = fState.extraBins.filter((b) => !libKeys.has(b.filePath.toLowerCase()));
     }
     updateFlashStatusUI();
+    try {
+      window.dispatchEvent(new CustomEvent('romLibrary:loaded', {
+        detail: {
+          folderPath: res.folderPath,
+          binFiles: res.binFiles || [],
+          xdfFiles: res.xdfFiles || []
+        }
+      }));
+    } catch (_) {}
     return res;
   }
 
@@ -568,6 +635,15 @@
     const libKeys = new Set(fState.libraryBins.map((b) => b.filePath.toLowerCase()));
     fState.extraBins = fState.extraBins.filter((b) => !libKeys.has(b.filePath.toLowerCase()));
     updateFlashStatusUI();
+    try {
+      window.dispatchEvent(new CustomEvent('romLibrary:loaded', {
+        detail: {
+          folderPath: res.folderPath,
+          binFiles: res.binFiles || [],
+          xdfFiles: res.xdfFiles || []
+        }
+      }));
+    } catch (_) {}
     appendFlashLog(`โหลดคลังไฟล์ .bin: ${fState.libraryFolder} (พบ ${fState.libraryBins.length} ไฟล์)`);
   }
 
@@ -750,6 +826,7 @@
     fState.invalidationNote = 'ลงทะเบียนกล่องใหม่แล้ว — กด "ตรวจสอบความพร้อมก่อนอัด" อีกครั้งเพื่อยืนยันปลดล็อก';
     renderPreFlightDashboard();
     updateFlashButtonLock();
+    updateHubCardsUI();
   }
 
   async function startFtdiFlash() {
@@ -1035,6 +1112,329 @@
       });
     }
 
+    window.addEventListener('flash:loadFile', async (e) => {
+      if (e && e.detail && e.detail.filePath) {
+        await selectFlashFileByPath(e.detail.filePath);
+      }
+    });
+
+    window.addEventListener('flash:loadBuffer', (e) => {
+      const d = e && e.detail;
+      if (d && d.bytes) {
+        loadFlashBufferIntoState(d.fileName || 'tuned_ecu.bin', d.bytes);
+      }
+    });
+
+    // Shared Web Serial K-Line Session (Chrome/Edge on Web AND Desktop)
+    const webKline = (window.WebKlineFlasher && typeof window.WebKlineFlasher.createWebKlineSession === 'function')
+      ? window.WebKlineFlasher.createWebKlineSession({
+          serialApi: typeof navigator !== 'undefined' ? navigator.serial : null,
+          customDb: fState.customDb,
+          onLog: (ev) => { if (ev && ev.msg) appendFlashLog(ev.msg, ev.level || 'info'); },
+          onTelemetry: (sample) => {
+            if (!sample) return;
+            try {
+              window.dispatchEvent(new CustomEvent('ecu:telemetry', { detail: sample }));
+            } catch (_) {}
+          },
+          onStatus: (st) => {
+            const b = $('webSerStatusBadge');
+            if (b) {
+              b.className = `st-pill ${st.connected ? 'st-ok' : (st.state === 'error' ? 'st-bad' : 'st-mute')}`;
+              b.textContent = st.detail || (st.connected ? 'เชื่อมต่อ K-Line แล้ว' : 'ยังไม่เชื่อมต่อสาย Serial');
+            }
+            if ($('hubLiveDataBtn')) {
+              const strongEl = $('hubLiveDataBtn').querySelector('strong');
+              if (strongEl) strongEl.textContent = st.livePolling ? 'หยุดอ่าน Live Data' : 'ข้อมูลสด Live Data';
+            }
+            try {
+              window.dispatchEvent(new CustomEvent('webkline:status', { detail: st }));
+            } catch (_) {}
+          }
+        })
+      : null;
+
+    const setQuickResult = (msg) => {
+      if ($('hubQuickResult')) $('hubQuickResult').textContent = msg;
+    };
+
+    const runWebReadEcmId = async () => {
+      if (!webKline) return;
+      const res = await webKline.readEcmId();
+      if (!res || !res.ok) {
+        setQuickResult((res && res.error) || 'อ่าน ECM ID ไม่สำเร็จ');
+        return res;
+      }
+      fState.lastLiveProbe = res.liveProbe;
+      if (EcuDb) {
+        fState.preFlight = EcuDb.evaluatePreFlashSafety({
+          liveProbe: res.liveProbe,
+          romAnalysis: fState.flashRomAnalysis,
+          romBytes: fState.flashRomBytes,
+          customDb: fState.customDb,
+          options: { fixChecksum: Boolean($('webSerFixChkCheckbox') && $('webSerFixChkCheckbox').checked) }
+        });
+      }
+      renderPreFlightDashboard();
+      updateHubCardsUI();
+      setQuickResult(res.message);
+      return res;
+    };
+
+    const runWebReadDtcs = async () => {
+      if (!webKline) return;
+      const res = await webKline.readDtcs();
+      if (!res || !res.ok) {
+        setQuickResult((res && res.error) || 'อ่าน DTC ไม่สำเร็จ');
+        return res;
+      }
+      const txt = res.codes && res.codes.length ? `พบโค้ด DTC: ${res.codes.join(', ')}` : 'ไม่พบโค้ดปัญหา DTC ในกล่อง';
+      setQuickResult(txt);
+      return res;
+    };
+
+    const runWebClearDtcs = async () => {
+      if (!webKline) return;
+      const res = await webKline.clearDtcs();
+      setQuickResult(res && res.ok ? 'ส่งคำสั่งล้างโค้ด DTC เรียบร้อยแล้ว' : ((res && res.error) || 'ล้าง DTC ไม่สำเร็จ'));
+      return res;
+    };
+
+    const runWebResetEcu = async () => {
+      if (!webKline) return;
+      if (!window.confirm('ต้องการสั่งรีเซ็ตกล่อง ECU ใช่หรือไม่?')) return;
+      const res = await webKline.resetEcu();
+      setQuickResult(res && res.ok ? 'ส่งคำสั่งรีเซ็ตกล่อง ECU เรียบร้อยแล้ว' : ((res && res.error) || 'รีเซ็ต ECU ไม่สำเร็จ'));
+      return res;
+    };
+
+    const runWebToggleLive = async () => {
+      if (!webKline) return;
+      if (webKline.isLivePolling()) {
+        webKline.stopLivePolling();
+        setQuickResult('หยุดอ่านค่าสด K-Line แล้ว');
+      } else {
+        const res = await webKline.startLivePolling(150);
+        setQuickResult(res && res.ok ? 'กำลังอ่านค่าสดจาก Honda K-Line Real-Time' : ((res && res.error) || 'เปิด Live ไม่สำเร็จ'));
+      }
+    };
+
+    window.WebKlineHub = {
+      selectPort: () => (webKline ? webKline.selectPort() : Promise.resolve({ ok: false })),
+      connect: () => (webKline ? webKline.connect() : Promise.resolve({ ok: false })),
+      disconnect: () => (webKline ? webKline.disconnect() : Promise.resolve({ ok: true })),
+      toggleLive: runWebToggleLive,
+      readEcmId: runWebReadEcmId,
+      readDtcs: runWebReadDtcs,
+      clearDtcs: runWebClearDtcs,
+      resetEcu: runWebResetEcu
+    };
+
+    if ($('webSerSelectBtn')) $('webSerSelectBtn').addEventListener('click', () => webKline && webKline.selectPort());
+    if ($('webSerConnectBtn')) $('webSerConnectBtn').addEventListener('click', () => webKline && webKline.connect());
+    if ($('webSerDisconnectBtn')) $('webSerDisconnectBtn').addEventListener('click', () => webKline && webKline.disconnect());
+    if ($('hubReadEcmIdBtn')) $('hubReadEcmIdBtn').addEventListener('click', runWebReadEcmId);
+    if ($('hubReadDtcBtn')) $('hubReadDtcBtn').addEventListener('click', runWebReadDtcs);
+    if ($('hubLiveDataBtn')) $('hubLiveDataBtn').addEventListener('click', runWebToggleLive);
+    if ($('hubClearDtcBtn')) $('hubClearDtcBtn').addEventListener('click', runWebClearDtcs);
+    if ($('hubResetEcuBtn')) $('hubResetEcuBtn').addEventListener('click', runWebResetEcu);
+
+    if ($('hubToggleReadRomBtn')) {
+      $('hubToggleReadRomBtn').addEventListener('click', () => {
+        const card = $('readRomCard');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+
+    if ($('hubPickLocalBinBtn')) {
+      $('hubPickLocalBinBtn').addEventListener('click', async () => {
+        const res = await window.ecuAPI.openFile({
+          title: 'เลือกไฟล์ .bin / .rom สำหรับอัดลงกล่อง',
+          filters: [{ name: 'ECU Binary (.bin, .rom)', extensions: ['bin', 'rom', '*'] }]
+        });
+        if (!res || res.canceled) return;
+        if (res.filePath) await selectFlashFileByPath(res.filePath);
+        else loadFlashBufferIntoState(res.fileName, res.bytes);
+      });
+    }
+
+    if ($('hubOpenEcmLibBtn')) {
+      $('hubOpenEcmLibBtn').addEventListener('click', () => {
+        if (typeof window.openEcmLibraryModal === 'function') window.openEcmLibraryModal();
+      });
+    }
+
+    if ($('hubGoTuningBtn')) {
+      $('hubGoTuningBtn').addEventListener('click', () => {
+        if (fState.flashRomBytes && fState.flashRomBytes.length) {
+          window.dispatchEvent(new CustomEvent('tune:loadBuffer', {
+            detail: { fileName: fState.flashRomName || 'rom.bin', bytes: fState.flashRomBytes }
+          }));
+        }
+        window.dispatchEvent(new CustomEvent('app:switchTab', { detail: { tabId: 'tune' } }));
+      });
+    }
+
+    const runWebSerPreFlight = async () => {
+      if (!webKline) return null;
+      if (!fState.flashRomBytes || !fState.flashRomBytes.length) {
+        setQuickResult('กรุณาเลือกไฟล์ .bin ก่อนตรวจสอบความพร้อม');
+        return null;
+      }
+      const fixChecksum = Boolean($('webSerFixChkCheckbox') && $('webSerFixChkCheckbox').checked);
+      const res = await webKline.runPreFlightCheck(fState.flashRomBytes, fState.flashRomName, { fixChecksum });
+      if (res && res.evaluation) {
+        fState.preFlight = res.evaluation;
+        fState.lastLiveProbe = res.liveProbe || null;
+        fState.preFlightAt = res.ok ? Date.now() : 0;
+        fState.preFlightForPath = fState.flashRomPath;
+        fState.preFlightForDevice = getSelectedDeviceIndex();
+        renderPreFlightDashboard();
+        updateHubCardsUI();
+        updateFlashButtonLock();
+      }
+      setQuickResult(res && res.ok ? 'Pre-Flight PASS 100% — พร้อมแฟลช!' : ((res && res.error) || 'Pre-Flight ไม่ผ่าน'));
+      return res;
+    };
+
+    const runWebSerFlash = async () => {
+      if (!webKline) return;
+      if (!fState.flashRomBytes || !fState.flashRomBytes.length) {
+        window.alert('กรุณาเลือกไฟล์ .bin หรือโหลดจากคลัง ECM Library ก่อนอัดไฟล์');
+        return;
+      }
+      const dryRun = $('webSerDryRunCheckbox') ? $('webSerDryRunCheckbox').checked : true;
+      const fixChecksum = Boolean($('webSerFixChkCheckbox') && $('webSerFixChkCheckbox').checked);
+      const romType = $('webSerRomTypeSelect') ? $('webSerRomTypeSelect').value : 'keihin';
+      const securityKey = $('webSerSecKeyInput') ? $('webSerSecKeyInput').value.trim() : 'HelloHowAreYou';
+
+      if (!dryRun) {
+        const pf = await runWebSerPreFlight();
+        if (!pf || !pf.ok) {
+          window.alert((pf && pf.error) || 'ไม่ผ่านเกณฑ์ความปลอดภัย Pre-Flight — ยกเลิกการแฟลชเพื่อป้องกันกล่องดับ');
+          return;
+        }
+        const okGo = window.confirm(
+          `ยืนยันแฟลช ECU ผ่าน Web Serial จริง!\n\n` +
+          `• ไฟล์: ${fState.flashRomName}\n` +
+          `• ตระกูลกล่อง: ${romType}\n` +
+          `• Checksum: ${fixChecksum ? 'ปรับ Honda 8-bit อัตโนมัติ' : 'ส่งตรงตามไฟล์'}\n\n` +
+          `ห้ามปิดหน้าเว็บหรือดึงสาย USB จนกว่าจะเสร็จ 100%!`
+        );
+        if (!okGo) return;
+      }
+
+      setProgress(5, dryRun ? 'กำลังจำลอง Web Serial Dry-Run...' : 'กำลังเริ่มแฟลชผ่าน Web Serial...');
+      const res = await webKline.flashRom({
+        romBytes: fState.flashRomBytes,
+        romName: fState.flashRomName,
+        romType,
+        securityKey,
+        dryRun,
+        fixChecksum,
+        onProgress: (p) => {
+          if (typeof p.pct === 'number') setProgress(p.pct, p.message || '');
+          if (p.message) appendFlashLog(p.message);
+        }
+      });
+      if (res && res.evaluation) {
+        fState.preFlight = res.evaluation;
+        renderPreFlightDashboard();
+        updateHubCardsUI();
+      }
+      setProgress(res && res.ok ? 100 : 0, res && res.ok ? res.message : (res && res.error) || 'ล้มเหลว');
+      setQuickResult(res && res.ok ? res.message : (res && res.error) || 'ล้มเหลว');
+    };
+
+    if ($('webSerPreFlightBtn')) $('webSerPreFlightBtn').addEventListener('click', runWebSerPreFlight);
+    if ($('webSerFlashStartBtn')) $('webSerFlashStartBtn').addEventListener('click', runWebSerFlash);
+    if ($('hubQuickFlashBtn')) {
+      $('hubQuickFlashBtn').addEventListener('click', () => {
+        if (IS_DESKTOP && isPreFlightFreshAndReady()) startFtdiFlash();
+        else runWebSerFlash();
+      });
+    }
+
+    // Read ROM Panel handlers
+    if ($('readRomStartBtn')) {
+      $('readRomStartBtn').addEventListener('click', async () => {
+        if (!webKline) return;
+        fState.readRomAbortCtrl = new AbortController();
+        $('readRomStartBtn').disabled = true;
+        $('readRomCancelBtn').disabled = false;
+        $('readRomDownloadBtn').disabled = true;
+        $('readRomSendTuneBtn').disabled = true;
+        if ($('readRomStateTag')) $('readRomStateTag').textContent = 'READING...';
+
+        const romType = $('readRomTypeSelect') ? $('readRomTypeSelect').value : 'keihin';
+        const romSizeKb = Number($('readRomSizeSelect') ? $('readRomSizeSelect').value : 64) || 64;
+        const startOffset = $('readRomOffsetInput') ? $('readRomOffsetInput').value.trim() : '00000000';
+        const securityKey = $('readRomKeyInput') ? $('readRomKeyInput').value.trim() : 'HelloHowAreYou';
+
+        const res = await webKline.readRom({
+          romType,
+          romSizeKb,
+          startOffset,
+          securityKey,
+          signal: fState.readRomAbortCtrl.signal,
+          onProgress: (p) => {
+            if ($('readRomProgressFill')) $('readRomProgressFill').style.width = `${Math.min(100, p.pct || 0)}%`;
+            if ($('readRomProgressPct')) $('readRomProgressPct').textContent = `${(p.pct || 0).toFixed(1)}%`;
+            if ($('readRomSpeedText')) {
+              const kbRead = ((p.readBytes || 0) / 1024).toFixed(1);
+              const kbTot = ((p.totalBytes || 0) / 1024).toFixed(1);
+              $('readRomSpeedText').textContent = `${kbRead} / ${kbTot} KB • ${p.kbps || 0} KB/s • ETA ${p.etaSec || 0}s`;
+            }
+          }
+        });
+
+        fState.readRomAbortCtrl = null;
+        $('readRomStartBtn').disabled = false;
+        $('readRomCancelBtn').disabled = true;
+
+        if (res && res.ok && res.bytes) {
+          fState.readRomLastBytes = res.bytes;
+          fState.readRomLastName = res.fileName || `read_${romType}_${romSizeKb}kb.bin`;
+          $('readRomDownloadBtn').disabled = false;
+          $('readRomSendTuneBtn').disabled = false;
+          if ($('readRomStateTag')) $('readRomStateTag').textContent = 'DONE 100%';
+          if ($('readRomSpeedText')) $('readRomSpeedText').textContent = `อ่าน ROM สำเร็จ (${romSizeKb} KB)`;
+          appendFlashLog(`ดูดรอมสำเร็จ: ${fState.readRomLastName} (${res.bytes.length} bytes)`);
+        } else {
+          if ($('readRomStateTag')) $('readRomStateTag').textContent = 'FAILED';
+          if ($('readRomSpeedText')) $('readRomSpeedText').textContent = (res && res.error) || 'อ่าน ROM ไม่สำเร็จ';
+          appendFlashLog((res && res.error) || 'อ่าน ROM ไม่สำเร็จ', 'err');
+        }
+      });
+    }
+
+    if ($('readRomCancelBtn')) {
+      $('readRomCancelBtn').addEventListener('click', () => {
+        if (fState.readRomAbortCtrl) fState.readRomAbortCtrl.abort();
+      });
+    }
+    if ($('readRomDownloadBtn')) {
+      $('readRomDownloadBtn').addEventListener('click', async () => {
+        if (!fState.readRomLastBytes) return;
+        await window.ecuAPI.saveFile({
+          title: 'บันทึกไฟล์ ROM ที่ดูดจากกล่อง',
+          defaultPath: fState.readRomLastName || 'read_rom.bin',
+          filters: [{ name: 'ECU Binary (.bin)', extensions: ['bin'] }],
+          bytes: Array.from(fState.readRomLastBytes)
+        });
+      });
+    }
+    if ($('readRomSendTuneBtn')) {
+      $('readRomSendTuneBtn').addEventListener('click', () => {
+        if (!fState.readRomLastBytes) return;
+        loadFlashBufferIntoState(fState.readRomLastName, fState.readRomLastBytes);
+        window.dispatchEvent(new CustomEvent('tune:loadBuffer', {
+          detail: { fileName: fState.readRomLastName, bytes: fState.readRomLastBytes }
+        }));
+        window.dispatchEvent(new CustomEvent('app:switchTab', { detail: { tabId: 'tune' } }));
+      });
+    }
+
     window.addEventListener('ecuDb:updated', async () => {
       if (window.ecuAPI.ecuDbList) {
         const dbRes = await window.ecuAPI.ecuDbList().catch(() => null);
@@ -1048,7 +1448,7 @@
 
   document.addEventListener('DOMContentLoaded', async () => {
     bindFlashEvents();
-    if (window.ecuAPI.ecuDbList) {
+    if (IS_DESKTOP && window.ecuAPI.ecuDbList) {
       const dbRes = await window.ecuAPI.ecuDbList();
       if (dbRes && dbRes.ok) {
         fState.customDb = dbRes.customDb || {};
@@ -1057,9 +1457,12 @@
     renderRegisteredEcmids();
     updateFlashStatusUI();
     updateFlashButtonLock();
+    updateHubCardsUI();
     setFlashEngine('ftdi');
-    scanRomLibrary();
-    scanFtdi();
-    detectHondaEcu();
+    if (IS_DESKTOP) {
+      scanRomLibrary();
+      scanFtdi();
+      detectHondaEcu();
+    }
   });
 }());

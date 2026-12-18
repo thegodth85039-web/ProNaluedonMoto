@@ -135,9 +135,9 @@
       title: 'ดาวน์โหลดตัวติดตั้ง ProNaluedon Moto (.exe)',
       sub: 'ส่งลิงก์นี้ให้เพื่อนดาวน์โหลดติดตั้งบน Windows 64-bit พร้อมอัปเดตเวอร์ชันใหม่ในโปรแกรมได้ทันที'
     },
-    flash: {
-      title: 'อัดไฟล์จูน FTDI / HondaECU',
-      sub: 'เลือกไฟล์ .bin ที่บันทึกจริงจากคลังหรือในเครื่อง ตรวจแบตเตอรี่ และอัดลงกล่อง (Desktop เท่านั้น)'
+    tune: {
+      title: 'เขียน / จูนไฟล์กล่อง ECU (.bin + .xdf)',
+      sub: 'เปิดไฟล์ .bin และ .xdf ดูตารางน้ำมัน องศาไฟ แกนรอบ รอบตัด สวิตช์ และดูดไฟล์ .bin จากกล่องรถ'
     }
   };
   const PID_COLORS = {
@@ -355,12 +355,16 @@
     document.querySelectorAll('.tab-pane').forEach((pane) => {
       pane.classList.toggle('active', pane.id === `tab-${tabId}`);
     });
+    document.body.classList.toggle('tune-full-width', tabId === 'tune');
     const meta = TAB_META[tabId];
     if (meta) {
       if ($('pageTitle')) $('pageTitle').textContent = meta.title;
       if ($('pageSub')) $('pageSub').textContent = meta.sub;
     }
     if (tabId === 'logger') renderLiveChart();
+    if (tabId === 'tune') {
+      try { window.dispatchEvent(new CustomEvent('tune:activated')); } catch (_) {}
+    }
     if (tabId === 'health' && Object.keys(state.telemetry).length > 0) runHealthCheck();
     if (tabId === 'settings' && window.ecuAPI && window.ecuAPI.isDesktop && typeof scanLiveFtdiDevices === 'function') {
       scanLiveFtdiDevices();
@@ -422,12 +426,12 @@
       banner.classList.toggle('is-unknown', !isKnown);
 
       $('liveBannerModel').textContent = isKnown
-        ? (lkp.model || `Honda ECU (${lkp.partNumber || lkp.ecuCode})`)
-        : (dec.valid ? 'พบกล่อง Honda รุ่นใหม่ (ยังไม่ลงทะเบียนในฐานข้อมูล)' : state.vehicleId.makeSummary);
+        ? (lkp.model || 'ไม่พบรุ่นในฐานข้อมูล')
+        : (dec.valid ? 'ไม่พบรุ่นในฐานข้อมูล' : '—');
       $('liveBannerPart').textContent = isKnown
         ? `${lkp.partNumber || lkp.ecuCode}${lkp.vendor ? ` • ${lkp.vendor}` : ''}`
-        : (dec.valid ? 'ยังไม่ระบุพาร์ทกล่อง' : state.vehicleId.calId);
-      $('liveBannerEcmid').textContent = dec.valid ? `ECMID: ${dec.ecmidHex}` : `ECMID: -`;
+        : (dec.valid ? 'ไม่พบรุ่นในฐานข้อมูล' : '—');
+      $('liveBannerEcmid').textContent = dec.valid ? `ECMID: ${dec.ecmidHex}` : 'ECMID: —';
 
       const tblList = (meta.supportedTables && meta.supportedTables.length) ? meta.supportedTables.join(', ') : '-';
       const st = meta.stats || {};
@@ -549,26 +553,26 @@
     const lkp = ecuLookup || { known: false };
     const tablesText = supportedTables.length ? supportedTables.join(', ') : (state.hondaActiveTable || 'K-Line');
 
-    let makeSummary = 'Honda PGM-FI 4-Pin K-Line';
-    let calId = dec.valid ? `ECMID ${dec.ecmidHex} (ยังไม่ลงทะเบียน)` : '-';
-    let ecuName = `Honda ECM (${tablesText})`;
+    let makeSummary = '—';
+    let calId = dec.valid ? 'ไม่พบรุ่นในฐานข้อมูล' : '—';
+    let ecuName = dec.valid ? `ECMID ${dec.ecmidHex}` : '—';
 
     if (lkp.known) {
-      makeSummary = lkp.model || `Honda ECU (${lkp.partNumber || lkp.ecuCode})`;
+      makeSummary = lkp.model || 'ไม่พบรุ่นในฐานข้อมูล';
       calId = `${lkp.partNumber || lkp.ecuCode}${lkp.vendor ? ` (${lkp.vendor})` : ''}`;
       ecuName = `${lkp.vendor || 'Honda'} • ${lkp.partNumber || lkp.ecuCode}`;
     } else if (dec.valid) {
-      makeSummary = 'Honda PGM-FI (ยังไม่ลงทะเบียน ECMID — กดลงทะเบียนได้เลย)';
+      makeSummary = 'ไม่พบรุ่นในฐานข้อมูล';
     }
 
     state.vehicleId = {
       makeSummary,
-      vin: 'K-Line 4-Pin ไม่ส่ง VIN (ใช้ ECMID 5 ไบต์แทน)',
+      vin: '— (K-Line 4-Pin ใช้ ECMID 5 ไบต์แทน)',
       calId,
-      cvn: dec.valid ? dec.ecmidHex : '-',
+      cvn: dec.valid ? dec.ecmidHex : '—',
       ecuName,
       protocol: protocolLabel || `Honda PGM-FI K-Line (${tablesText})`,
-      rawLog: rawHexLog || state.serialLogLines.slice(-15).join('\n') || '-'
+      rawLog: rawHexLog || state.serialLogLines.slice(-15).join('\n') || '—'
     };
 
     state.ftdiLiveMeta = Object.assign({}, state.ftdiLiveMeta || {}, {
@@ -576,6 +580,12 @@
       ecuLookup: lkp,
       supportedTables
     });
+
+    try {
+      window.dispatchEvent(new CustomEvent('ecu:identity', {
+        detail: { ecuIdDecoded: dec, ecuLookup: lkp }
+      }));
+    } catch (_) {}
 
     renderVehicleIdentity();
     renderConnectedEcuBanner();
@@ -1255,7 +1265,12 @@
     }
 
     try {
-      window.dispatchEvent(new CustomEvent('ecu:telemetry', { detail: sample }));
+      const isReal = state.connMode !== 'disconnected' && state.connMode !== 'demo';
+      if (isReal) {
+        window.dispatchEvent(new CustomEvent('ecu:telemetry', {
+          detail: Object.assign({}, sample, { _isRealHardware: true })
+        }));
+      }
     } catch (_) {}
   }
 
@@ -1934,29 +1949,16 @@
     $('toggleLiveStreamBtn').disabled = mode === 'disconnected';
     renderVehicleIdentity();
     if (typeof syncWakeLock === 'function') syncWakeLock();
+    try {
+      const isReal = mode !== 'disconnected' && mode !== 'demo';
+      window.dispatchEvent(new CustomEvent('ecu:conn', { detail: { connected: isReal, mode } }));
+    } catch (_) {}
   }
 
   async function enableDemoMode() {
-    await disconnectHardware(false);
-    state.supportedFields = null;
-    state.liveDtcsDetailed = { active: [], stored: [] };
-    setConnStatus('demo', 'กำลังจำลองข้อมูล (Demo)', 'sim');
-    state.vehicleId = {
-      makeSummary: 'โหมดจำลอง — ไม่มีการแต่งชื่อรุ่นรถหรือเลขกล่องปลอม',
-      vin: 'ต้องต่อสายจริง (Mode 09 02)',
-      calId: 'ต้องต่อสายจริง (Mode 09 04)',
-      cvn: 'ต้องต่อสายจริง (Mode 09 06)',
-      ecuName: 'ต้องต่อสายจริง (Mode 09 0A)',
-      protocol: 'Demo Simulator (สำหรับทดสอบหน้าปัดเท่านั้น)',
-      rawLog: 'โหมดจำลองไม่ได้อ่านข้อมูลจากกล่อง ECU จริง'
-    };
-    renderVehicleIdentity();
-    renderConnectedEcuBanner();
-    renderKlineTableInspector();
-    state.liveDtcs = simulator.getDtcs();
-    renderLiveDtcList();
-    applyTelemetrySample(simulator.step());
-    showToast('เปิดโหมดจำลองทดสอบหน้าปัดแล้ว');
+    // Disabled in real usage mode: display real ECU data only (no simulated/fake values)
+    showToast('ปิดโหมดจำลองในโหมดใช้งานจริง — แสดงเฉพาะค่าจริงจากกล่อง ECU เท่านั้น');
+    return;
   }
 
   function sleep(ms) {
@@ -4418,6 +4420,10 @@
       });
     }
 
+    if (window.ecuAPI && window.ecuAPI.isDesktop) {
+      document.body.classList.add('is-desktop');
+    }
+
     if (window.ecuAPI && window.ecuAPI.isDesktop && typeof window.ecuAPI.ftdiDiscover === 'function') {
       scanLiveFtdiDevices();
     }
@@ -4430,6 +4436,9 @@
     renderPerformanceUI();
     bindEvents();
     bindWelcomeModalEvents();
+    window.addEventListener('app:switchTab', (e) => {
+      if (e && e.detail && e.detail.tabId) switchTab(e.detail.tabId);
+    });
     initDownloadCenter();
     initDesktopUpdaterUI();
     initLicenseGate();

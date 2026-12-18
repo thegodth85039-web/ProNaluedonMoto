@@ -1,4 +1,22 @@
-const { app, BrowserWindow, ipcMain, dialog, session, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, session, Menu, shell, powerSaveBlocker, powerMonitor } = require('electron');
+
+async function withPowerSaveBlock(fn) {
+  let blockerId = null;
+  try {
+    blockerId = powerSaveBlocker.start('prevent-display-sleep');
+  } catch (_) {
+    blockerId = null;
+  }
+  try {
+    return await fn();
+  } finally {
+    if (blockerId !== null) {
+      try {
+        if (powerSaveBlocker.isStarted(blockerId)) powerSaveBlocker.stop(blockerId);
+      } catch (_) {}
+    }
+  }
+}
 const path = require('path');
 const fs = require('fs');
 const net = require('net');
@@ -10,6 +28,7 @@ const HondaRom = require('./src/core/hondaRom');
 const HondaEcuDb = require('./src/core/hondaEcuDb');
 const ReleaseConfig = require('./src/core/releaseConfig');
 const XdfParser = require('./src/core/xdfParser');
+const EcmLibrary = require('./src/server/ecmLibrary');
 
 let koffi = null;
 let PassThruMsg = null;
@@ -145,8 +164,7 @@ ipcMain.handle('dialog:openFile', async (_event, options = {}) => {
     title: options.title || 'เลือกไฟล์',
     properties: ['openFile'],
     filters: options.filters || [
-      { name: 'ECU Files (.cuw, .bin)', extensions: ['cuw', 'bin'] },
-      { name: 'All Files', extensions: ['*'] }
+      { name: 'ECU / Definition (.bin, .xdf)', extensions: ['bin', 'xdf'] }
     ]
   });
   if (result.canceled || !result.filePaths.length) {
@@ -194,7 +212,7 @@ ipcMain.handle('dialog:saveNewBin', async (_event, options = {}) => {
   const result = await dialog.showSaveDialog(mainWindow, {
     title: title || 'บันทึกไฟล์จูนเป็นไฟล์ใหม่ (.bin — ไม่ทับไฟล์เดิม)',
     defaultPath: path.join(targetDir, suggestedName),
-    filters: [{ name: 'ECU Binary (.bin)', extensions: ['bin', 'rom'] }]
+    filters: [{ name: 'ECU Binary (.bin)', extensions: ['bin'] }]
   });
   if (result.canceled || !result.filePath) {
     return { ok: false, canceled: true };
@@ -245,8 +263,8 @@ ipcMain.handle('dialog:saveNewBin', async (_event, options = {}) => {
 ipcMain.handle('dialog:saveFile', async (_event, options = {}) => {
   const result = await dialog.showSaveDialog(mainWindow, {
     title: options.title || 'บันทึกไฟล์',
-    defaultPath: options.defaultPath || 'output.cuw',
-    filters: options.filters || [{ name: 'All Files', extensions: ['*'] }]
+    defaultPath: options.defaultPath || 'output.bin',
+    filters: options.filters || [{ name: 'ECU / Definition (.bin, .xdf)', extensions: ['bin', 'xdf'] }]
   });
   if (result.canceled || !result.filePath) {
     return { canceled: true };
@@ -775,7 +793,7 @@ function scanRomDirectory(folderPath) {
         if (!entry.isFile()) continue;
 
         const ext = path.extname(entry.name).toLowerCase();
-        if (ext !== '.bin' && ext !== '.rom' && ext !== '.xdf' && ext !== '.xml') continue;
+        if (ext !== '.bin' && ext !== '.xdf') continue;
 
         let stat;
         try {
@@ -788,7 +806,7 @@ function scanRomDirectory(folderPath) {
         const relDirRaw = path.dirname(relPath).replace(/\\/g, '/');
         const relDir = relDirRaw === '.' ? '' : relDirRaw;
 
-        if (ext === '.bin' || ext === '.rom') {
+        if (ext === '.bin') {
           if (stat.size <= 0 || stat.size > 16 * 1024 * 1024) continue;
           try {
             const buf = fs.readFileSync(fullPath);
@@ -1139,11 +1157,25 @@ ipcMain.handle('ftdi:flash', async (_event, opts = {}) => {
   const denied = ensureLicensed();
   if (denied) return denied;
   const backupDir = path.join(app.getPath('userData'), 'rom-backups');
-  return ftdiFlasher.ftdiFlashRom(Object.assign({}, opts, { backupDir, customDb: loadCustomEcuDb() }), (payload) => {
+  return withPowerSaveBlock(() => ftdiFlasher.ftdiFlashRom(Object.assign({}, opts, { backupDir, customDb: loadCustomEcuDb() }), (payload) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('flash:progress', payload);
     }
-  });
+  }));
+});
+
+ipcMain.handle('ftdi:readRom', async (_event, opts = {}) => {
+  const denied = ensureLicensed();
+  if (denied) return denied;
+  return withPowerSaveBlock(() => ftdiFlasher.ftdiReadRom(Object.assign({}, opts, { customDb: loadCustomEcuDb() }), (payload) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('flash:progress', payload);
+    }
+  }));
+});
+
+ipcMain.handle('ftdi:cancelReadRom', () => {
+  return ftdiFlasher.cancelFtdiReadRom();
 });
 
 ipcMain.handle('hondaEcu:detect', () => {
@@ -1153,11 +1185,44 @@ ipcMain.handle('hondaEcu:detect', () => {
 ipcMain.handle('hondaEcu:run', async (_event, opts = {}) => {
   const denied = ensureLicensed();
   if (denied) return denied;
-  return ftdiFlasher.runHondaEcuCli(Object.assign({}, opts, { customDb: loadCustomEcuDb() }), (payload) => {
+  const backupDir = path.join(app.getPath('userData'), 'rom-backups');
+  let targetOut = opts.outputPath || '';
+  if (opts.action === 'read' && !targetOut) {
+    try {
+      fs.mkdirSync(backupDir, { recursive: true });
+      targetOut = path.join(backupDir, `hondaecu_read_${Date.now()}.bin`);
+    } catch (_) {}
+  }
+  return withPowerSaveBlock(() => ftdiFlasher.runHondaEcuCli(Object.assign({}, opts, {
+    backupDir,
+    outputPath: targetOut || opts.outputPath,
+    customDb: loadCustomEcuDb()
+  }), (payload) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('flash:progress', payload);
     }
-  });
+  }));
+});
+
+ipcMain.handle('system:getPowerState', () => {
+  try {
+    return {
+      ok: true,
+      onBattery: typeof powerMonitor.isOnBatteryPower === 'function' ? powerMonitor.isOnBatteryPower() : false,
+      platform: process.platform
+    };
+  } catch (_) {
+    return { ok: true, onBattery: false, platform: process.platform };
+  }
+});
+
+ipcMain.handle('hondaEcu:openDownloadGuide', async () => {
+  try {
+    await shell.openExternal('https://github.com/MCUInnovations/HondaECU/releases');
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
 });
 
 // ---------- App Auto-Updater IPC ----------
@@ -1200,4 +1265,35 @@ ipcMain.handle('updater:openReleases', async () => {
   }
   await shell.openExternal(ReleaseConfig.getGithubReleasesPageUrl());
   return { ok: true };
+});
+
+// ---------- Desktop Shared ECM Library (111 Models) ----------
+let desktopEcmLib = null;
+function getDesktopEcmLibrary() {
+  if (desktopEcmLib) return desktopEcmLib;
+  const dir = app.isPackaged
+    ? path.join(app.getPath('userData'), 'ecm-library')
+    : path.join(__dirname, 'data', 'ecm-library');
+  desktopEcmLib = EcmLibrary.createEcmLibrary({ libraryDir: dir });
+  return desktopEcmLib;
+}
+
+ipcMain.handle('ecmLibrary:list', () => {
+  return Object.assign({}, getDesktopEcmLibrary().listCatalog(), { isAdmin: true });
+});
+
+ipcMain.handle('ecmLibrary:readFile', (_event, { fileName = '', asText = false } = {}) => {
+  return getDesktopEcmLibrary().readLibraryFile(fileName, { asText });
+});
+
+ipcMain.handle('ecmLibrary:upload', (_event, payload = {}) => {
+  try {
+    return getDesktopEcmLibrary().uploadLibraryFile(payload);
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('ecmLibrary:delete', (_event, payload = {}) => {
+  return getDesktopEcmLibrary().deleteLibraryFile(payload);
 });

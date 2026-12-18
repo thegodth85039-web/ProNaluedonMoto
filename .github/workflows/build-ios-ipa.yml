@@ -27,6 +27,7 @@ jobs:
           npm run build:web
           npx cap sync ios
           node scripts/prepare-ios.js
+          plutil -lint ios/App/App/Info.plist
 
       - name: Install CocoaPods dependencies
         working-directory: ios/App
@@ -40,11 +41,13 @@ jobs:
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
             build
 
       - name: Package Unsigned .ipa

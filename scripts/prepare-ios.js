@@ -9,15 +9,28 @@ const ICON_SRC = path.join(ROOT, 'src', 'ui', 'assets', 'icon.png');
 const ICON_DST = path.join(ROOT, 'ios', 'App', 'App', 'Assets.xcassets', 'AppIcon.appiconset', 'AppIcon-512@2x.png');
 
 function upsertPlistEntry(xml, key, valueTag) {
-  const keyRx = new RegExp(`(\\t?<key>${key}</key>\\s*\\r?\\n\\s*)(<[^>]+>[^<]*</[^>]+>|<true/>|<false/>)`, 'm');
+  const keyRx = new RegExp(
+    `([ \\t]*<key>${key}</key>\\s*\\r?\\n[ \\t]*)(?:<true\\s*/>|<false\\s*/>|<string>[^<]*</string>|<integer>[^<]*</integer>|<real>[^<]*</real>)`,
+    'm'
+  );
   if (keyRx.test(xml)) {
     return xml.replace(keyRx, `$1${valueTag}`);
   }
   const idx = xml.lastIndexOf('</dict>');
   if (idx === -1) throw new Error('Invalid Info.plist: missing </dict>');
-  const indent = '\t';
-  const block = `${indent}<key>${key}</key>\n${indent}${valueTag}\n`;
+  const block = `\t<key>${key}</key>\n\t${valueTag}\n`;
   return xml.slice(0, idx) + block + xml.slice(idx);
+}
+
+function validatePlistStructure(xml) {
+  if (!xml.includes('</dict>') || !xml.includes('</plist>')) {
+    throw new Error('Invalid Info.plist: missing </dict> or </plist>');
+  }
+  const openDicts = (xml.match(/<dict>/g) || []).length;
+  const closeDicts = (xml.match(/<\/dict>/g) || []).length;
+  if (openDicts !== closeDicts) {
+    throw new Error(`Invalid Info.plist: mismatched <dict> (${openDicts}) and </dict> (${closeDicts})`);
+  }
 }
 
 function main() {
@@ -37,6 +50,7 @@ function main() {
     '<string>ProNaluedon Moto ต้องใช้ Bluetooth (BLE) เพื่อเชื่อมต่อตัวเสียบ ELM327 อ่านค่าสดและรหัสปัญหาจากรถ</string>'
   );
   plist = upsertPlistEntry(plist, 'UIRequiresFullScreen', '<false/>');
+  validatePlistStructure(plist);
   fs.writeFileSync(PLIST_PATH, plist, 'utf8');
 
   if (!fs.existsSync(ICON_DST) && fs.existsSync(ICON_SRC)) {

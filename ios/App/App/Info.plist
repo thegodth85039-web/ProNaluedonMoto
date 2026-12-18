@@ -51,3 +51,6 @@
 	<string>ProNaluedon Moto ต้องใช้ Bluetooth (BLE) เพื่อเชื่อมต่อตัวเสียบ ELM327 อ่านค่าสดและรหัสปัญหาจากรถ</string>
 	<key>UIRequiresFullScreen</key>
 	<false/>
+</dict>
+</plist>
+

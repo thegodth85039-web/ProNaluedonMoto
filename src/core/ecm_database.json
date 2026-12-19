@@ -1,0 +1,1005 @@
+{
+  "note": "Copied from a third-party list; unverified against real ECUs. Match by ecm_id; may return multiple candidates.",
+  "count": 111,
+  "ecus": [
+    {
+      "model": "Honda ADV 150",
+      "part_code": "K0WF-T01",
+      "ecm_id": "01037C0D01",
+      "ecm_bytes": "01 03 7C 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2019-2020"
+    },
+    {
+      "model": "Honda ADV 150",
+      "part_code": "K0WL-T01",
+      "ecm_id": "01048D0D01",
+      "ecm_bytes": "01 04 8D 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2019-2021"
+    },
+    {
+      "model": "Honda ADV 160",
+      "part_code": "K0WM-TA1",
+      "ecm_id": "01048E0D01",
+      "ecm_bytes": "01 04 8E 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2022-2024"
+    },
+    {
+      "model": "Honda CB150R",
+      "part_code": "K94-T02",
+      "ecm_id": "0102A00D01",
+      "ecm_bytes": "01 02 A0 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2018-2019"
+    },
+    {
+      "model": "Honda CBR 150R",
+      "part_code": "K45-NA1",
+      "ecm_id": "0103420D01",
+      "ecm_bytes": "01 03 42 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2018-2020"
+    },
+    {
+      "model": "Honda CBR 150R",
+      "part_code": "K45-TA1",
+      "ecm_id": "0103250D01",
+      "ecm_bytes": "01 03 25 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2019+"
+    },
+    {
+      "model": "Honda CBR 250 R",
+      "part_code": "KYJ-901",
+      "ecm_id": "0100B80D01",
+      "ecm_bytes": "01 00 B8 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 56,
+      "years": "2011-2014"
+    },
+    {
+      "model": "Honda CBR150R",
+      "part_code": "KPP-602",
+      "ecm_id": "0145F60D02",
+      "ecm_bytes": "01 45 F6 0D 02",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 56,
+      "years": "2010-2012"
+    },
+    {
+      "model": "Honda CBR150R",
+      "part_code": "KPP-T03",
+      "ecm_id": "0100C50D02",
+      "ecm_bytes": "01 00 C5 0D 02",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 56,
+      "years": "2011-2017"
+    },
+    {
+      "model": "Honda CBR300F & R",
+      "part_code": "K33-951",
+      "ecm_id": "01019E0D01",
+      "ecm_bytes": "01 01 9E 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 128,
+      "years": "2014-2016"
+    },
+    {
+      "model": "Honda CBR300R",
+      "part_code": "K33-N02",
+      "ecm_id": "0102620D01",
+      "ecm_bytes": "01 02 62 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2014-2016"
+    },
+    {
+      "model": "Honda CBR300R & CB300F",
+      "part_code": "K33-T53",
+      "ecm_id": "0101740D02",
+      "ecm_bytes": "01 01 74 0D 02",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 128,
+      "years": "2014-2016"
+    },
+    {
+      "model": "Honda Click 110i",
+      "part_code": "KVB-S53",
+      "ecm_id": "0100DF0D02",
+      "ecm_bytes": "01 00 DF 0D 02",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2010-2012"
+    },
+    {
+      "model": "Honda Click 125",
+      "part_code": "K60F-T01",
+      "ecm_id": "0101D00D01",
+      "ecm_bytes": "01 01 D0 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2017-2019"
+    },
+    {
+      "model": "Honda Click 125",
+      "part_code": "K60S-T71",
+      "ecm_id": "01030A0D01",
+      "ecm_bytes": "01 03 0A 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2017-2019"
+    },
+    {
+      "model": "Honda Click 125",
+      "part_code": "KZR-701",
+      "ecm_id": "0100FD0D01",
+      "ecm_bytes": "01 00 FD 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2012+"
+    },
+    {
+      "model": "Honda Click 125",
+      "part_code": "KZR-702",
+      "ecm_id": "0100FE0D02",
+      "ecm_bytes": "01 00 FE 0D 02",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2012+"
+    },
+    {
+      "model": "Honda Click 125i",
+      "part_code": "K2VH-T11",
+      "ecm_id": "0104DC0D01",
+      "ecm_bytes": "01 04 DC 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 256,
+      "years": "2023-2025"
+    },
+    {
+      "model": "Honda Click 150",
+      "part_code": "K59K-T11",
+      "ecm_id": "0103070D01",
+      "ecm_bytes": "01 03 07 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2018-2019"
+    },
+    {
+      "model": "Honda Click 160i",
+      "part_code": "K2SF-T01",
+      "ecm_id": "01046D0D01",
+      "ecm_bytes": "01 04 6D 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 256,
+      "years": "2022+"
+    },
+    {
+      "model": "Honda Click 160i",
+      "part_code": "K2SN-T51",
+      "ecm_id": "01065F0D11",
+      "ecm_bytes": "01 06 5F 0D 11",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 256,
+      "years": "2026+"
+    },
+    {
+      "model": "Honda CRF 250 Rally",
+      "part_code": "KZZJ-L41",
+      "ecm_id": "0102360F11",
+      "ecm_bytes": "01 02 36 0F 11",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2017-2019"
+    },
+    {
+      "model": "Honda CRF110F",
+      "part_code": "KYK-D12",
+      "ecm_id": "0102D10D01",
+      "ecm_bytes": "01 02 D1 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2019+"
+    },
+    {
+      "model": "Honda CRF250L",
+      "part_code": "KZZ-903",
+      "ecm_id": "01011A0D02",
+      "ecm_bytes": "01 01 1A 0D 02",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 128,
+      "years": "2017-2019"
+    },
+    {
+      "model": "Honda CRF250L & LD & Rally",
+      "part_code": "KZZJ-J01",
+      "ecm_id": "0102360F11",
+      "ecm_bytes": "01 02 36 0F 11",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2017-2020"
+    },
+    {
+      "model": "Honda CRF250L & M",
+      "part_code": "KZZ-902",
+      "ecm_id": "01011A0D01",
+      "ecm_bytes": "01 01 1A 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 128,
+      "years": "2012-2013"
+    },
+    {
+      "model": "Honda CRF250L & Rally",
+      "part_code": "KZZ-J01",
+      "ecm_id": "0102360D01",
+      "ecm_bytes": "01 02 36 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2017-2019"
+    },
+    {
+      "model": "Honda CRF250M",
+      "part_code": "KZZ-A22",
+      "ecm_id": "01015B0D01",
+      "ecm_bytes": "01 01 5B 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 128,
+      "years": "2013-2016"
+    },
+    {
+      "model": "Honda CRF300L & Rally",
+      "part_code": "K1T-T01",
+      "ecm_id": "0104070D01",
+      "ecm_bytes": "01 04 07 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2021-2022"
+    },
+    {
+      "model": "Honda CRF300L & Rally",
+      "part_code": "K1T-TA1",
+      "ecm_id": "0104C60D01",
+      "ecm_bytes": "01 04 C6 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2023-2024"
+    },
+    {
+      "model": "Honda CT125",
+      "part_code": "K2E-T11",
+      "ecm_id": "01047E0D01",
+      "ecm_bytes": "01 04 7E 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2023+"
+    },
+    {
+      "model": "Honda CT125",
+      "part_code": "K2E-T31",
+      "ecm_id": "0105EB0D01",
+      "ecm_bytes": "01 05 EB 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2025+"
+    },
+    {
+      "model": "Honda CT125",
+      "part_code": "K2E-T32",
+      "ecm_id": "0105EB0D02",
+      "ecm_bytes": "01 05 EB 0D 02",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2025+"
+    },
+    {
+      "model": "Honda CT125",
+      "part_code": "K2E-T01",
+      "ecm_id": "0103B00D01",
+      "ecm_bytes": "01 03 B0 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2020-2023"
+    },
+    {
+      "model": "Honda CT125",
+      "part_code": "K2E-T02",
+      "ecm_id": "0103F90D01",
+      "ecm_bytes": "01 03 F9 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2020-2022"
+    },
+    {
+      "model": "Honda Dax 125",
+      "part_code": "K2W-T01",
+      "ecm_id": "0104540D01",
+      "ecm_bytes": "01 04 54 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2022-2026"
+    },
+    {
+      "model": "Honda Dream 110i",
+      "part_code": "KZV-T03",
+      "ecm_id": "01010E0D01",
+      "ecm_bytes": "01 01 0E 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2013-2014"
+    },
+    {
+      "model": "Honda Dream 110i",
+      "part_code": "KZV-A61",
+      "ecm_id": "0101BA0D01",
+      "ecm_bytes": "01 01 BA 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2014-2017"
+    },
+    {
+      "model": "Honda Dream 110i",
+      "part_code": "K76-T62",
+      "ecm_id": "0102B50D01",
+      "ecm_bytes": "01 02 B5 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2018-2019"
+    },
+    {
+      "model": "Honda Dream 110i",
+      "part_code": "K76-T61",
+      "ecm_id": "0101880D01",
+      "ecm_bytes": "01 01 88 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2018-2019"
+    },
+    {
+      "model": "Honda Dream 110i",
+      "part_code": "K1M-T01",
+      "ecm_id": "0103FA0D01",
+      "ecm_bytes": "01 03 FA 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2021-2022"
+    },
+    {
+      "model": "Honda Forza 300",
+      "part_code": "K04-701",
+      "ecm_id": "0101290D01",
+      "ecm_bytes": "01 01 29 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 128,
+      "years": "2013-2017"
+    },
+    {
+      "model": "Honda Giorno+ 125",
+      "part_code": "K3MF-T01",
+      "ecm_id": "01052A0D01",
+      "ecm_bytes": "01 05 2A 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 256,
+      "years": "2023-2025"
+    },
+    {
+      "model": "Honda Giorno+ 125",
+      "part_code": "K3MH-T71",
+      "ecm_id": "0106A70D01",
+      "ecm_bytes": "01 06 A7 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 256,
+      "years": "2026+"
+    },
+    {
+      "model": "Honda Lead 125",
+      "part_code": "K2TA-T02",
+      "ecm_id": "0104780D01",
+      "ecm_bytes": "01 04 78 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 256,
+      "years": "2022-2024"
+    },
+    {
+      "model": "Honda Lead 125",
+      "part_code": "K2TG-T21",
+      "ecm_id": "0105950D01",
+      "ecm_bytes": "01 05 95 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 256,
+      "years": "2024-2025"
+    },
+    {
+      "model": "Honda Lead 125",
+      "part_code": "K2TK-T51",
+      "ecm_id": "0106900D11",
+      "ecm_bytes": "01 06 90 0D 11",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 256,
+      "years": "2026+"
+    },
+    {
+      "model": "Honda Lead 125",
+      "part_code": "K12M-J61",
+      "ecm_id": "0103960601",
+      "ecm_bytes": "01 03 96 06 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2016-2019"
+    },
+    {
+      "model": "Honda Monkey 125",
+      "part_code": "K0F-T01",
+      "ecm_id": "0102CA0D01",
+      "ecm_bytes": "01 02 CA 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2018+"
+    },
+    {
+      "model": "Honda Monkey 125",
+      "part_code": "K0F-A01",
+      "ecm_id": "0102CA0501",
+      "ecm_bytes": "01 02 CA 05 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2019-2021"
+    },
+    {
+      "model": "Honda Monkey 125",
+      "part_code": "K0F-T61",
+      "ecm_id": "01041F0D01",
+      "ecm_bytes": "01 04 1F 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2021+"
+    },
+    {
+      "model": "Honda Monkey 125",
+      "part_code": "K0F-TE1",
+      "ecm_id": "0105660D01",
+      "ecm_bytes": "01 05 66 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2024-2025"
+    },
+    {
+      "model": "Honda Moove 110",
+      "part_code": "K50A-T02",
+      "ecm_id": "0101D60D02",
+      "ecm_bytes": "01 01 D6 0D 02",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 256,
+      "years": "2015-2017"
+    },
+    {
+      "model": "Honda MSX 125",
+      "part_code": "K26-911",
+      "ecm_id": "0101350D01",
+      "ecm_bytes": "01 01 35 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2014-2015"
+    },
+    {
+      "model": "Honda MSX 125",
+      "part_code": "K26-901",
+      "ecm_id": "0101350D01",
+      "ecm_bytes": "01 01 35 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2012-2015"
+    },
+    {
+      "model": "Honda MSX 125 (Grom)",
+      "part_code": "K26-G01",
+      "ecm_id": "0103EB0D01",
+      "ecm_bytes": "01 03 EB 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2021+"
+    },
+    {
+      "model": "Honda MSX 125 SF",
+      "part_code": "K26-B13",
+      "ecm_id": "0102130501",
+      "ecm_bytes": "01 02 13 05 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2016-2020"
+    },
+    {
+      "model": "Honda MSX 125 SF",
+      "part_code": "K26-B02",
+      "ecm_id": "0102130D01",
+      "ecm_bytes": "01 02 13 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2016-2020"
+    },
+    {
+      "model": "Honda MSX125",
+      "part_code": "K26-C01",
+      "ecm_id": "0102570601",
+      "ecm_bytes": "01 02 57 06 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2017+"
+    },
+    {
+      "model": "Honda PCX 150",
+      "part_code": "K36F-T01",
+      "ecm_id": "0101990D01",
+      "ecm_bytes": "01 01 99 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2015+"
+    },
+    {
+      "model": "Honda PCX 150",
+      "part_code": "K36S-T31",
+      "ecm_id": "0102180D01",
+      "ecm_bytes": "01 02 18 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2016-2017"
+    },
+    {
+      "model": "Honda PCX 150",
+      "part_code": "K97F-T01",
+      "ecm_id": "0102990D01",
+      "ecm_bytes": "01 02 99 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2018-2020"
+    },
+    {
+      "model": "Honda PCX 160",
+      "part_code": "K1ZF-T01",
+      "ecm_id": "0103D00D01",
+      "ecm_bytes": "01 03 D0 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2020-2021"
+    },
+    {
+      "model": "Honda PCX 160",
+      "part_code": "K1ZF-T11",
+      "ecm_id": "0103CF0D01",
+      "ecm_bytes": "01 03 CF 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2020-2021"
+    },
+    {
+      "model": "Honda PCX 160",
+      "part_code": "K1ZP-T51",
+      "ecm_id": "0105050D01",
+      "ecm_bytes": "01 05 05 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2023+"
+    },
+    {
+      "model": "Honda PCX 160",
+      "part_code": "K1ZP-T71",
+      "ecm_id": "0105040D01",
+      "ecm_bytes": "01 05 04 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2023+"
+    },
+    {
+      "model": "Honda PCX 160",
+      "part_code": "K1ZT-TC1",
+      "ecm_id": "0105B30D01",
+      "ecm_bytes": "01 05 B3 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2024-2025"
+    },
+    {
+      "model": "Honda PCX 160",
+      "part_code": "K1ZT-TC2",
+      "ecm_id": "0105B30D02",
+      "ecm_bytes": "01 05 B3 0D 02",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2024-2025"
+    },
+    {
+      "model": "Honda PCX 160",
+      "part_code": "K1ZT-TF1",
+      "ecm_id": "0105B40D01",
+      "ecm_bytes": "01 05 B4 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2025-2026"
+    },
+    {
+      "model": "Honda PCX 160",
+      "part_code": "K1ZT-TF2",
+      "ecm_id": "0105B40D02",
+      "ecm_bytes": "01 05 B4 0D 02",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 384,
+      "years": "2025-2026"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K16-B01",
+      "ecm_id": "0101850D01",
+      "ecm_bytes": "01 01 85 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2013-2016"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K16-901",
+      "ecm_id": "0101180D01",
+      "ecm_bytes": "01 01 18 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2012-2014"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "KYT-901",
+      "ecm_id": "0100890D01",
+      "ecm_bytes": "01 00 89 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 56,
+      "years": "2009-2011"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K16-B61",
+      "ecm_id": "0101B00D01",
+      "ecm_bytes": "01 01 B0 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2013-2016"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K2F-T02",
+      "ecm_id": "0103F90D01",
+      "ecm_bytes": "01 03 F9 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2021-2023"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K2F-T01",
+      "ecm_id": "0104090D01",
+      "ecm_bytes": "01 04 09 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 256,
+      "years": "2021+"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K2F-T21",
+      "ecm_id": "0104140D01",
+      "ecm_bytes": "01 04 14 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 256,
+      "years": "2021-2024"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K2F-T81",
+      "ecm_id": "0104F30D01",
+      "ecm_bytes": "01 04 F3 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 256,
+      "years": "2023-2024"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K2F-T91",
+      "ecm_id": "0104F20D01",
+      "ecm_bytes": "01 04 F2 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 256,
+      "years": "2023-2024"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K2F-TB1",
+      "ecm_id": "0104F50D01",
+      "ecm_bytes": "01 04 F5 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 256,
+      "years": "2024+"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K2F-TD1",
+      "ecm_id": "0105AB0D02",
+      "ecm_bytes": "01 05 AB 0D 02",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 256,
+      "years": "2025+"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K2F-TF1",
+      "ecm_id": "0105AA0D02",
+      "ecm_bytes": "01 05 AA 0D 02",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 256,
+      "years": "2025+"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K93-T21",
+      "ecm_id": "0102800D01",
+      "ecm_bytes": "01 02 80 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 256,
+      "years": "2021-2022"
+    },
+    {
+      "model": "Honda Scoopy-i",
+      "part_code": "K93-T01",
+      "ecm_id": "0102810D01",
+      "ecm_bytes": "01 02 81 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 256,
+      "years": "2021-2022"
+    },
+    {
+      "model": "Honda Super Cub C125",
+      "part_code": "K0G-T22",
+      "ecm_id": "0104220D01",
+      "ecm_bytes": "01 04 22 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2021-2024"
+    },
+    {
+      "model": "Honda Super Cub C125",
+      "part_code": "K0G-902",
+      "ecm_id": "01030E0D01",
+      "ecm_bytes": "01 03 0E 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2018-2019"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "KWW-642",
+      "ecm_id": "0100CE0D01",
+      "ecm_bytes": "01 00 CE 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2011-2013"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "KWW-643",
+      "ecm_id": "0100CE0D02",
+      "ecm_bytes": "01 00 CE 0D 02",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2011-2013"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "K03-T61",
+      "ecm_id": "0101610D01",
+      "ecm_bytes": "01 01 61 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2014-2017"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "KWW-601",
+      "ecm_id": "0101B20D01",
+      "ecm_bytes": "01 01 B2 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 56,
+      "years": "2009-2012"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "K58-TC2",
+      "ecm_id": "01034C0D01",
+      "ecm_bytes": "01 03 4C 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2019-2020"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "K58-TC0",
+      "ecm_id": "0102B90D01",
+      "ecm_bytes": "01 02 B9 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2019-2020"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "K58-T81",
+      "ecm_id": "0102B90D01",
+      "ecm_bytes": "01 02 B9 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2017-2018"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "K03-H01",
+      "ecm_id": "0101880D01",
+      "ecm_bytes": "01 01 88 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2013-2017"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "K2J-T01",
+      "ecm_id": "01040F0D01",
+      "ecm_bytes": "01 04 0F 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2021-2022"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "K58M-TC1",
+      "ecm_id": "01034C0D11",
+      "ecm_bytes": "01 03 4C 0D 11",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2019-2020"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "K2J-TH1",
+      "ecm_id": "0105550D01",
+      "ecm_bytes": "01 05 55 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2024-2025"
+    },
+    {
+      "model": "Honda Wave 110i",
+      "part_code": "K2J-TQ1",
+      "ecm_id": "01062C0D01",
+      "ecm_bytes": "01 06 2C 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2025-2026"
+    },
+    {
+      "model": "Honda Wave 125i",
+      "part_code": "KYZ-T03",
+      "ecm_id": "01010E0D01",
+      "ecm_bytes": "01 01 0E 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2012-2013"
+    },
+    {
+      "model": "Honda Wave 125i",
+      "part_code": "KYL-T01",
+      "ecm_id": "0100DB0D01",
+      "ecm_bytes": "01 00 DB 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 56,
+      "years": "2005-2010"
+    },
+    {
+      "model": "Honda Wave 125i",
+      "part_code": "K73-TC2",
+      "ecm_id": "01034F1801",
+      "ecm_bytes": "01 03 4F 18 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2018-2022"
+    },
+    {
+      "model": "Honda Wave 125i",
+      "part_code": "KYZ-T41",
+      "ecm_id": "0101B30D01",
+      "ecm_bytes": "01 01 B3 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2012-2014"
+    },
+    {
+      "model": "Honda Wave 125i",
+      "part_code": "K73-T61",
+      "ecm_id": "01033E0D01",
+      "ecm_bytes": "01 03 3E 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2019-2020"
+    },
+    {
+      "model": "Honda Wave 125i",
+      "part_code": "K73-T32",
+      "ecm_id": "0102580D01",
+      "ecm_bytes": "01 02 58 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2016-2019"
+    },
+    {
+      "model": "Honda Wave 125i",
+      "part_code": "K73-M62",
+      "ecm_id": "01034F1801",
+      "ecm_bytes": "01 03 4F 18 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2018-2020"
+    },
+    {
+      "model": "Honda Wave 125i",
+      "part_code": "K3F-T01",
+      "ecm_id": "01047B0D01",
+      "ecm_bytes": "01 04 7B 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2023-2025"
+    },
+    {
+      "model": "Honda Wave 125i",
+      "part_code": "K3F-T41",
+      "ecm_id": "0106270D01",
+      "ecm_bytes": "01 06 27 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2025-2026"
+    },
+    {
+      "model": "Honda Wave 125i",
+      "part_code": "K3F-T61",
+      "ecm_id": "0106280D01",
+      "ecm_bytes": "01 06 28 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 96,
+      "years": "2026+"
+    },
+    {
+      "model": "Honda Zoomer-X",
+      "part_code": "K20-901",
+      "ecm_id": "0101270D01",
+      "ecm_bytes": "01 01 27 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 48,
+      "years": "2012-2017"
+    },
+    {
+      "model": "Honda Zoomer-X",
+      "part_code": "K20-T01",
+      "ecm_id": "0101C60D01",
+      "ecm_bytes": "01 01 C6 0D 01",
+      "manufacturer": "KEIHIN",
+      "rom_kb": 64,
+      "years": "2014-2017"
+    },
+    {
+      "model": "Honda Zoomer-X",
+      "part_code": "K20J-T21",
+      "ecm_id": "0101FF0D01",
+      "ecm_bytes": "01 01 FF 0D 01",
+      "manufacturer": "SHINDENGEN",
+      "rom_kb": 256,
+      "years": "2015-2019"
+    }
+  ]
+}

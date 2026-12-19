@@ -593,9 +593,9 @@ async function runTests() {
   const trunc16 = new Uint8Array(16).fill(0xE0);
   assert.strictEqual(HondaRom.inspectHondaRom(trunc16).isCorruptOrBlank, true);
 
-  // K-Line Table 0x00 15-byte ECU_ID frame decoding
+  // K-Line Table 0x00 15-byte ECU_ID frame decoding (verified real Honda layout: Offset 4..8 = 5-byte ECM ID)
   const buildEcuIdFrame = (ecmid5) => {
-    const body = [0x02, 0x0F, 0x71, 0x00, 0x01, 0x00, ...ecmid5, 0x00, 0x00, 0x00];
+    const body = [0x02, 0x0F, 0x71, 0x00, ...ecmid5, 0xEE, 0x00, 0x00, 0x00, 0x00];
     body.push(Obd.hondaChecksum(body));
     return body;
   };
@@ -726,7 +726,7 @@ async function runTests() {
   assert.strictEqual(lkpGiorno.known, true);
   assert.strictEqual(lkpGiorno.partNumber, '30400-K3MH-T71');
   assert.strictEqual(lkpGiorno.model, 'Honda Giorno+ 125');
-  assert.strictEqual(lkpGiorno.vendor, 'Shindengen');
+  assert.strictEqual(lkpGiorno.vendor, 'SHINDENGEN');
   assert.strictEqual(lkpGiorno.expectedRomKb, 256);
   assert.strictEqual(lkpGiorno.years, '2026+');
 
@@ -814,8 +814,8 @@ async function runTests() {
   }
 
   console.log('13. Testing ReleaseConfig & In-App Auto-Updater dev-mode safety...');
-  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.4.0');
-  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.4.0'), 'ProNaluedon-Moto-Setup-1.4.0.exe');
+  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.5.0');
+  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.5.0'), 'ProNaluedon-Moto-Setup-1.5.0.exe');
   assert.strictEqual(ReleaseConfig.isGithubConfigured('YOUR_GITHUB_USERNAME', 'ProNaluedon-Moto'), false);
   assert.strictEqual(ReleaseConfig.isGithubConfigured('somchai', 'ProNaluedon-Moto'), true);
   assert.strictEqual(
@@ -824,7 +824,7 @@ async function runTests() {
   );
   assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 5);
 
-  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.4.0' }, () => null);
+  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.5.0' }, () => null);
   assert.strictEqual(mockDevState.phase, 'dev');
   assert.strictEqual(mockDevState.isPackaged, false);
   const devCheckRes = await AppUpdater.checkForUpdates();
@@ -2043,6 +2043,729 @@ async function runTests() {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  }
+
+  // Suite 27: Unified Single-Cable Hub (attachPort/detachPortKeepOpen/findRememberedPort), Strict Web Keihin Read & Stock Comparison
+  console.log('27. Testing Unified Serial Port Sharing, Strict Web ROM Checksum & Stock vs Tuned Compare...');
+  {
+    // 27a. Stock vs Tuned comparison
+    const demo27 = HondaRom.buildDemoHondaRomAndXdf();
+    const xdf27 = Xdf.parseXdf(demo27.xdfXml);
+    const items27 = [...xdf27.tables, ...xdf27.flags, ...xdf27.patches];
+    const stock27 = new Uint8Array(demo27.romBytes);
+
+    const noStockCmp = TuneEngine.compareReadRomAgainstStock(stock27, null, items27);
+    assert.strictEqual(noStockCmp.verdict, 'no_stock');
+
+    const sizeMisCmp = TuneEngine.compareReadRomAgainstStock(stock27, new Uint8Array(1024), items27);
+    assert.strictEqual(sizeMisCmp.verdict, 'size_mismatch');
+
+    const exactCmp = TuneEngine.compareReadRomAgainstStock(stock27, new Uint8Array(stock27), items27);
+    assert.strictEqual(exactCmp.verdict, 'stock');
+    assert.strictEqual(exactCmp.isStockIdentical, true);
+    assert.strictEqual(exactCmp.diffBytesCount, 0);
+
+    const tuned27 = new Uint8Array(stock27);
+    const revItem27 = items27.find((t) => /Rev Limiter/i.test(t.name));
+    assert.ok(revItem27);
+    Cuw.writeTableCell(tuned27, revItem27, 0, 0, 11700);
+    const tunedCmp = TuneEngine.compareReadRomAgainstStock(tuned27, stock27, items27);
+    assert.strictEqual(tunedCmp.verdict, 'tuned');
+    assert.strictEqual(tunedCmp.isStockIdentical, false);
+    assert.ok(tunedCmp.diffBytesCount > 0);
+    assert.ok(tunedCmp.changedItems.some((it) => /Rev Limiter/i.test(it.name)));
+
+    // 27b. WebKlineFlasher attachPort + detachPortKeepOpen (must NOT close port) + findRememberedPort
+    let portCloseCalled = false;
+    let readerCancelled = false;
+    const mockOpenPort = {
+      getInfo: () => ({ usbVendorId: 0x0403, usbProductId: 0x6001 }),
+      readable: {
+        getReader: () => ({
+          read: () => new Promise((resolve) => setTimeout(() => resolve({ value: undefined, done: true }), 40)),
+          cancel: async () => { readerCancelled = true; },
+          releaseLock: () => {}
+        })
+      },
+      writable: {
+        getWriter: () => ({
+          write: async () => {},
+          releaseLock: () => {}
+        })
+      },
+      close: async () => { portCloseCalled = true; }
+    };
+    const mockSerialApi = {
+      requestPort: async () => mockOpenPort,
+      getPorts: async () => [mockOpenPort]
+    };
+    const wk27 = WebKline.createWebKlineSession({ serialApi: mockSerialApi });
+    const found27 = await wk27.findRememberedPort({ usbVendorId: 0x0403, usbProductId: 0x6001 });
+    assert.strictEqual(found27, mockOpenPort);
+
+    const att27 = await wk27.attachPort(mockOpenPort, { alreadyOpen: true });
+    assert.strictEqual(att27.ok, true);
+    assert.strictEqual(att27.reused, true);
+    assert.strictEqual(wk27.isConnected(), true);
+    await wk27.detachPortKeepOpen();
+    assert.strictEqual(readerCancelled, true);
+    assert.strictEqual(portCloseCalled, false, 'detachPortKeepOpen must NEVER close the shared SerialPort');
+    assert.strictEqual(wk27.isConnected(), false);
+
+    // 27c. UI elements present for Topbar status/Hz, Web Beta badge & Stock compare card
+    const html27 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(html27.includes('id="connStatusPill"'));
+    assert.ok(html27.includes('id="connRateBadge"'));
+    assert.ok(html27.includes('id="wizWebBetaBadge"'));
+    assert.ok(html27.includes('id="wizStockCompareCard"'));
+  }
+
+  // Suite 28: Strict Honda K-Line ECM ID Protocol, ecm_database.json Audit, Pure decodeEcmId & Exact matchModel
+  console.log('28. Testing ecm_database.json (111 models), Pure decodeEcmId, Exact matchModel & Multi-Candidate Picker...');
+  {
+    const Fixtures = require('./fixtures/ecm_id_fixtures');
+
+    // 28a-0. VERIFIED REAL HARDWARE CAPTURE: Honda PCX 160 K1ZP-T71 (15-byte response, Offset 4..8!)
+    {
+      const cap = Fixtures.REAL_PCX160_K1ZP_T71_CAPTURE;
+      const decReal = Obd.decodeHondaKlineEcuId(cap.txWithRxEcho);
+      assert.strictEqual(decReal.valid, true);
+      assert.strictEqual(decReal.checksumOk, true);
+      assert.strictEqual(decReal.expectedChecksum, cap.expectedChecksum);
+      assert.strictEqual(decReal.actualChecksum, cap.expectedChecksum);
+      assert.strictEqual(decReal.frameOffsetStart, cap.expectedOffsetStart);
+      assert.strictEqual(decReal.frameOffsetEnd, cap.expectedOffsetEnd);
+      assert.strictEqual(decReal.ecmidHex, cap.expectedHex);
+      assert.strictEqual(decReal.ecmidCompact, cap.expectedCompact);
+
+      const pureReal = HondaEcuDb.decodeEcmId(decReal.ecmidBytes);
+      assert.strictEqual(pureReal.valid, true);
+      assert.strictEqual(pureReal.partCode, cap.expectedPartCode);
+      assert.strictEqual(pureReal.boxCode, cap.expectedManufacturer);
+      assert.strictEqual(pureReal.matched, true);
+      assert.strictEqual(pureReal.candidates.length, 1);
+
+      const matchReal = HondaEcuDb.matchModel(decReal.ecmidBytes);
+      assert.strictEqual(matchReal.matched, true);
+      assert.strictEqual(matchReal.displayModel, cap.expectedModel);
+      assert.strictEqual(matchReal.displayPartCode, cap.expectedPartCode);
+      assert.strictEqual(matchReal.displayVendor, cap.expectedManufacturer);
+      assert.strictEqual(matchReal.expectedRomKb, cap.expectedRomKb);
+    }
+
+    // 28a. All 3 required single-match vectors (Giorno+ K3MH-T71, Giorno+ K3MF-T01, PCX 160 K1ZT-TC2)
+    for (const tc of Fixtures.VALID_SINGLE_CASES) {
+      const rxWithEcho = Fixtures.buildValidKlineEcuIdFrame(tc.bytes5, { includeTxEcho: true });
+      const decFrame = Obd.decodeHondaKlineEcuId(rxWithEcho);
+      assert.strictEqual(decFrame.valid, true, `Frame decode failed for ${tc.name}`);
+      assert.strictEqual(decFrame.checksumOk, true);
+      assert.strictEqual(decFrame.frameOffsetStart, 6);
+      assert.strictEqual(decFrame.frameOffsetEnd, 10);
+      assert.strictEqual(decFrame.ecmidHex, tc.expectedHex);
+
+      const pure = HondaEcuDb.decodeEcmId(decFrame.ecmidBytes);
+      assert.strictEqual(pure.valid, true);
+      assert.strictEqual(pure.hex, tc.expectedHex);
+      assert.strictEqual(pure.partCode, tc.expectedPartCode);
+      assert.strictEqual(pure.boxCode, tc.expectedManufacturer);
+      assert.strictEqual(pure.matched, true);
+      assert.strictEqual(pure.ambiguous, false);
+      assert.strictEqual(pure.candidates.length, 1);
+
+      const m = HondaEcuDb.matchModel(tc.ecm_id);
+      assert.strictEqual(m.matched, true);
+      assert.strictEqual(m.candidates.length, 1);
+      assert.strictEqual(m.displayModel, tc.expectedModel);
+      assert.strictEqual(m.displayPartCode, tc.expectedPartCode);
+      assert.strictEqual(m.displayVendor, tc.expectedManufacturer);
+    }
+
+    // 28b. Required multi-candidate shared ECM ID vectors (0102B90D01 same-model & 0101880D01 cross-model)
+    for (const sc of Fixtures.SHARED_MULTI_CASES) {
+      const rxFrame = Fixtures.buildValidKlineEcuIdFrame(sc.bytes5, { includeTxEcho: true });
+      const decFrame = Obd.decodeHondaKlineEcuId(rxFrame);
+      assert.strictEqual(decFrame.valid, true);
+      assert.strictEqual(decFrame.ecmidHex, sc.expectedHex);
+
+      const m = HondaEcuDb.matchModel(sc.ecm_id);
+      assert.strictEqual(m.matched, true);
+      assert.strictEqual(m.ambiguous, true);
+      assert.strictEqual(m.candidates.length, sc.expectedCount, `${sc.name}: must return all ${sc.expectedCount} candidates`);
+      const gotParts = m.candidates.map((c) => c.part_code);
+      for (const p of sc.expectedPartCodes) {
+        assert.ok(gotParts.includes(p), `Missing expected candidate part_code ${p} for ${sc.ecm_id}`);
+      }
+      const gotModels = m.candidates.map((c) => c.model);
+      for (const mdl of sc.expectedModels) {
+        assert.ok(gotModels.includes(mdl), `Missing expected candidate model ${mdl} for ${sc.ecm_id}`);
+      }
+    }
+
+    // 28c. K58-888 (WAVE 110i 2019-2020) is NOT in DB -> MUST return "ไม่พบในฐานข้อมูล", NEVER guess K58-TC2!
+    const k58888Short = HondaEcuDb.matchModel(Fixtures.NOT_IN_DB_CASES.missingPartCode);
+    assert.strictEqual(k58888Short.matched, false);
+    assert.strictEqual(k58888Short.candidates.length, 0);
+    assert.strictEqual(k58888Short.displayModel, 'ไม่พบในฐานข้อมูล');
+    assert.strictEqual(k58888Short.displayPartCode, '—');
+
+    const k58888Full = HondaEcuDb.matchModel(Fixtures.NOT_IN_DB_CASES.missingFullPartCode);
+    assert.strictEqual(k58888Full.matched, false);
+    assert.strictEqual(k58888Full.displayModel, 'ไม่พบในฐานข้อมูล');
+
+    // Unknown valid 5-byte ECM ID -> keep raw 5-byte hex, display "ไม่พบในฐานข้อมูล"
+    const pureUnknown = HondaEcuDb.decodeEcmId(Fixtures.NOT_IN_DB_CASES.unknownEcmBytes5);
+    assert.strictEqual(pureUnknown.valid, true);
+    assert.strictEqual(pureUnknown.hex, Fixtures.NOT_IN_DB_CASES.unknownEcmHex);
+    assert.strictEqual(pureUnknown.matched, false);
+    assert.strictEqual(pureUnknown.partCode, null);
+    assert.strictEqual(pureUnknown.boxCode, null);
+    assert.strictEqual(HondaEcuDb.matchModel(Fixtures.NOT_IN_DB_CASES.unknownEcmBytes5).displayModel, 'ไม่พบในฐานข้อมูล');
+
+    // 28d. Protocol error cases: bad checksum, truncated length, empty/no response, negative response 0x7F
+    const decBadChk = Obd.decodeHondaKlineEcuId(Fixtures.ERROR_FRAMES.badChecksum);
+    assert.strictEqual(decBadChk.valid, false);
+    assert.strictEqual(decBadChk.checksumOk, false);
+    assert.strictEqual(decBadChk.errorCode, 'bad_checksum');
+    assert.notStrictEqual(decBadChk.expectedChecksum, decBadChk.actualChecksum);
+
+    const decTrunc = Obd.decodeHondaKlineEcuId(Fixtures.ERROR_FRAMES.truncated);
+    assert.strictEqual(decTrunc.valid, false);
+    assert.strictEqual(decTrunc.errorCode, 'incomplete_frame');
+
+    const decEmpty = Obd.decodeHondaKlineEcuId(Fixtures.ERROR_FRAMES.empty);
+    assert.strictEqual(decEmpty.valid, false);
+    assert.strictEqual(decEmpty.errorCode, 'no_response');
+
+    const decNeg = Obd.decodeHondaKlineEcuId(Fixtures.ERROR_FRAMES.negativeResponse);
+    assert.strictEqual(decNeg.valid, false);
+    assert.strictEqual(decNeg.errorCode, 'negative_response');
+
+    // Blank all-00 / all-FF / wrong byte length rejected
+    assert.strictEqual(HondaEcuDb.decodeEcmId([0, 0, 0, 0, 0]).valid, false);
+    assert.strictEqual(HondaEcuDb.decodeEcmId([0xFF, 0xFF, 0xFF, 0xFF, 0xFF]).valid, false);
+    assert.strictEqual(HondaEcuDb.decodeEcmId([0x01, 0x02, 0x03, 0x04]).valid, false);
+
+    // 28e. ecm_database.json load audit: 111 rows, all ecm_id 10 hex starting with "01", 7 shared ecm_ids
+    const audit = HondaEcuDb.CATALOG_INTEGRITY_REPORT;
+    assert.strictEqual(audit.ok, true, `Catalog errors: ${audit.errors.join('; ')}`);
+    assert.strictEqual(audit.totalRows, 111);
+    assert.strictEqual(audit.uniquePartCodes, 111);
+    assert.strictEqual(audit.sharedEcmids.length, 7);
+
+    // Validator MUST flag an anomaly if an ecm_id does not start with "01"
+    const badAudit = HondaEcuDb.validateCatalogIntegrity({
+      count: 1,
+      ecus: [{ model: 'Test', part_code: 'K99-T01', ecm_id: '0201020304', ecm_bytes: '02 01 02 03 04', manufacturer: 'KEIHIN', rom_kb: 64, years: '2025' }]
+    });
+    assert.strictEqual(badAudit.ok, false);
+    assert.ok(badAudit.errors.some((e) => e.includes('starting with 01')));
+
+    // 28f. UI status badges, multi-candidate picker & collapsible Debug panel elements exist
+    const html28 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(html28.includes('id="rrModelStatusBadge"'));
+    assert.ok(html28.includes('id="rrEcmidStatusBadge"'));
+    assert.ok(html28.includes('id="wizCandidatePickerBox"'));
+    assert.ok(html28.includes('ECM ID นี้ใช้ร่วมกันหลายรุ่น ต้องยืนยันจากรหัสบนกล่อง'));
+    assert.ok(html28.includes('id="wizEcmDebugToggleBtn"'));
+    assert.ok(html28.includes('id="wizEcmDebugPanel"'));
+  }
+
+  // Suite 29: Authentic HondaECU Keihin 2-Part Security Access, Auto-Retry Block Read, Corrupt Checksum Rejection & Shindengen Stock UI
+  console.log('29. Testing HondaECU 2-Part 0x27 Security Handshake, Auto-Retry ROM Read & Local Bridge / Shindengen Stock UI...');
+  {
+    // 29a. Exact HondaECU 2-part Security Access frames ("HelloHo" + "wAreYou")
+    const secFrames = WebKline.buildKeihinSecurityFrames('HelloHowAreYou');
+    assert.strictEqual(secFrames.length, 2);
+    assert.deepStrictEqual(
+      secFrames[0].frame,
+      [0x27, 0x0B, 0xE0, 0x48, 0x65, 0x6C, 0x6C, 0x6F, 0x48, 0x6F, 0x43],
+      'Part 1 ("HelloHo") must match authentic HondaECU 0x27 frame'
+    );
+    assert.deepStrictEqual(
+      secFrames[1].frame,
+      [0x27, 0x0B, 0xE0, 0x77, 0x41, 0x72, 0x65, 0x59, 0x6F, 0x75, 0x22],
+      'Part 2 ("wAreYou") must match authentic HondaECU 0x27 frame'
+    );
+    for (const sf of secFrames) {
+      const expectedChk = Obd.hondaChecksum(sf.frame.slice(0, -1));
+      assert.strictEqual(sf.frame[sf.frame.length - 1], expectedChk);
+    }
+
+    // 29b. Read block frame builders (keihin_82 & keihin_72_23)
+    const f82 = WebKline.buildKeihinReadBlockFrame('keihin_82', 0x00001200, 128);
+    assert.strictEqual(f82[0], 0x82);
+    assert.strictEqual(f82[1], 10);
+    assert.strictEqual(f82[2], 0x82);
+    assert.strictEqual(f82[3], 0x00);
+    assert.strictEqual(f82[f82.length - 1], Obd.hondaChecksum(f82.slice(0, -1)));
+
+    const f72 = WebKline.buildKeihinReadBlockFrame('keihin_72_23', 0x001200, 128);
+    assert.strictEqual(f72[0], 0x72);
+    assert.strictEqual(f72[1], 8);
+    assert.strictEqual(f72[2], 0x23);
+    assert.strictEqual(f72[f72.length - 1], Obd.hondaChecksum(f72.slice(0, -1)));
+
+    // 29c. End-to-end mock Web Serial readRom() with 2-part 0x27 handshake + Keihin 0x82 reply + injected checksum glitch recovery!
+    const mockRom48k = new Uint8Array(48 * 1024);
+    for (let i = 0; i < mockRom48k.length; i++) {
+      mockRom48k[i] = ((i * 37) + 19) & 0xFF;
+    }
+    HondaRom.fixHondaChecksum(mockRom48k);
+    assert.strictEqual(HondaRom.inspectHondaRom(mockRom48k).checksumValid, true);
+
+    function createMockKeihinPort(romData, { injectBadChecksumOnceAt = -1 } = {}) {
+      let pendingChunks = [];
+      let waiter = null;
+      let closed = false;
+      let glitchInjected = false;
+      const seenTx = [];
+
+      function pushRx(bytes) {
+        const u8 = Uint8Array.from(bytes);
+        if (waiter) {
+          const resolve = waiter;
+          waiter = null;
+          resolve({ value: u8, done: false });
+        } else {
+          pendingChunks.push(u8);
+        }
+      }
+
+      return {
+        seenTx,
+        getInfo: () => ({ usbVendorId: 0x0403, usbProductId: 0x6001 }),
+        setSignals: async () => {},
+        open: async () => {},
+        close: async () => { closed = true; },
+        readable: {
+          getReader: () => ({
+            read: () => {
+              if (pendingChunks.length) {
+                return Promise.resolve({ value: pendingChunks.shift(), done: false });
+              }
+              if (closed) return Promise.resolve({ value: undefined, done: true });
+              return new Promise((resolve) => { waiter = resolve; });
+            },
+            cancel: async () => {
+              closed = true;
+              if (waiter) {
+                const r = waiter;
+                waiter = null;
+                r({ value: undefined, done: true });
+              }
+            },
+            releaseLock: () => {}
+          })
+        },
+        writable: {
+          getWriter: () => ({
+            write: async (txArr) => {
+              const tx = Array.from(txArr);
+              seenTx.push(tx);
+              // Echo TX first (half-duplex K-Line)
+              let reply = [];
+              if (tx[0] === 0x72 && tx[2] === 0x00 && tx[3] === 0xF0) {
+                // Positive ACK for Honda K-Line INIT
+                reply = [0x02, 0x04, 0x00, 0xFA];
+              } else if (tx[0] === 0x27 && tx[2] === 0xE0) {
+                // Positive ACK for 2-part Security Access
+                const body = [0x02, 0x05, 0x27, 0x01];
+                body.push(Obd.hondaChecksum(body));
+                reply = body;
+              } else if (tx[0] === 0x82 && tx[2] === 0x82 && tx[3] === 0x00) {
+                const addr = ((tx[4] << 24) | (tx[5] << 16) | (tx[6] << 8) | tx[7]) >>> 0;
+                const reqLen = tx[8];
+                const slice = Array.from(romData.slice(addr, addr + reqLen));
+                const body = [0x02, reqLen + 5, 0x82, 0x00, ...slice];
+                let chk = Obd.hondaChecksum(body);
+                if (addr === injectBadChecksumOnceAt && !glitchInjected) {
+                  glitchInjected = true;
+                  chk ^= 0xFF; // Corrupt checksum once to test auto-retry recovery!
+                }
+                body.push(chk);
+                reply = body;
+              }
+              pushRx([...tx, ...reply]);
+            },
+            releaseLock: () => {}
+          })
+        }
+      };
+    }
+
+    const mockPortOk = createMockKeihinPort(mockRom48k, { injectBadChecksumOnceAt: 240 });
+    const sess29 = WebKline.createWebKlineSession({
+      serialApi: { requestPort: async () => mockPortOk, getPorts: async () => [mockPortOk] }
+    });
+    await sess29.attachPort(mockPortOk, { alreadyOpen: true });
+    const dumpRes = await sess29.readRom({
+      romType: 'keihin',
+      romSizeKb: 48,
+      chunkSize: 240,
+      maxBlockRetries: 3
+    });
+    await sess29.detachPortKeepOpen();
+
+    assert.strictEqual(dumpRes.ok, true, `Expected mock Keihin readRom to succeed: ${dumpRes.error || ''}`);
+    assert.strictEqual(dumpRes.readMode, 'keihin_82');
+    assert.strictEqual(dumpRes.retries, 1, 'Must have recovered from injected checksum glitch in exactly 1 retry');
+    assert.strictEqual(dumpRes.sizeBytes, mockRom48k.length);
+    assert.deepStrictEqual(Array.from(dumpRes.bytes), Array.from(mockRom48k), 'Dumped ROM must match source byte-for-byte');
+    // Verify K-Line INIT wake check + 2-part Security Access frames were sent in exact order
+    assert.deepStrictEqual(mockPortOk.seenTx[0], Obd.HONDA_KLINE_FRAMES.INIT);
+    assert.deepStrictEqual(mockPortOk.seenTx[1], secFrames[0].frame);
+    assert.deepStrictEqual(mockPortOk.seenTx[2], secFrames[1].frame);
+
+    // 29d. Corrupt final ROM checksum MUST be rejected (never return corrupt file)
+    const badRom48k = new Uint8Array(mockRom48k);
+    badRom48k[100] ^= 0x55; // Breaks Honda 8-bit ROM checksum
+    assert.strictEqual(HondaRom.inspectHondaRom(badRom48k).checksumValid, false);
+    const mockPortBad = createMockKeihinPort(badRom48k);
+    const sessBad = WebKline.createWebKlineSession({
+      serialApi: { requestPort: async () => mockPortBad, getPorts: async () => [mockPortBad] }
+    });
+    await sessBad.attachPort(mockPortBad, { alreadyOpen: true });
+    const badRes = await sessBad.readRom({ romType: 'keihin', romSizeKb: 48, chunkSize: 240 });
+    await sessBad.detachPortKeepOpen();
+    assert.strictEqual(badRes.ok, false);
+    assert.strictEqual(badRes.corrupt, true);
+
+    // 29e. UI & Server Bridge wiring present
+    const html29 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(html29.includes('id="rrWebReadEngineSelect"'));
+    assert.ok(html29.includes('id="rrWebBridgeRefreshBtn"'));
+    assert.ok(html29.includes('id="wizShindengenLoadStockBtn"'));
+    assert.ok(html29.includes('id="wizReadShindengenLoadBtn"'));
+    assert.ok(html29.includes('id="rrAutoUploadLibChk"'));
+    assert.ok(html29.includes('id="rrUploadLibBtn"'));
+    const srv29 = fs.readFileSync(path.resolve(__dirname, '../server.js'), 'utf8');
+    assert.ok(srv29.includes('/api/ecu/hondaecu/status'));
+    assert.ok(srv29.includes('/api/ecu/hondaecu/read'));
+  }
+
+  // Suite 30: Shindengen Pro Virtual Read (VR) & Strict Model Size Enforcement in ECM Library (PCX 160 K1ZP-T71 384 KB)
+  console.log('30. Testing Shindengen Virtual Read (VR) Inline Upload, Strict 384KB Size Guard & UI...');
+  {
+    const vrTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pnd-vr-lib-'));
+    try {
+      const vrLib = EcmLibrary.createEcmLibrary({ libraryDir: vrTmpDir });
+
+      // 30a. Wrong file size (64 KB instead of 384 KB for PCX 160 K1ZP-T71) MUST be rejected when enforceExpectedSize=true
+      const wrongSizeBuf = new Uint8Array(64 * 1024);
+      for (let i = 0; i < wrongSizeBuf.length; i++) wrongSizeBuf[i] = (i * 11 + 3) & 0xFF;
+      const rejWrong = vrLib.uploadLibraryFile({
+        ecmidCompact: '0105040D01',
+        partCode: 'K1ZP-T71',
+        kind: 'bin',
+        fileName: 'wrong_64kb.bin',
+        bytes: Array.from(wrongSizeBuf),
+        enforceExpectedSize: true
+      });
+      assert.strictEqual(rejWrong.ok, false);
+      assert.strictEqual(rejWrong.sizeMismatch, true);
+      assert.strictEqual(rejWrong.expectedBytes, 384 * 1024);
+
+      // 30b. Blank all-0xFF 384 KB file MUST be rejected
+      const blank384 = new Uint8Array(384 * 1024);
+      blank384.fill(0xFF);
+      const rejBlank = vrLib.uploadLibraryFile({
+        ecmidCompact: '0105040D01',
+        partCode: 'K1ZP-T71',
+        kind: 'bin',
+        fileName: 'blank_384kb.bin',
+        bytes: Array.from(blank384),
+        enforceExpectedSize: true
+      });
+      assert.strictEqual(rejBlank.ok, false);
+
+      // 30c. Valid 384 KB Stock .bin for PCX 160 K1ZP-T71 (0105040D01) succeeds & becomes immediately readable via Virtual Read!
+      const validPcx384 = new Uint8Array(384 * 1024);
+      for (let i = 0; i < validPcx384.length; i++) validPcx384[i] = ((i * 29) + 7) & 0xFF;
+      const okUp = vrLib.uploadLibraryFile({
+        ecmidCompact: '0105040D01',
+        partCode: 'K1ZP-T71',
+        kind: 'bin',
+        fileName: '30400-K1ZP-T71-TH-01.bin',
+        bytes: Array.from(validPcx384),
+        enforceExpectedSize: true
+      });
+      assert.strictEqual(okUp.ok, true);
+      assert.strictEqual(okUp.entry.partCode, 'K1ZP-T71');
+      assert.strictEqual(okUp.entry.hasBin, true);
+      assert.strictEqual(okUp.entry.sizeKb, 384);
+
+      const vrRead = vrLib.readLibraryFile(okUp.entry.binFile, { asText: false });
+      assert.strictEqual(vrRead.ok, true);
+      assert.strictEqual(vrRead.sizeBytes, 384 * 1024);
+      assert.strictEqual(vrRead.bytes[0], validPcx384[0]);
+      assert.strictEqual(vrRead.bytes[384 * 1024 - 1], validPcx384[384 * 1024 - 1]);
+    } finally {
+      fs.rmSync(vrTmpDir, { recursive: true, force: true });
+    }
+
+    // 30d. Virtual Read inline stock registration UI elements exist
+    const html30 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(html30.includes('id="wizVrMissingCard"'));
+    assert.ok(html30.includes('id="wizVrBinInput"'));
+    assert.ok(html30.includes('id="wizVrXdfInput"'));
+    assert.ok(html30.includes('id="wizVrSizeCheckLine"'));
+    assert.ok(html30.includes('id="wizVrSubmitBtn"'));
+  }
+
+  // Suite 31: Strictly Read-Only K-Line Service Scanner Safety & Classification
+  console.log('31. Testing Read-Only K-Line Service Scanner (Zero Write/Erase SIDs + ACK/NRC/EMPTY)...');
+  {
+    const probes = WebKline.buildReadOnlyKlineScanProbes();
+    assert.ok(Array.isArray(probes) && probes.length >= 30, 'Expected >= 30 read-only K-Line probes');
+
+    // SAFETY INVARIANT: ZERO destructive/write/erase/flash SIDs allowed anywhere in scanner!
+    const FORBIDDEN_WRITE_SIDS = new Set([0x2E, 0x31, 0x34, 0x36, 0x37, 0x3D, 0x60]);
+    for (const p of probes) {
+      assert.ok(Array.isArray(p.frame) && p.frame.length >= 4, `Malformed probe ${p.name}`);
+      const sid = p.frame[2];
+      assert.strictEqual(FORBIDDEN_WRITE_SIDS.has(sid), false, `FORBIDDEN write/erase SID 0x${sid.toString(16)} found in ${p.name}`);
+      const expChk = Obd.hondaChecksum(p.frame.slice(0, -1));
+      assert.strictEqual(p.frame[p.frame.length - 1], expChk, `Invalid Honda checksum on probe ${p.name}`);
+    }
+
+    // Mock PCX 160 K1ZP-T71 responses: ACK on 71 00 (real capture) & 71 11, NRC 7F on 10 03, EMPTY on everything else
+    let pending31 = [];
+    let waiter31 = null;
+    let closed31 = false;
+    function push31(bytes) {
+      const u8 = Uint8Array.from(bytes);
+      if (waiter31) {
+        const r = waiter31;
+        waiter31 = null;
+        r({ value: u8, done: false });
+      } else {
+        pending31.push(u8);
+      }
+    }
+    const mockScanPort = {
+      getInfo: () => ({ usbVendorId: 0x0403, usbProductId: 0x6001 }),
+      setSignals: async () => {},
+      open: async () => {},
+      close: async () => { closed31 = true; },
+      readable: {
+        getReader: () => ({
+          read: () => {
+            if (pending31.length) return Promise.resolve({ value: pending31.shift(), done: false });
+            if (closed31) return Promise.resolve({ value: undefined, done: true });
+            return new Promise((resolve) => { waiter31 = resolve; });
+          },
+          cancel: async () => {
+            closed31 = true;
+            if (waiter31) {
+              const r = waiter31;
+              waiter31 = null;
+              r({ value: undefined, done: true });
+            }
+          },
+          releaseLock: () => {}
+        })
+      },
+      writable: {
+        getWriter: () => ({
+          write: async (txArr) => {
+            const tx = Array.from(txArr);
+            let reply = [];
+            if (tx[0] === 0x72 && tx[2] === 0x00 && tx[3] === 0xF0) {
+              reply = [0x02, 0x04, 0x00, 0xFA];
+            } else if (tx[0] === 0x72 && tx[2] === 0x71 && tx[3] === 0x00) {
+              reply = [0x02, 0x0F, 0x71, 0x00, 0x01, 0x05, 0x04, 0x0D, 0x01, 0xEE, 0x00, 0x00, 0x00, 0x00, 0x78];
+            } else if (tx[0] === 0x72 && tx[2] === 0x71 && tx[3] === 0x11) {
+              reply = [0x02, 0x19, 0x71, 0x11, 0x00, 0x00, 0x1A, 0x00, 0x22, 0x80, 0x7A, 0x4C, 0x91, 0x63, 0xFF, 0xFF, 0x81, 0x00, 0x00, 0x00, 0x58, 0x52, 0x27, 0x6D, 0x30];
+            } else if (tx[0] === 0x72 && tx[2] === 0x10 && tx[3] === 0x03) {
+              const nrc = [0x02, 0x06, 0x7F, 0x10, 0x11];
+              nrc.push(Obd.hondaChecksum(nrc));
+              reply = nrc;
+            }
+            push31([...tx, ...reply]);
+          },
+          releaseLock: () => {}
+        })
+      }
+    };
+
+    const sess31 = WebKline.createWebKlineSession({
+      serialApi: { requestPort: async () => mockScanPort, getPorts: async () => [mockScanPort] }
+    });
+    await sess31.attachPort(mockScanPort, { alreadyOpen: true });
+    const scanRes = await sess31.scanKlineServices();
+    await sess31.detachPortKeepOpen();
+
+    assert.strictEqual(scanRes.ok, true);
+    assert.strictEqual(scanRes.ecmidHex, '01 05 04 0D 01');
+    assert.strictEqual(scanRes.ackCount, 2);
+    assert.strictEqual(scanRes.nrcCount, 1);
+    assert.strictEqual(scanRes.emptyCount, probes.length - 3);
+    assert.ok(scanRes.reportText.includes('01 05 04 0D 01'));
+    assert.ok(scanRes.reportText.includes('NRC_7F'));
+
+    const html31 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(html31.includes('id="wizKlineScanBtn"'));
+    assert.ok(html31.includes('id="wizKlineScanPanel"'));
+    assert.ok(html31.includes('id="wizKlineScanCopyBtn"'));
+    assert.ok(html31.includes('id="wizReadKlineScanBtn"'));
+    assert.ok(html31.includes('id="rrMethodDirectBtn"'));
+    assert.ok(html31.includes('id="rrMethodVrBtn"'));
+  }
+
+  // Suite 32: Admin-Only Simulated Read & Admin-Only Simulated Live Telemetry Isolation
+  console.log('32. Testing Admin-Only Simulated Read & Simulated Live Telemetry Isolation...');
+  {
+    const css32 = fs.readFileSync(path.resolve(__dirname, '../src/ui/styles.css'), 'utf8');
+    assert.ok(css32.includes('.admin-only') && css32.includes('body.is-admin .admin-only'));
+
+    const html32 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(html32.includes('class="btn sm admin-only admin-sim-btn" id="topbarAdminSimLiveBtn"'));
+    assert.ok(html32.includes('class="btn admin-only admin-sim-btn" id="useDemoModeBtn"'));
+    assert.ok(html32.includes('class="btn sm admin-only admin-sim-btn" id="meAdminSimLiveBtn"'));
+    assert.ok(html32.includes('class="seg-btn admin-only" id="rrMethodSimBtn"'));
+    assert.ok(html32.includes('id="rrSimModelSelect"'));
+
+    const app32 = fs.readFileSync(path.resolve(__dirname, '../src/ui/app.js'), 'utf8');
+    assert.ok(app32.includes("document.body.classList.toggle('is-admin', isAdmin)"));
+    assert.ok(app32.includes('if (!window.__PND_IS_ADMIN__)'));
+
+    const me32 = fs.readFileSync(path.resolve(__dirname, '../src/ui/mapEditor.js'), 'utf8');
+    assert.ok(me32.includes('async function runAdminSimulatedRead()'));
+    assert.ok(me32.includes('window.__PND_IS_ADMIN__'));
+  }
+
+  // Suite 33: Pro 2D Log Heatmap Engine (RPM x TPS), Top Issues Ranking, +/-5% Safe Clamping & CSV Export
+  console.log('33. Testing LogGridEngine 2D Heatmap (RPM x TPS), Top Issues, Clamping & CSV Export...');
+  {
+    const LogGrid = require('../src/core/logGridEngine');
+    const sess = LogGrid.createLogGridSession({ targetAfr: 13.2, minSamples: 3, maxStepPct: 5 });
+
+    // Invalid / engine-off samples must be ignored cleanly
+    assert.strictEqual(sess.recordSample({ rpm: 0, throttle: 0 }).recorded, false);
+    assert.strictEqual(sess.recordSample({ rpm: NaN, throttle: 20 }).recorded, false);
+
+    // Record 4 Lean samples at 4000 RPM x 40% TPS (AFR 15.2 -> must clamp to +5.0% max!)
+    for (let i = 0; i < 4; i++) {
+      const r = sess.recordSample({ rpm: 4020, throttle: 39.5, afr: 15.2, injectorMs: 4.5, timing: 24, coolant: 86 });
+      assert.strictEqual(r.recorded, true);
+    }
+    // Record 4 Rich samples at 7000 RPM x 85% TPS (AFR 11.8 -> negative suggestion clamped within -5%)
+    for (let i = 0; i < 4; i++) {
+      sess.recordSample({ rpm: 7050, throttle: 84, afr: 11.8, injectorMs: 8.2, timing: 32, coolant: 90 });
+    }
+    // Record 4 Stoich/Target samples at 2000 RPM x 10% TPS (AFR 13.2 -> status 'ok')
+    for (let i = 0; i < 4; i++) {
+      sess.recordSample({ rpm: 2010, throttle: 10, afr: 13.2, injectorMs: 2.4, timing: 16, coolant: 84 });
+    }
+    // Record 4 Narrowband O2 samples at 5000 RPM x 30% TPS (0.15V = Lean)
+    for (let i = 0; i < 4; i++) {
+      sess.recordSample({ rpm: 5000, throttle: 30, o2Voltage: 0.15, injectorMs: 5.1, timing: 28 });
+    }
+
+    const stats = sess.getStats();
+    assert.strictEqual(stats.totalSamples, 16);
+    assert.strictEqual(stats.coveredCells, 4);
+    assert.strictEqual(stats.leanCells, 2);
+    assert.strictEqual(stats.richCells, 1);
+    assert.strictEqual(stats.okCells, 1);
+
+    const issues = sess.getTopTuningIssues(10);
+    assert.strictEqual(issues.length, 3);
+    assert.strictEqual(issues[0].kind, 'lean');
+    assert.ok(issues[0].suggestPct > 0 && issues[0].suggestPct <= 5.0, 'Lean suggestion clamped within +5%');
+
+    const sugs = sess.buildTuningSuggestions();
+    assert.strictEqual(sugs.length, 3);
+    for (const s of sugs) {
+      assert.ok(Math.abs(s.pctDelta) <= 5.0, 'All tuning suggestions MUST be clamped within +/-5%');
+    }
+
+    const csv = sess.exportGridCsv('suggest');
+    assert.ok(csv.startsWith('\uFEFFRPM \\ TPS (%)'));
+    assert.ok(csv.includes('+5.0%'));
+
+    // UI elements present in Graph Log tab
+    const html33 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(html33.includes('id="logGridCard"'));
+    assert.ok(html33.includes('id="logGridTableWrap"'));
+    assert.ok(html33.includes('id="logGridIssuesList"'));
+    assert.ok(html33.includes('id="logGridSendTuneBtn"'));
+    assert.ok(html33.includes('id="logGridSyncXdfBtn"'));
+    assert.ok(html33.includes('id="logGridTargetAfr"'));
+  }
+
+  // Suite 34: Live Presence Tracker (Web + Desktop .exe HWID Enrichment, Online/Idle/Prune & Admin UI)
+  console.log('34. Testing PresenceTracker (Web + Desktop HWID Online/Idle/Prune, Kick & Admin UI)...');
+  {
+    const Presence = require('../src/server/presenceTracker');
+    const pt = Presence.createPresenceTracker({ onlineMs: 35000, idleMs: 95000 });
+    const t0 = 1700000000000;
+
+    // Web user heartbeat with connected PCX 160 ECU
+    const hbWeb = pt.heartbeat({
+      platform: 'web',
+      userId: 'usr_101',
+      sessionKey: 'tok_aaa',
+      username: 'shop_ek',
+      displayName: 'ช่างเอก บางใหญ่',
+      role: 'member',
+      activeTab: 'tune',
+      ecuStatus: 'connected',
+      ecuModel: 'Honda PCX 160',
+      ecuPartCode: 'K1ZP-T71',
+      ip: '192.168.1.50',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0'
+    }, { nowMs: t0 });
+    assert.strictEqual(hbWeb.ok, true);
+
+    // Desktop .exe heartbeat matched against HWID key customer record
+    const hbDesk = pt.heartbeat({
+      platform: 'desktop',
+      hwid: 'PND-8DAA-0CC5-6879-8732',
+      appVersion: '1.4.0',
+      activeTab: 'logger',
+      ecuStatus: 'idle',
+      ip: '127.0.0.1'
+    }, { nowMs: t0 });
+    assert.strictEqual(hbDesk.ok, true);
+
+    // Invalid Desktop HWID rejected
+    assert.strictEqual(pt.heartbeat({ platform: 'desktop', hwid: 'BAD-HWID' }, { nowMs: t0 }).ok, false);
+
+    const snapOnline = pt.listOnline({
+      nowMs: t0 + 5000,
+      hwidKeys: [{ hwid: 'PND-8DAA-0CC5-6879-8732', customer: 'เจ้าของร้าน ProNaluedon', isLifetime: true }]
+    });
+    assert.strictEqual(snapOnline.totalCount, 2);
+    assert.strictEqual(snapOnline.onlineCount, 2);
+    assert.strictEqual(snapOnline.webCount, 1);
+    assert.strictEqual(snapOnline.desktopCount, 1);
+    assert.strictEqual(snapOnline.ecuConnectedCount, 1);
+    assert.strictEqual(snapOnline.byUserId['usr_101'].presenceState, 'online');
+    assert.strictEqual(snapOnline.byUserId['usr_101'].ecuPartCode, 'K1ZP-T71');
+    const deskRec = snapOnline.clients.find((c) => c.platform === 'desktop');
+    assert.strictEqual(deskRec.displayName, 'เจ้าของร้าน ProNaluedon');
+    assert.strictEqual(deskRec.planLabel, '★ ถาวร');
+
+    // After 50s -> transitions to 'idle'; after 110s -> pruned automatically
+    const snapIdle = pt.listOnline({ nowMs: t0 + 50000 });
+    assert.strictEqual(snapIdle.onlineCount, 0);
+    assert.strictEqual(snapIdle.idleCount, 2);
+    assert.strictEqual(snapIdle.byUserId['usr_101'].presenceState, 'idle');
+
+    // Kick removes user immediately
+    assert.strictEqual(pt.removeByUserId('usr_101'), 1);
+    assert.strictEqual(pt.listOnline({ nowMs: t0 + 50000 }).totalCount, 1);
+    assert.strictEqual(pt.listOnline({ nowMs: t0 + 110000 }).totalCount, 0);
+
+    // Admin UI & server endpoints exist
+    const adminHtml34 = fs.readFileSync(path.resolve(__dirname, '../src/ui/admin.html'), 'utf8');
+    assert.ok(adminHtml34.includes('id="liveOnlineCard"'));
+    assert.ok(adminHtml34.includes('id="liveOnlineGrid"'));
+    assert.ok(adminHtml34.includes('/api/admin/presence'));
+    const srv34 = fs.readFileSync(path.resolve(__dirname, '../server.js'), 'utf8');
+    assert.ok(srv34.includes('/api/presence/heartbeat'));
+    assert.ok(srv34.includes('/api/admin/presence'));
   }
 
   console.log('ALL TESTS PASSED!');

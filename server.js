@@ -8,6 +8,13 @@ const ReleaseConfig = require('./src/core/releaseConfig');
 const WebAuth = require('./src/server/webAuth');
 const EcmLibrary = require('./src/server/ecmLibrary');
 const AdminExtras = require('./src/server/adminExtras');
+const PresenceTracker = require('./src/server/presenceTracker');
+let FtdiFlasher = null;
+try {
+  FtdiFlasher = require('./src/main/ftdiFlasher');
+} catch (_) {
+  FtdiFlasher = null;
+}
 
 let koffi = null;
 let PassThruMsg = null;
@@ -40,6 +47,7 @@ const adminExtras = AdminExtras.createAdminExtras({
   keysHistoryPath: path.join(ROOT_DIR, 'private-keys', 'hwid-keys.json'),
   announcementsPath: path.join(ROOT_DIR, 'data', 'announcements.json')
 });
+const presenceTracker = PresenceTracker.createPresenceTracker();
 
 function findLatestReleaseArtifact(rx) {
   try {
@@ -511,8 +519,71 @@ const server = http.createServer(async (req, res) => {
     const platform = urlObj.searchParams.get('platform') || 'web';
     const hwid = urlObj.searchParams.get('hwid') || '';
     const username = (sess && sess.valid && sess.user && sess.user.username) ? sess.user.username : '';
+    if (platform === 'desktop' && hwid) {
+      presenceTracker.heartbeat({
+        platform: 'desktop',
+        hwid,
+        ip: getClientIp(req),
+        userAgent: req.headers['user-agent'] || ''
+      });
+    }
     res.setHeader('Access-Control-Allow-Origin', '*');
     return sendJson(res, 200, adminExtras.getActiveAnnouncementsForClient({ platform, username, hwid }));
+  }
+
+  // Live Presence Heartbeat (Web authenticated users + Desktop .exe HWID clients)
+  if (pathname === '/api/presence/heartbeat' && req.method === 'POST') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    const body = await readJsonBody(req);
+    const ip = getClientIp(req);
+    const userAgent = req.headers['user-agent'] || '';
+    const sess = getReqSession(req);
+    if (sess && sess.valid && sess.user && body.platform !== 'desktop') {
+      const tok = getReqSessionToken(req);
+      const sessShort = tok ? tok.slice(0, 12) : 'web';
+      const r = presenceTracker.heartbeat({
+        platform: 'web',
+        userId: sess.user.id,
+        sessionKey: sessShort,
+        username: sess.user.username,
+        displayName: sess.user.displayName,
+        role: sess.user.role,
+        activeTab: body.activeTab,
+        ecuStatus: body.ecuStatus,
+        ecuModel: body.ecuModel,
+        ecuPartCode: body.ecuPartCode,
+        appVersion: body.appVersion || ReleaseConfig.APP_VERSION,
+        ip,
+        userAgent
+      });
+      return sendJson(res, r.ok ? 200 : 400, { ok: r.ok });
+    }
+    if (body.platform === 'desktop' && body.hwid) {
+      const r = presenceTracker.heartbeat({
+        platform: 'desktop',
+        hwid: body.hwid,
+        displayName: body.displayName || '',
+        activeTab: body.activeTab,
+        ecuStatus: body.ecuStatus,
+        ecuModel: body.ecuModel,
+        ecuPartCode: body.ecuPartCode,
+        appVersion: body.appVersion || '',
+        ip,
+        userAgent
+      });
+      return sendJson(res, r.ok ? 200 : 400, { ok: r.ok });
+    }
+    return sendJson(res, 401, { ok: false, error: 'unauthorized_heartbeat' });
+  }
+
+  if (pathname === '/api/presence/leave' && req.method === 'POST') {
+    const sess = getReqSession(req);
+    if (sess && sess.valid && sess.user) {
+      const tok = getReqSessionToken(req);
+      const sessShort = tok ? tok.slice(0, 12) : 'web';
+      presenceTracker.removeClient(`web:${sess.user.id}:${sessShort}`);
+    }
+    return sendJson(res, 200, { ok: true });
   }
 
   // Public Web Authentication Routes (accessible locally and over public tunnel)
@@ -554,7 +625,12 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (pathname === '/api/auth/logout' && req.method === 'POST') {
-    webAuth.logoutToken(getReqSessionToken(req));
+    const sessBefore = getReqSession(req);
+    const tokBefore = getReqSessionToken(req);
+    if (sessBefore && sessBefore.valid && sessBefore.user) {
+      presenceTracker.removeClient(`web:${sessBefore.user.id}:${tokBefore ? tokBefore.slice(0, 12) : 'web'}`);
+    }
+    webAuth.logoutToken(tokBefore);
     const clearCookie = WebAuth.buildSessionCookie('', { maxAgeSec: 0, isHttps: isHttpsReq(req) });
     return sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearCookie });
   }
@@ -655,7 +731,12 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/api/admin/users/kick' && req.method === 'POST') {
       const body = await readJsonBody(req);
       const resKick = webAuth.kickUserSessions(body.id);
+      if (resKick && resKick.ok) presenceTracker.removeByUserId(body.id);
       return sendJson(res, resKick.ok ? 200 : 400, resKick);
+    }
+    if (pathname === '/api/admin/presence' && req.method === 'GET') {
+      const hk = adminExtras.listHwidKeys();
+      return sendJson(res, 200, presenceTracker.listOnline({ hwidKeys: (hk && hk.keys) || [] }));
     }
     if (pathname === '/api/admin/users/delete' && req.method === 'POST') {
       const body = await readJsonBody(req);
@@ -780,6 +861,80 @@ const server = http.createServer(async (req, res) => {
   // API Routes
   if (pathname === '/api/ports' && req.method === 'GET') {
     return sendJson(res, 200, await listSerialPorts());
+  }
+  if (pathname === '/api/ecu/hondaecu/status' && req.method === 'GET') {
+    if (!FtdiFlasher) {
+      return sendJson(res, 200, {
+        ok: true,
+        bridgeAvailable: false,
+        hondaEcu: { found: false, recommendedPath: '', candidates: [], pythonPath: null },
+        ftdi: { dllLoaded: false, devices: [] }
+      });
+    }
+    try {
+      const hondaEcu = await FtdiFlasher.detectHondaEcuTool();
+      let ftdi = { dllLoaded: false, devices: [] };
+      try {
+        ftdi = FtdiFlasher.discoverFtdiDevices();
+      } catch (_) {}
+      return sendJson(res, 200, {
+        ok: true,
+        bridgeAvailable: true,
+        hondaEcu,
+        ftdi
+      });
+    } catch (err) {
+      return sendJson(res, 200, {
+        ok: false,
+        bridgeAvailable: false,
+        hondaEcu: { found: false, recommendedPath: '', candidates: [], pythonPath: null },
+        ftdi: { dllLoaded: false, devices: [] },
+        error: err.message
+      });
+    }
+  }
+  if (pathname === '/api/ecu/hondaecu/read' && req.method === 'POST') {
+    if (!FtdiFlasher) {
+      return sendJson(res, 503, { ok: false, error: 'โหมด Local HondaECU Bridge ไม่พร้อมใช้งานบนเซิร์ฟเวอร์นี้' });
+    }
+    const body = await readJsonBody(req);
+    const detected = await FtdiFlasher.detectHondaEcuTool().catch(() => ({ found: false, recommendedPath: '' }));
+    const requestedTool = String(body.toolPath || '').trim();
+    // Only allow detected HondaECU path or a valid existing HondaECU.exe/HondaECU.py filename
+    const safeToolPath = (requestedTool && /(?:^|[\\/])HondaECU\.(?:exe|py)$/i.test(requestedTool) && fs.existsSync(requestedTool))
+      ? requestedTool
+      : (detected.recommendedPath || '');
+    if (!safeToolPath) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: 'ยังไม่พบไฟล์ HondaECU.exe หรือ HondaECU.py บนเครื่องเซิร์ฟเวอร์ กรุณาติดตั้ง HondaECU ก่อนใช้โหมด Local Bridge'
+      });
+    }
+    const romSizeKb = Math.max(48, Math.min(512, Number(body.romSizeKb) || 64));
+    const deviceIndex = Math.max(0, Number(body.deviceIndex) || 0);
+    const dumpDir = path.join(ROOT_DIR, 'data', 'hondaecu-dumps');
+    try {
+      fs.mkdirSync(dumpDir, { recursive: true });
+    } catch (_) {}
+    const outFile = path.join(dumpDir, `web_bridge_read_${romSizeKb}kb_${Date.now()}.bin`);
+    const logs = [];
+    try {
+      const readRes = await FtdiFlasher.runHondaEcuCli(
+        {
+          toolPath: safeToolPath,
+          action: 'read',
+          romSizeKb,
+          deviceIndex,
+          outputPath: outFile
+        },
+        (p) => {
+          if (p && p.message) logs.push(p.message);
+        }
+      );
+      return sendJson(res, readRes && readRes.ok ? 200 : 400, Object.assign({}, readRes, { logs }));
+    } catch (err) {
+      return sendJson(res, 500, { ok: false, error: err.message, logs });
+    }
   }
   if (pathname === '/api/elm-wifi/connect' && req.method === 'POST') {
     const body = await readJsonBody(req);

@@ -91,5 +91,6 @@ contextBridge.exposeInMainWorld('ecuAPI', {
   },
 
   fetchAnnouncements: () => ipcRenderer.invoke('announcements:fetch'),
+  sendPresenceHeartbeat: (payload) => ipcRenderer.invoke('presence:heartbeat', payload),
   openExternalUrl: (url) => ipcRenderer.invoke('system:openExternal', url)
 });

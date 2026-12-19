@@ -308,6 +308,203 @@
       z-index: 200;
     }
     .toast.show { opacity: 1; }
+    /* ==================== Live Online Presence Dashboard ==================== */
+    .live-card {
+      background: linear-gradient(155deg, rgba(6, 78, 59, 0.28) 0%, rgba(15, 23, 42, 0.94) 52%, rgba(17, 24, 39, 0.96) 100%);
+      border: 1px solid rgba(16, 185, 129, 0.36);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+    }
+    .live-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .live-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .live-pulse {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: #10B981;
+      box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      animation: livePulse 1.8s infinite;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    @keyframes livePulse {
+      0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.72); }
+      70% { box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+    .live-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--line);
+      color: #E2E8F0;
+    }
+    .live-pill.is-online { border-color: rgba(16, 185, 129, 0.5); color: #6EE7B7; background: rgba(16, 185, 129, 0.14); }
+    .live-pill.is-web { border-color: rgba(56, 189, 248, 0.45); color: #7DD3FC; }
+    .live-pill.is-desk { border-color: rgba(168, 85, 247, 0.45); color: #D8B4FE; }
+    .live-pill.is-ecu { border-color: rgba(34, 197, 94, 0.55); color: #86EFAC; background: rgba(34, 197, 94, 0.14); }
+    .live-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+      gap: 12px;
+    }
+    .live-user-card {
+      position: relative;
+      display: grid;
+      gap: 9px;
+      padding: 13px 14px;
+      border-radius: 14px;
+      background: rgba(11, 18, 32, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      transition: border-color 0.15s ease, transform 0.12s ease;
+    }
+    .live-user-card:hover {
+      border-color: rgba(16, 185, 129, 0.55);
+      transform: translateY(-1px);
+    }
+    .live-user-card.is-online {
+      border-left: 3.5px solid #10B981;
+    }
+    .live-user-card.is-idle {
+      border-left: 3.5px solid #F59E0B;
+      opacity: 0.88;
+    }
+    .live-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .live-avatar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .live-avatar {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #1E293B, #0F172A);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Prompt', sans-serif;
+      font-weight: 700;
+      font-size: 15px;
+      color: #F8FAFC;
+      flex-shrink: 0;
+    }
+    .live-avatar .dot {
+      position: absolute;
+      right: -3px;
+      bottom: -3px;
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      border: 2px solid #0B1220;
+    }
+    .live-avatar .dot.online { background: #10B981; }
+    .live-avatar .dot.idle { background: #F59E0B; }
+    .live-name-col { min-width: 0; }
+    .live-name {
+      font-weight: 700;
+      font-size: 13.5px;
+      color: #F8FAFC;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .live-sub {
+      font-size: 11.5px;
+      color: var(--mute);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .live-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .live-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(30, 41, 59, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      color: #CBD5E1;
+    }
+    .live-tag.is-tab { color: #93C5FD; border-color: rgba(59, 130, 246, 0.35); background: rgba(30, 58, 138, 0.26); }
+    .live-tag.is-ecu-on { color: #6EE7B7; border-color: rgba(16, 185, 129, 0.45); background: rgba(6, 78, 59, 0.36); }
+    .live-tag.is-sim { color: #E9D5FF; border-color: rgba(168, 85, 247, 0.45); background: rgba(88, 28, 135, 0.32); }
+    .live-card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid rgba(148, 163, 184, 0.12);
+      font-size: 11px;
+      color: var(--mute);
+    }
+    .live-empty {
+      padding: 20px;
+      text-align: center;
+      border-radius: 12px;
+      border: 1px dashed rgba(148, 163, 184, 0.28);
+      color: var(--mute);
+      font-size: 13px;
+    }
+    .pres-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+    .pres-dot.online { background: #10B981; box-shadow: 0 0 6px rgba(16, 185, 129, 0.8); }
+    .pres-dot.idle { background: #F59E0B; }
+    .pres-dot.offline { background: #475569; }
+    .pres-mini {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      margin-top: 2px;
+      color: var(--mute);
+    }
+    .pres-mini.is-online { color: #6EE7B7; }
+    .pres-mini.is-idle { color: #FCD34D; }
     @media (max-width: 900px) {
       .kpi-grid, .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
@@ -352,10 +549,33 @@
 
     <!-- TAB 1: WEB USERS -->
     <div id="adminTabUsers" class="admin-pane active">
+    <!-- LIVE ONLINE USERS MONITOR (Web + Desktop .exe) -->
+    <section class="card live-card" id="liveOnlineCard">
+      <div class="live-head">
+        <div>
+          <div class="live-title-row">
+            <span class="live-pulse" aria-hidden="true"></span>
+            <h2 style="margin:0; font-size:17px;">กำลังใช้งานตอนนี้ (Live Online)</h2>
+            <span class="live-pill is-online" id="liveCountTotal">0 คนออนไลน์</span>
+            <span class="live-pill is-web" id="liveCountWeb">🌐 เว็บ 0</span>
+            <span class="live-pill is-desk" id="liveCountDesk">💻 .exe 0</span>
+            <span class="live-pill is-ecu" id="liveCountEcu">🔌 ต่อกล่อง ECU 0</span>
+          </div>
+          <div style="font-size:12px; color:var(--mute); margin-top:4px;">แสดงสถานะสดของทั้งผู้ใช้งานหน้าเว็บและโปรแกรม Windows (.exe) — อัปเดตอัตโนมัติทุก 5 วินาที <span class="mono" id="liveUpdatedAt"></span></div>
+        </div>
+        <div class="row">
+          <button type="button" class="btn sm ok" id="refreshPresenceBtn">รีเฟรชสถานะสด</button>
+        </div>
+      </div>
+      <div class="live-grid" id="liveOnlineGrid">
+        <div class="live-empty">กำลังตรวจสอบผู้ใช้งานที่กำลังออนไลน์...</div>
+      </div>
+    </section>
+
     <section class="kpi-grid">
       <div class="kpi-card"><span>ผู้ใช้ทั้งหมด</span><strong id="kpiTotal">0</strong></div>
-      <div class="kpi-card"><span>สิทธิ์ใช้งานปกติ</span><strong id="kpiActive" style="color:var(--ok);">0</strong></div>
-      <div class="kpi-card"><span>เครื่องที่ล็อกอินอยู่ตอนนี้</span><strong id="kpiSessions" style="color:#38BDF8;">0</strong></div>
+      <div class="kpi-card"><span>ออนไลน์ตอนนี้ (สด)</span><strong id="kpiActive" style="color:var(--ok);">0</strong></div>
+      <div class="kpi-card"><span>เซสชันเว็บที่ล็อกอินอยู่</span><strong id="kpiSessions" style="color:#38BDF8;">0</strong></div>
       <div class="kpi-card"><span>หมดอายุ / ปิดใช้งาน</span><strong id="kpiExpired" style="color:var(--warn);">0</strong></div>
     </section>
 
@@ -705,6 +925,102 @@
     (function () {
       const $ = (id) => document.getElementById(id);
       let allUsers = [];
+      let presenceState = { totalCount: 0, onlineCount: 0, webCount: 0, desktopCount: 0, ecuConnectedCount: 0, clients: [], byUserId: {} };
+
+      function fmtAgoSec(sec) {
+        const s = Math.max(0, Number(sec) || 0);
+        if (s < 5) return 'เมื่อสักครู่';
+        if (s < 60) return `${s} วิที่แล้ว`;
+        const m = Math.floor(s / 60);
+        if (m < 60) return `${m} นาทีที่แล้ว`;
+        return `${Math.floor(m / 60)} ชม.ที่แล้ว`;
+      }
+
+      function fmtDurationSec(sec) {
+        const s = Math.max(0, Number(sec) || 0);
+        if (s < 60) return `${s} วิ`;
+        const m = Math.floor(s / 60);
+        if (m < 60) return `${m} นาที`;
+        return `${Math.floor(m / 60)} ชม. ${m % 60} น.`;
+      }
+
+      function renderLivePresence() {
+        const p = presenceState || { clients: [], byUserId: {} };
+        const clients = Array.isArray(p.clients) ? p.clients : [];
+        if ($('liveCountTotal')) $('liveCountTotal').textContent = `${p.totalCount || 0} คนกำลังใช้งาน`;
+        if ($('liveCountWeb')) $('liveCountWeb').textContent = `🌐 เว็บ ${p.webCount || 0}`;
+        if ($('liveCountDesk')) $('liveCountDesk').textContent = `💻 .exe ${p.desktopCount || 0}`;
+        if ($('liveCountEcu')) $('liveCountEcu').textContent = `🔌 ต่อกล่อง ECU ${p.ecuConnectedCount || 0}`;
+        if ($('liveUpdatedAt')) $('liveUpdatedAt').textContent = `• อัปเดต ${new Date().toLocaleTimeString('th-TH', { hour12: false })}`;
+        if ($('kpiActive')) $('kpiActive').textContent = String(p.totalCount || 0);
+
+        const grid = $('liveOnlineGrid');
+        if (!grid) return;
+        if (!clients.length) {
+          grid.innerHTML = '<div class="live-empty" style="grid-column:1 / -1;">ยังไม่มีผู้ใช้งานออนไลน์ในขณะนี้ (เมื่อมีคนเปิดหน้าเว็บหรือโปรแกรม .exe ระบบจะแสดงทันทีอัตโนมัติ)</div>';
+          return;
+        }
+
+        grid.innerHTML = clients.map((c) => {
+          const isOnline = c.presenceState === 'online';
+          const isDesk = c.platform === 'desktop';
+          const initial = String(c.displayName || c.username || '?').trim().charAt(0).toUpperCase() || '?';
+          const stateBadge = isOnline
+            ? '<span class="st-pill st-active">● กำลังใช้งาน</span>'
+            : '<span class="st-pill st-expiring_soon">● พักหน้าจอ</span>';
+          const platTag = isDesk
+            ? `<span class="live-tag">💻 โปรแกรม .exe${c.appVersion ? ` v${esc(c.appVersion)}` : ''}</span>`
+            : `<span class="live-tag">🌐 ${esc(c.deviceLabel || 'เว็บ')}</span>`;
+          const tabTag = `<span class="live-tag is-tab">📍 ${esc(c.tabLabelTh || c.activeTab || 'หน้าปัดดูค่าสด')}</span>`;
+          let ecuTag = '<span class="live-tag">⚪ ยังไม่ต่อสายรถ</span>';
+          if (c.ecuStatus === 'connected') {
+            const bikeTxt = [c.ecuModel, c.ecuPartCode].filter(Boolean).join(' • ') || 'ต่อสาย ECU แล้ว';
+            ecuTag = `<span class="live-tag is-ecu-on">🔌 ${esc(bikeTxt)}</span>`;
+          } else if (c.ecuStatus === 'sim') {
+            ecuTag = '<span class="live-tag is-sim">🧪 โหมดจำลอง (Admin)</span>';
+          }
+          const subTxt = isDesk
+            ? `${esc(c.hwid)}${c.planLabel ? ` • ${esc(c.planLabel)}` : ''}`
+            : `@${esc(c.username)}${c.role === 'admin' ? ' • ★ Admin' : ' • Member'}`;
+          const kickBtn = (!isDesk && c.userId)
+            ? `<button type="button" class="btn sm danger" data-live-kick="${esc(c.userId)}" title="เตะผู้ใช้นี้ออกจากระบบทันที">เตะออก</button>`
+            : '';
+
+          return `
+            <div class="live-user-card ${isOnline ? 'is-online' : 'is-idle'}">
+              <div class="live-card-top">
+                <div class="live-avatar-wrap">
+                  <div class="live-avatar">${esc(initial)}<span class="dot ${isOnline ? 'online' : 'idle'}"></span></div>
+                  <div class="live-name-col">
+                    <div class="live-name">${esc(c.displayName || c.username)}</div>
+                    <div class="live-sub mono">${subTxt}</div>
+                  </div>
+                </div>
+                ${stateBadge}
+              </div>
+              <div class="live-tags">
+                ${platTag}
+                ${tabTag}
+                ${ecuTag}
+              </div>
+              <div class="live-card-foot">
+                <span class="mono">IP: ${esc(c.ip || '-')} • ออนไลน์ ${fmtDurationSec(c.durationSec)} (${fmtAgoSec(c.ageSec)})</span>
+                ${kickBtn}
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      async function loadPresence(silent = true) {
+        const res = await api('/api/admin/presence', { method: 'GET' });
+        if (res && res.ok) {
+          presenceState = res;
+          renderLivePresence();
+          if (allUsers.length) renderUsers();
+          if (!silent) showToast(`อัปเดตสถานะสดแล้ว: ออนไลน์ ${res.totalCount || 0} คน`);
+        }
+      }
       let allHwidKeys = [];
       let allAnnouncements = [];
       let lastGeneratedHwidKey = '';
@@ -794,7 +1110,7 @@
         $('userCountLbl').textContent = String(allUsers.length);
         $('tabBadgeUsers').textContent = String(allUsers.length);
         $('kpiTotal').textContent = String(allUsers.length);
-        $('kpiActive').textContent = String(allUsers.filter((u) => u.status === 'active' || u.status === 'expiring_soon').length);
+        $('kpiActive').textContent = String((presenceState && presenceState.totalCount) || 0);
         $('kpiSessions').textContent = String(allUsers.reduce((acc, u) => acc + (u.activeSessionCount || 0), 0));
         $('kpiExpired').textContent = String(allUsers.filter((u) => u.status === 'expired' || u.status === 'disabled').length);
 
@@ -804,15 +1120,23 @@
           expired: 'หมดอายุ',
           disabled: 'ปิดใช้งาน'
         };
+        const presMap = (presenceState && presenceState.byUserId) || {};
 
         $('usersTbody').innerHTML = filtered.map((u) => {
           const planText = u.isLifetime
             ? '★ ถาวร (Lifetime)'
             : `${u.months || '-'} เดือน • ${fmtDate(u.expiresAt)} (${u.daysRemaining} วัน)`;
           const lastLogin = u.lastLoginAt ? `${fmtDate(u.lastLoginAt)} (${esc(u.lastLoginIp || '-')})` : 'ยังไม่เคยล็อกอิน';
+          const lp = presMap[u.id] || null;
+          const liveHtml = lp
+            ? `<div class="pres-mini is-${esc(lp.presenceState)}"><span class="pres-dot ${esc(lp.presenceState)}"></span>${lp.presenceState === 'online' ? 'ออนไลน์' : 'พักหน้าจอ'} • ${esc(lp.tabLabelTh || lp.activeTab)}${lp.ecuStatus === 'connected' ? ` • 🔌 ${esc(lp.ecuPartCode || lp.ecuModel || 'ECU')}` : ''}</div>`
+            : '<div class="pres-mini"><span class="pres-dot offline"></span>ออฟไลน์</div>';
           return `
             <tr>
-              <td><strong class="mono">${esc(u.username)}</strong></td>
+              <td>
+                <strong class="mono">${esc(u.username)}</strong>
+                ${liveHtml}
+              </td>
               <td>
                 <div>${esc(u.displayName)}</div>
                 ${u.note ? `<div style="font-size:11.5px; color:var(--mute);">${esc(u.note)}</div>` : ''}
@@ -1299,9 +1623,39 @@
         }
       });
 
+      $('refreshPresenceBtn').addEventListener('click', () => loadPresence(false));
+      $('liveOnlineGrid').addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-live-kick]');
+        if (!btn) return;
+        const uid = btn.dataset.liveKick;
+        const res = await api('/api/admin/users/kick', { method: 'POST', body: JSON.stringify({ id: uid }) });
+        if (res && res.ok) {
+          showToast(`เตะออกจากระบบแล้ว ${res.kickedCount || 0} เครื่อง`);
+          await Promise.all([loadPresence(true), loadUsers()]);
+        }
+      });
+
+      // Keep admin's own session visible as online while viewing /admin
+      function sendAdminSelfPresence() {
+        fetch('/api/presence/heartbeat', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ platform: 'web', activeTab: 'admin', ecuStatus: 'idle' })
+        }).catch(() => {});
+      }
+
+      sendAdminSelfPresence();
       loadUsers();
+      loadPresence(true);
       loadHwidKeys();
       loadAnnouncements();
+
+      setInterval(() => {
+        if (document.visibilityState === 'hidden') return;
+        sendAdminSelfPresence();
+        loadPresence(true);
+      }, 5000);
     }());
   </script>
 </body>

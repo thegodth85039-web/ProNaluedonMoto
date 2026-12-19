@@ -7,7 +7,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const APP_VERSION = '1.4.0';
+  const APP_VERSION = '1.5.0';
   const PRODUCT_NAME = 'ProNaluedon Moto';
   const GITHUB_OWNER = 'thegodth85039-web';
   const GITHUB_REPO = 'ProNaluedonMoto';
@@ -39,6 +39,18 @@
   }
 
   const CHANGELOGS = [
+    {
+      version: '1.5.0',
+      date: '2026-12-19',
+      title: 'จับคู่ ECM ID 111 รุ่นแม่นยำ 100% + ตารางกราฟ Log 2D แบบ TunerPro + ดูด ROM จริง & VR + มอนิเตอร์ผู้ใช้งานออนไลน์สด',
+      items: [
+        'แก้การถอดรหัส ECM ID 5 ไบต์ (Offset 4..8) และเชื่อมฐานข้อมูล Honda 111 รุ่นแบบ Exact Match 100% แสดงทุกรุ่นที่รหัสตรงกัน ไม่มีค่าเดาหรือค่าสุ่ม พร้อมแผง Debug ตรวจ TX/RX + Checksum',
+        'เพิ่มการเชื่อมต่อสายจูน FTDI ครั้งเดียวใช้งานได้ทั่วทั้งโปรแกรม/เว็บ พร้อมระบบดูด ROM จริงผ่าน Honda K-Line (Keihin), โหมด Virtual Read (VR) จากคลัง ECM Library, ระบบอัปโหลดเข้าคลังอัตโนมัติ และตัวสแกนโปรโตคอล K-Line แบบ Read-Only',
+        'เพิ่มตาราง Log 2D Heatmap (RPM × TPS) สไตล์ TunerPro ในหน้า "กราฟ Log" แสดงคำแนะนำจุดที่ควรเพิ่ม/ลดน้ำมัน, ค่า AFR, เวลาฉีด, องศาไฟ, จำนวน Hit พร้อมส่งคำแนะนำไปปรับในหน้า Tuning Pro ในคลิกเดียว (จำกัด ±5%) และส่งออก CSV',
+        'เพิ่มระบบแสดงสถานะผู้ใช้งานออนไลน์สด (Live Online Presence) ทั้งหน้าเว็บและโปรแกรม Desktop .exe ในหน้าผู้ดูแลระบบ (/admin) พร้อมหน้าที่กำลังเปิด, รุ่นรถที่ต่อสายอยู่ และปุ่มเตะออก (Kick)',
+        'แยกโหมดจำลองค่าสดและดูดจำลองไว้สำหรับผู้ดูแลระบบ (Admin) เท่านั้น เพื่อไม่ให้ปะปนกับข้อมูลรถจริงของผู้ใช้งานทั่วไป'
+      ]
+    },
     {
       version: '1.4.0',
       date: '2026-12-19',

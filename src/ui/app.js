@@ -364,7 +364,10 @@
       if ($('pageTitle')) $('pageTitle').textContent = meta.title;
       if ($('pageSub')) $('pageSub').textContent = meta.sub;
     }
-    if (tabId === 'logger') renderLiveChart();
+    if (tabId === 'logger') {
+      renderLiveChart();
+      if (typeof renderLogGridUI === 'function') renderLogGridUI();
+    }
     if (tabId === 'tune') {
       try { window.dispatchEvent(new CustomEvent('tune:activated')); } catch (_) {}
     }
@@ -372,6 +375,7 @@
     if (tabId === 'settings' && window.ecuAPI && window.ecuAPI.isDesktop && typeof scanLiveFtdiDevices === 'function') {
       scanLiveFtdiDevices();
     }
+    if (typeof sendClientPresenceNow === 'function') sendClientPresenceNow();
   }
 
   // ---------- Vehicle Identity Rendering ----------
@@ -594,6 +598,7 @@
     renderConnectedEcuBanner();
     renderKlineTableInspector();
     renderSportHud();
+    if (typeof refreshTopbarIdentityLabel === 'function') refreshTopbarIdentityLabel();
   }
 
   function clearTelemetryDisplay() {
@@ -1216,6 +1221,14 @@
     state.history.push(sample);
     if (state.history.length > 300) state.history.shift();
 
+    if (state.connMode !== 'disconnected' && state.connMode !== 'demo') {
+      const nowSample = Date.now();
+      if (!Array.isArray(state.sampleTimestamps)) state.sampleTimestamps = [];
+      state.sampleTimestamps.push(nowSample);
+      if (state.sampleTimestamps.length > 60) state.sampleTimestamps.shift();
+      if (typeof updateSignalRateBadge === 'function') updateSignalRateBadge();
+    }
+
     if (state.recording) {
       state.recordedRows.push(sample);
       $('logRowCount').textContent = String(state.recordedRows.length);
@@ -1263,15 +1276,20 @@
     renderPerformanceUI();
     renderSportHud();
 
+    if (typeof feedSampleToLogGrid === 'function') {
+      feedSampleToLogGrid(sample);
+    }
+
     if (state.activeTab === 'logger') {
       renderLiveChart();
     }
 
     try {
       const isReal = state.connMode !== 'disconnected' && state.connMode !== 'demo';
-      if (isReal) {
+      const isAdminSim = state.connMode === 'demo' && Boolean(window.__PND_IS_ADMIN__) && Boolean(sample && sample._isAdminSim);
+      if (isReal || isAdminSim) {
         window.dispatchEvent(new CustomEvent('ecu:telemetry', {
-          detail: Object.assign({}, sample, { _isRealHardware: true })
+          detail: Object.assign({}, sample, { _isRealHardware: isReal, _isAdminSim: isAdminSim })
         }));
       }
     } catch (_) {}
@@ -1937,11 +1955,106 @@
   }
 
   // ---------- Hardware Transports & Real Mode 09 Query ----------
+  const SAVED_SERIAL_KEY = 'pnd_saved_serial_port_v1';
+  let autoReconnectTimer = null;
+
+  function getSavedSerialMeta() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(SAVED_SERIAL_KEY) || 'null');
+      return (parsed && typeof parsed === 'object') ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveSerialMeta(port) {
+    try {
+      const info = (port && typeof port.getInfo === 'function') ? port.getInfo() : {};
+      localStorage.setItem(SAVED_SERIAL_KEY, JSON.stringify({
+        usbVendorId: info.usbVendorId || 0,
+        usbProductId: info.usbProductId || 0,
+        obdProtocol: state.obdProtocol || 'obd2-auto',
+        serialMode: state.serialMode || '',
+        savedAt: Date.now()
+      }));
+    } catch (_) {}
+  }
+
+  function getSignalRateHz() {
+    const arr = Array.isArray(state.sampleTimestamps) ? state.sampleTimestamps : [];
+    const cutoff = Date.now() - 3000;
+    while (arr.length && arr[0] < cutoff) arr.shift();
+    if (!arr.length) return 0;
+    return Math.round((arr.length / 3) * 10) / 10;
+  }
+
+  function updateSignalRateBadge() {
+    const rateEl = $('connRateBadge');
+    if (!rateEl) return;
+    const isReal = state.connMode !== 'disconnected' && state.connMode !== 'demo';
+    if (!isReal) {
+      rateEl.textContent = '';
+      rateEl.classList.add('hidden');
+      return;
+    }
+    const hz = getSignalRateHz();
+    if (hz > 0) {
+      rateEl.textContent = `${hz.toFixed(1)} Hz`;
+      rateEl.classList.remove('hidden');
+    } else {
+      rateEl.textContent = '0 Hz';
+      rateEl.classList.remove('hidden');
+    }
+  }
+
+  function refreshTopbarIdentityLabel() {
+    if (state.connMode === 'disconnected' || state.connMode === 'demo') return;
+    const meta = state.ftdiLiveMeta || {};
+    const dec = meta.ecuIdDecoded || {};
+    const lkp = meta.ecuLookup || {};
+    if (lkp.known) {
+      const code = lkp.partNumber || lkp.ecuCode || '';
+      const shortModel = String(lkp.model || '').replace(/^Honda\s+/i, '');
+      const lbl = shortModel && code ? `${shortModel} • ${code}` : (shortModel || code);
+      if (lbl && $('connStatusText')) $('connStatusText').textContent = lbl;
+    } else if (dec.valid && dec.ecmidHex) {
+      if ($('connStatusText')) $('connStatusText').textContent = `ECMID ${dec.ecmidHex}`;
+    }
+  }
+
   function setConnStatus(mode, text, dotCls) {
     state.connMode = mode;
     $('connStatusText').textContent = text;
     const isActive = dotCls === 'live' || dotCls === 'sim';
-    $('connStatusDot').className = 'd' + (isActive ? ' live' : (dotCls === 'warn' ? ' warn' : ''));
+    const dotClass = isActive ? ' live' : (dotCls === 'warn' ? ' warn' : (dotCls === 'bad' ? ' bad' : ''));
+    $('connStatusDot').className = 'd' + dotClass;
+    const pill = $('connStatusPill');
+    if (pill) {
+      pill.classList.toggle('is-live', isActive);
+      pill.classList.toggle('is-warn', dotCls === 'warn');
+      pill.classList.toggle('is-bad', dotCls === 'bad');
+    }
+    const qBtn = $('quickConnectBtn');
+    if (qBtn) {
+      const isReal = mode !== 'disconnected' && mode !== 'demo';
+      if (isReal) {
+        qBtn.textContent = 'ตัดการเชื่อมต่อ';
+        qBtn.classList.remove('p');
+        qBtn.title = 'ตัดการเชื่อมต่อสายจูนทั้งหมด';
+      } else if (state.autoReconnectWanted) {
+        qBtn.textContent = 'ยกเลิกต่ออัตโนมัติ';
+        qBtn.classList.remove('p');
+        qBtn.title = 'หยุดรอการต่อสายอัตโนมัติ';
+      } else {
+        qBtn.textContent = 'เชื่อมต่อสาย';
+        qBtn.classList.add('p');
+        qBtn.title = 'เชื่อมสายทีเดียวใช้ได้ทั้งเว็บ (ค่าสด • DTC • Live Trace • ดูดไฟล์)';
+      }
+    }
+    if (mode === 'disconnected') {
+      state.sampleTimestamps = [];
+    }
+    updateSignalRateBadge();
     $('scenarioPills').classList.toggle('hidden', mode !== 'demo');
     if ($('disconnectedHintBanner')) {
       $('disconnectedHintBanner').classList.toggle('hidden', mode !== 'disconnected');
@@ -1954,14 +2067,61 @@
     if (typeof syncWakeLock === 'function') syncWakeLock();
     try {
       const isReal = mode !== 'disconnected' && mode !== 'demo';
-      window.dispatchEvent(new CustomEvent('ecu:conn', { detail: { connected: isReal, mode } }));
+      window.dispatchEvent(new CustomEvent('ecu:conn', {
+        detail: {
+          connected: isReal,
+          isAdminSim: mode === 'demo' && Boolean(window.__PND_IS_ADMIN__),
+          mode,
+          serialMode: state.serialMode || null,
+          statusText: text,
+          dotCls: dotCls || ''
+        }
+      }));
     } catch (_) {}
+    updateAdminSimLiveButtonsUI();
+    if (typeof sendClientPresenceNow === 'function') sendClientPresenceNow();
+  }
+
+  function updateAdminSimLiveButtonsUI() {
+    const isDemo = state.connMode === 'demo' && Boolean(window.__PND_IS_ADMIN__);
+    const topBtn = $('topbarAdminSimLiveBtn');
+    const setBtn = $('useDemoModeBtn');
+    const meBtn = $('meAdminSimLiveBtn');
+    if (topBtn) {
+      topBtn.classList.toggle('is-active', isDemo);
+      topBtn.textContent = isDemo ? '⏹ หยุดจำลองค่าสด' : '🧪 จำลองค่าสด';
+    }
+    if (setBtn) {
+      setBtn.classList.toggle('is-active', isDemo);
+      setBtn.textContent = isDemo ? '⏹ หยุดโหมดจำลองค่าสด (Admin)' : '🧪 เปิดโหมดจำลองค่าสด (Admin)';
+    }
+    if (meBtn) {
+      meBtn.classList.toggle('is-active', isDemo);
+      meBtn.textContent = isDemo ? '⏹ หยุดจำลองค่าสด' : '🧪 จำลองค่าสด';
+    }
   }
 
   async function enableDemoMode() {
-    // Disabled in real usage mode: display real ECU data only (no simulated/fake values)
-    showToast('ปิดโหมดจำลองในโหมดใช้งานจริง — แสดงเฉพาะค่าจริงจากกล่อง ECU เท่านั้น');
-    return;
+    if (!window.__PND_IS_ADMIN__) {
+      showToast('โหมดจำลองเปิดใช้งานได้เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น');
+      return;
+    }
+    if (state.connMode === 'demo') {
+      await disconnectHardware(true);
+      updateAdminSimLiveButtonsUI();
+      showToast('ปิดโหมดจำลองค่าสด (Admin) แล้ว');
+      return;
+    }
+    await disconnectHardware(false);
+    simulator.setVehicleType('motorcycle');
+    state.connMode = 'demo';
+    state.liveRunning = true;
+    state.supportedFields = null;
+    setConnStatus('demo', '🧪 จำลองค่าสด (Admin Test)', 'warn');
+    const step0 = Object.assign(simulator.step(), { _isRealHardware: false, _isAdminSim: true });
+    applyTelemetrySample(step0);
+    updateAdminSimLiveButtonsUI();
+    showToast('เปิดโหมดจำลองค่าสด (Admin Test) แล้ว — แสดงเฉพาะผู้ดูแลระบบ');
   }
 
   function sleep(ms) {
@@ -2002,7 +2162,7 @@
     });
   }
 
-  async function closeSerialPortOnly() {
+  async function releaseSerialLocksKeepPortOpen() {
     state.serialPumpRunning = false;
     if (state.serialRxWaiter) {
       try { state.serialRxWaiter(); } catch (_) {}
@@ -2017,6 +2177,10 @@
       try { state.serialWriter.releaseLock(); } catch (_) {}
       state.serialWriter = null;
     }
+  }
+
+  async function closeSerialPortOnly() {
+    await releaseSerialLocksKeepPortOpen();
     if (state.serialPort) {
       try { await state.serialPort.close(); } catch (_) {}
       state.serialPort = null;
@@ -2246,7 +2410,14 @@
     }
   }
 
-  async function disconnectHardware(resetToDisconnected = false) {
+  async function disconnectHardware(resetToDisconnected = false, { keepAutoReconnect = false } = {}) {
+    if (!keepAutoReconnect) {
+      state.autoReconnectWanted = false;
+      if (autoReconnectTimer) {
+        clearTimeout(autoReconnectTimer);
+        autoReconnectTimer = null;
+      }
+    }
     if (window.ecuAPI && typeof window.ecuAPI.ftdiLiveStop === 'function') {
       try { await window.ecuAPI.ftdiLiveStop(); } catch (_) {}
     }
@@ -2449,25 +2620,32 @@
     }
   }
 
-  async function connectElmSerial() {
+  async function connectElmSerial({ preselectedPort = null, silent = false } = {}) {
+    if (state.pollingBusy || state.exclusiveSerialBusy) return false;
     state.pollingBusy = true;
     try {
       if (!('serial' in navigator)) {
-        showToast('เบราว์เซอร์นี้ไม่รองรับการเชื่อมต่อสาย USB (บน Mac กรุณาเปิดลิงก์นี้ด้วย Google Chrome หรือ Microsoft Edge)', 'warn');
-        return;
+        if (!silent) showToast('เบราว์เซอร์นี้ไม่รองรับการเชื่อมต่อสาย USB (กรุณาเปิดด้วย Google Chrome หรือ Microsoft Edge)', 'warn');
+        return false;
       }
-      await disconnectHardware(false);
-      state.obdProtocol = $('obdProtocolSelect') ? $('obdProtocolSelect').value : 'obd2-auto';
+      await disconnectHardware(false, { keepAutoReconnect: true });
+      const savedMeta = getSavedSerialMeta();
+      state.obdProtocol = $('obdProtocolSelect') ? $('obdProtocolSelect').value : ((savedMeta && savedMeta.obdProtocol) || 'obd2-auto');
       const baudPref = $('serialBaudSelect') ? $('serialBaudSelect').value : 'auto';
-      const chosenCom = $('comPortSelect').value;
-      await window.ecuAPI.setPreferredSerialPort(chosenCom || null);
+      const chosenCom = $('comPortSelect') ? $('comPortSelect').value : '';
+      if (window.ecuAPI && typeof window.ecuAPI.setPreferredSerialPort === 'function') {
+        await window.ecuAPI.setPreferredSerialPort(chosenCom || null);
+      }
 
-      const port = await navigator.serial.requestPort();
+      setConnStatus('disconnected', 'กำลังเชื่อมต่อสายจูน...', 'warn');
+      const port = preselectedPort || await navigator.serial.requestPort();
       const info = typeof port.getInfo === 'function' ? port.getInfo() : {};
       appendSerialLog(`เลือกพอร์ตแล้ว (VID=${info.usbVendorId ? '0x' + info.usbVendorId.toString(16) : '-'}, PID=${info.usbProductId ? '0x' + info.usbProductId.toString(16) : '-'})`);
 
       if (state.obdProtocol === 'honda-kline-raw') {
         const res = await tryInitHondaKlineRaw(port);
+        saveSerialMeta(port);
+        state.autoReconnectWanted = true;
         if (!res.ok) {
           setConnStatus('elm-serial', 'จับคู่สาย K-Line แล้ว (รอ ECU)', 'warn');
           state.serialMode = 'honda-kline-raw';
@@ -2475,20 +2653,41 @@
           state.vehicleId.protocol = 'Honda K-Line Direct 10400 baud (ยังไม่ได้รับข้อมูลจาก ECU)';
           state.vehicleId.rawLog = state.serialLogLines.slice(-15).join('\n');
           renderVehicleIdentity();
-          if ($('ecuDetails')) $('ecuDetails').open = true;
-          if ($('rawIdLog')) $('rawIdLog').classList.remove('hidden');
-          showToast('เปิดสาย K-Line แล้วแต่กล่อง ECU ยังไม่ตอบกลับ — เช็กเปิดสวิตช์กุญแจ ON / ไฟเลี้ยง 12V และดู Log ในหน้าเชื่อมต่อ', 'warn');
-          return;
+          if (!silent) {
+            if ($('ecuDetails')) $('ecuDetails').open = true;
+            if ($('rawIdLog')) $('rawIdLog').classList.remove('hidden');
+            showToast('เปิดสาย K-Line แล้วแต่กล่อง ECU ยังไม่ตอบกลับ — เช็กเปิดสวิตช์กุญแจ ON / ไฟเลี้ยง 12V', 'warn');
+          }
+          return true;
         }
         state.pollLogBudget = 2;
         setConnStatus('elm-serial', `Honda K-Line ตรง (10400 • ${res.table})`, 'live');
         await readRealVehicleIdentity();
         applyTelemetrySample(res.firstSample);
-        showToast(`เชื่อมต่อ Honda K-Line (${res.table}) และเริ่มอ่านค่าสดแล้ว!`);
-        return;
+        showToast(silent ? 'ต่อสาย Honda K-Line อัตโนมัติสำเร็จ!' : `เชื่อมต่อ Honda K-Line (${res.table}) สำเร็จ — ใช้ได้ครบทุกหน้า!`);
+        return true;
       }
 
       const isElmHonda = state.obdProtocol === 'honda-kline';
+      // FTDI USB-UART cables (VID 0x0403) on Honda motorcycles: try Honda K-Line 10400 FIRST for instant <1s connect!
+      if (!isElmHonda && baudPref === 'auto' && info && Number(info.usbVendorId) === 0x0403) {
+        appendSerialLog('ตรวจพบสาย FTDI (VID=0x0403) — ลองปลุกสายจูนตรง Honda K-Line (10400 baud) ก่อนเพื่อเชื่อมต่อไว...');
+        const fastKlineRes = await tryInitHondaKlineRaw(port);
+        if (fastKlineRes.ok) {
+          state.obdProtocol = 'honda-kline-raw';
+          if ($('obdProtocolSelect')) $('obdProtocolSelect').value = 'honda-kline-raw';
+          saveSerialMeta(port);
+          state.autoReconnectWanted = true;
+          state.pollLogBudget = 2;
+          setConnStatus('elm-serial', `Honda K-Line ตรง (10400 • ${fastKlineRes.table})`, 'live');
+          await readRealVehicleIdentity();
+          applyTelemetrySample(fastKlineRes.firstSample);
+          showToast(silent ? 'ต่อสาย Honda K-Line อัตโนมัติสำเร็จ!' : `เชื่อมต่อ FTDI Honda K-Line (${fastKlineRes.table}) สำเร็จใน 1 วินาที!`);
+          return true;
+        }
+        appendSerialLog('ไม่ได้รับสัญญาณ Honda K-Line 10400 — สลับไปทดสอบหัวอ่าน ELM327...');
+      }
+
       const baudList = baudPref === 'auto' ? [38400, 115200, 9600, 500000] : [Number(baudPref) || 38400];
       const probe = await probeElmBaud(port, baudList);
 
@@ -2499,27 +2698,33 @@
           if (rawRes.ok) {
             state.obdProtocol = 'honda-kline-raw';
             if ($('obdProtocolSelect')) $('obdProtocolSelect').value = 'honda-kline-raw';
+            saveSerialMeta(port);
+            state.autoReconnectWanted = true;
             state.pollLogBudget = 2;
             setConnStatus('elm-serial', `Honda K-Line ตรง (10400 • ${rawRes.table})`, 'live');
             await readRealVehicleIdentity();
             applyTelemetrySample(rawRes.firstSample);
-            showToast(`ตรวจพบสายตรง Honda K-Line (${rawRes.table}) และอ่านค่าสดแล้ว!`);
-            return;
+            showToast(silent ? 'ต่อสาย Honda K-Line อัตโนมัติสำเร็จ!' : `ตรวจพบสายตรง Honda K-Line (${rawRes.table}) — ใช้ได้ครบทุกหน้า!`);
+            return true;
           }
         }
         await closeSerialPortOnly();
         state.vehicleId.protocol = 'เปิดพอร์ตได้ แต่ไม่ได้รับคำตอบจากหัวอ่าน/กล่อง ECU';
         state.vehicleId.rawLog = state.serialLogLines.slice(-15).join('\n');
         renderVehicleIdentity();
-        if ($('ecuDetails')) $('ecuDetails').open = true;
-        if ($('rawIdLog')) $('rawIdLog').classList.remove('hidden');
-        showToast('จับคู่สายได้แล้ว แต่ไม่ได้รับสัญญาณตอบกลับจากสาย/ECU — กรุณาเปิดสวิตช์กุญแจ ON และดู Serial TX/RX Log', 'warn');
-        setConnStatus('disconnected', 'ไม่ได้รับสัญญาณจากสายจูน', '');
-        return;
+        if (!silent) {
+          if ($('ecuDetails')) $('ecuDetails').open = true;
+          if ($('rawIdLog')) $('rawIdLog').classList.remove('hidden');
+          showToast('จับคู่สายได้แล้ว แต่ไม่ได้รับสัญญาณตอบกลับจากสาย/ECU — กรุณาเปิดสวิตช์กุญแจ ON', 'warn');
+        }
+        setConnStatus('disconnected', 'ไม่ได้รับสัญญาณจากสายจูน', 'bad');
+        return false;
       }
 
       state.serialMode = 'elm';
       state.serialBaud = probe.baud;
+      saveSerialMeta(port);
+      state.autoReconnectWanted = true;
       const initSeq = isElmHonda ? Obd.HONDA_KLINE_INIT_COMMANDS : Obd.ELM_INIT_COMMANDS;
       for (const initCmd of initSeq) {
         await sendElmSerialCommand(initCmd, 1800, true);
@@ -2552,16 +2757,24 @@
 
       if (!gotSample) {
         setConnStatus('elm-serial', `${label} (รอ ECU ตอบ)`, 'warn');
-        if ($('ecuDetails')) $('ecuDetails').open = true;
-        if ($('rawIdLog')) $('rawIdLog').classList.remove('hidden');
-        showToast('เชื่อมต่อหัวอ่านได้แล้ว แต่กล่อง ECU รถยังเงียบ — เช็กบิดกุญแจ ON / หรือสลับโปรโตคอลเป็น Honda 4-Pin K-Line', 'warn');
+        if (!silent) {
+          if ($('ecuDetails')) $('ecuDetails').open = true;
+          if ($('rawIdLog')) $('rawIdLog').classList.remove('hidden');
+          showToast('เชื่อมต่อหัวอ่านได้แล้ว แต่กล่อง ECU รถยังเงียบ — เช็กบิดกุญแจ ON', 'warn');
+        }
       } else {
-        showToast(`เชื่อมต่อ ${label} (${probe.baud} baud) และรับค่าจากรถแล้ว!`);
+        showToast(silent ? `ต่อสาย ${label} อัตโนมัติสำเร็จ!` : `เชื่อมต่อ ${label} (${probe.baud} baud) สำเร็จ — ใช้ได้ครบทุกหน้า!`);
       }
+      return true;
     } catch (err) {
+      if (/NotFoundError|AbortError/i.test(String(err && err.name))) {
+        setConnStatus('disconnected', 'ยังไม่เชื่อมต่อสายจูน', '');
+        return false;
+      }
       appendSerialLog(`ERR Connect: ${err.message}`);
-      showToast(`เชื่อมต่อสายไม่สำเร็จ: ${err.message}`, 'err');
-      await disconnectHardware(true);
+      if (!silent) showToast(`เชื่อมต่อสายไม่สำเร็จ: ${err.message}`, 'err');
+      await disconnectHardware(true, { keepAutoReconnect: Boolean(silent) });
+      return false;
     } finally {
       state.pollingBusy = false;
     }
@@ -2815,10 +3028,15 @@
 
   // ---------- Real Polling Loop (No fake fallback) ----------
   async function telemetryTick() {
-    if (!state.liveRunning || state.connMode === 'disconnected') return;
+    if (!state.liveRunning || state.connMode === 'disconnected' || state.exclusiveSerialBusy) return;
 
     if (state.connMode === 'demo') {
-      applyTelemetrySample(simulator.step());
+      if (!window.__PND_IS_ADMIN__) {
+        await disconnectHardware(true);
+        return;
+      }
+      const simSample = Object.assign(simulator.step(), { _isRealHardware: false, _isAdminSim: true });
+      applyTelemetrySample(simSample);
       return;
     }
 
@@ -2866,7 +3084,11 @@
         }
       } catch (err) {
         appendSerialLog(`ERR Poll: ${err.message}`);
-        showToast(`การอ่านค่าจากสายจูนขัดข้อง: ${err.message}`, 'err');
+        if (state.connMode === 'elm-serial' && /lost|disconnect|closed|framing|break|device/i.test(String(err.message || ''))) {
+          handleUnexpectedSerialDrop(err.message);
+        } else {
+          showToast(`การอ่านค่าจากสายจูนขัดข้อง: ${err.message}`, 'err');
+        }
       } finally {
         state.pollingBusy = false;
       }
@@ -2923,7 +3145,10 @@
     }
 
     if ($('hintConnectBtn')) {
-      $('hintConnectBtn').addEventListener('click', () => switchTab('settings'));
+      $('hintConnectBtn').addEventListener('click', () => {
+        if (window.UnifiedCableHub) window.UnifiedCableHub.connectOneClick();
+        else switchTab('settings');
+      });
     }
     if ($('hintDemoBtn')) {
       $('hintDemoBtn').addEventListener('click', enableDemoMode);
@@ -2941,7 +3166,13 @@
     }
 
     $('alertBellBtn').addEventListener('click', () => switchTab('settings'));
-    $('quickConnectBtn').addEventListener('click', () => switchTab('settings'));
+    $('quickConnectBtn').addEventListener('click', () => {
+      if (window.UnifiedCableHub) window.UnifiedCableHub.toggleQuickConnect();
+      else switchTab('settings');
+    });
+    if ($('connStatusPill')) {
+      $('connStatusPill').addEventListener('click', () => switchTab('settings'));
+    }
     $('ackAlertBtn').addEventListener('click', () => $('globalAlertBanner').classList.remove('show'));
 
     $('resetMinMaxBtn').addEventListener('click', () => {
@@ -3035,7 +3266,8 @@
     $('clearLogBtn').addEventListener('click', () => {
       state.recordedRows = [];
       $('logRowCount').textContent = '0';
-      showToast('ล้างข้อมูล Log ที่บันทึกไว้แล้ว');
+      if (typeof clearLogGridData === 'function') clearLogGridData(true);
+      showToast('ล้างข้อมูล Log และตาราง 2D ที่บันทึกไว้แล้ว');
     });
 
     $('exportCsvBtn').addEventListener('click', async () => {
@@ -3178,6 +3410,8 @@
     });
 
     $('useDemoModeBtn').addEventListener('click', enableDemoMode);
+    if ($('topbarAdminSimLiveBtn')) $('topbarAdminSimLiveBtn').addEventListener('click', enableDemoMode);
+    if ($('meAdminSimLiveBtn')) $('meAdminSimLiveBtn').addEventListener('click', enableDemoMode);
 
     $('refreshPortsBtn').addEventListener('click', refreshComPorts);
     $('connectElmSerialBtn').addEventListener('click', connectElmSerial);
@@ -4302,6 +4536,177 @@
     if ($('updModalGhBtn')) $('updModalGhBtn').addEventListener('click', openGh);
   }
 
+  // ---------- Unified Single-Cable Hub & Auto-Reconnect ----------
+  async function findAuthorizedSavedPort() {
+    if (!('serial' in navigator) || typeof navigator.serial.getPorts !== 'function') return null;
+    try {
+      const ports = await navigator.serial.getPorts();
+      if (!Array.isArray(ports) || !ports.length) return null;
+      const saved = getSavedSerialMeta();
+      if (saved && (saved.usbVendorId || saved.usbProductId)) {
+        const match = ports.find((p) => {
+          const info = typeof p.getInfo === 'function' ? p.getInfo() : {};
+          return Number(info.usbVendorId || 0) === Number(saved.usbVendorId || 0)
+            && Number(info.usbProductId || 0) === Number(saved.usbProductId || 0);
+        });
+        if (match) return match;
+      }
+      return ports.length === 1 ? ports[0] : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function scheduleSerialAutoReconnect(delayMs = 2500) {
+    if (!state.autoReconnectWanted) return;
+    if (autoReconnectTimer) clearTimeout(autoReconnectTimer);
+    autoReconnectTimer = setTimeout(async () => {
+      autoReconnectTimer = null;
+      if (!state.autoReconnectWanted || state.connMode !== 'disconnected' || state.exclusiveSerialBusy) return;
+      const port = await findAuthorizedSavedPort();
+      if (port) {
+        appendSerialLog('ตรวจพบสายที่บันทึกไว้ — กำลังต่อสายใหม่อัตโนมัติ...');
+        const ok = await connectElmSerial({ preselectedPort: port, silent: true });
+        if (!ok && state.autoReconnectWanted) scheduleSerialAutoReconnect(3500);
+      } else if (state.autoReconnectWanted) {
+        scheduleSerialAutoReconnect(3500);
+      }
+    }, delayMs);
+  }
+
+  async function handleUnexpectedSerialDrop(reason = '') {
+    if (state.connMode !== 'elm-serial' || state.exclusiveSerialBusy) return;
+    appendSerialLog(`สาย Serial หลุดการเชื่อมต่อ${reason ? ` (${reason})` : ''} — เปิดโหมดต่อสายใหม่อัตโนมัติ`);
+    state.autoReconnectWanted = true;
+    await disconnectHardware(false, { keepAutoReconnect: true });
+    setConnStatus('disconnected', 'สายหลุด — รอเสียบสายต่อใหม่อัตโนมัติ', 'bad');
+    showToast('สายจูนหลุด! เสียบสายกลับเข้าไป ระบบจะเชื่อมต่อให้อัตโนมัติ', 'warn');
+    scheduleSerialAutoReconnect(2000);
+  }
+
+  async function tryAutoConnectRememberedSerial() {
+    if (window.ecuAPI && window.ecuAPI.isDesktop) return false;
+    if (state.connMode !== 'disconnected' || state.pollingBusy) return false;
+    const saved = getSavedSerialMeta();
+    if (!saved) return false;
+    const port = await findAuthorizedSavedPort();
+    if (!port) return false;
+    appendSerialLog('พบสายที่เคยเชื่อมต่อไว้ — กำลังเชื่อมต่อให้อัตโนมัติ...');
+    return connectElmSerial({ preselectedPort: port, silent: true });
+  }
+
+  function initUnifiedCableHub() {
+    if ('serial' in navigator && typeof navigator.serial.addEventListener === 'function') {
+      navigator.serial.addEventListener('disconnect', (ev) => {
+        if (state.serialPort && (!ev.target || ev.target === state.serialPort)) {
+          handleUnexpectedSerialDrop('USB unplugged');
+        }
+      });
+      navigator.serial.addEventListener('connect', async (ev) => {
+        if (state.autoReconnectWanted && state.connMode === 'disconnected' && !state.exclusiveSerialBusy) {
+          const targetPort = ev.target || await findAuthorizedSavedPort();
+          if (targetPort) {
+            appendSerialLog('ตรวจพบสาย USB เสียบกลับเข้ามา — กำลังต่อสายอัตโนมัติ...');
+            setConnStatus('disconnected', 'พบสายแล้ว — กำลังต่อใหม่อัตโนมัติ...', 'warn');
+            const ok = await connectElmSerial({ preselectedPort: targetPort, silent: true });
+            if (!ok && state.autoReconnectWanted) scheduleSerialAutoReconnect(3000);
+          }
+        }
+      });
+    }
+
+    window.UnifiedCableHub = {
+      isConnected: () => state.connMode !== 'disconnected' && state.connMode !== 'demo',
+      getMode: () => state.connMode,
+      getSerialMode: () => state.serialMode || null,
+      getActivePort: () => state.serialPort || null,
+      getSignalHz: () => getSignalRateHz(),
+      getIdentity: () => ({
+        vehicleId: state.vehicleId,
+        ecuIdDecoded: (state.ftdiLiveMeta && state.ftdiLiveMeta.ecuIdDecoded) || null,
+        ecuLookup: (state.ftdiLiveMeta && state.ftdiLiveMeta.ecuLookup) || null
+      }),
+      connectOneClick: async ({ forcePicker = false } = {}) => {
+        if (window.ecuAPI && window.ecuAPI.isDesktop && typeof window.ecuAPI.ftdiDiscover === 'function') {
+          const det = await window.ecuAPI.ftdiDiscover().catch(() => null);
+          if (det && det.dllLoaded && Array.isArray(det.devices) && det.devices.length > 0) {
+            await connectFtdiLive();
+            return state.connMode === 'ftdi-live';
+          }
+        }
+        if ('serial' in navigator && typeof navigator.serial.requestPort === 'function') {
+          if (!forcePicker) {
+            const remembered = await findAuthorizedSavedPort();
+            if (remembered) {
+              const ok = await connectElmSerial({ preselectedPort: remembered, silent: false });
+              if (ok) return true;
+            }
+          }
+          return connectElmSerial({ preselectedPort: null, silent: false });
+        }
+        switchTab('settings');
+        showToast('อุปกรณ์นี้ไม่รองรับสาย USB Web Serial — เลือกเชื่อมต่อผ่าน Bluetooth ELM327 หรือ Wi-Fi ในหน้านี้แทน', 'warn');
+        return false;
+      },
+      disconnect: async () => {
+        await disconnectHardware(true, { keepAutoReconnect: false });
+        showToast('ตัดการเชื่อมต่อสายจูนแล้ว');
+        return true;
+      },
+      toggleQuickConnect: async () => {
+        if (state.connMode !== 'disconnected' && state.connMode !== 'demo') {
+          await window.UnifiedCableHub.disconnect();
+          return;
+        }
+        if (state.autoReconnectWanted) {
+          state.autoReconnectWanted = false;
+          if (autoReconnectTimer) { clearTimeout(autoReconnectTimer); autoReconnectTimer = null; }
+          setConnStatus('disconnected', 'ยังไม่เชื่อมต่อสายจูน', '');
+          showToast('ยกเลิกการรอต่อสายอัตโนมัติแล้ว');
+          return;
+        }
+        await window.UnifiedCableHub.connectOneClick();
+      },
+      withExclusiveSerialPort: async (fn) => {
+        if (typeof fn !== 'function') return null;
+        // Wait briefly if a live poll cycle is finishing
+        let wait = 0;
+        while (state.pollingBusy && wait < 25) {
+          await sleep(60);
+          wait += 1;
+        }
+        const hadOpenPort = Boolean(state.serialPort && state.serialPort.readable && state.serialPort.writable);
+        const portRef = state.serialPort;
+        state.exclusiveSerialBusy = true;
+        try {
+          if (hadOpenPort) {
+            await releaseSerialLocksKeepPortOpen();
+          }
+          return await fn(hadOpenPort ? portRef : null);
+        } finally {
+          if (hadOpenPort && portRef && portRef.readable && portRef.writable && state.serialPort === portRef) {
+            try {
+              startSerialReadPump(portRef);
+            } catch (_) {}
+          }
+          state.exclusiveSerialBusy = false;
+        }
+      },
+      adoptLiveIdentity: (ecuIdDecoded, ecuLookup) => {
+        if (ecuIdDecoded || ecuLookup) {
+          applyHondaEcuIdentity(ecuIdDecoded, ecuLookup, {
+            protocolLabel: state.vehicleId.protocol || 'Honda PGM-FI K-Line (Web Serial 10400)'
+          });
+        }
+      }
+    };
+
+    // Update live Hz indicator every 1s
+    setInterval(updateSignalRateBadge, 1000);
+    // Attempt silent auto-connect to remembered Web Serial cable after load
+    setTimeout(() => { tryAutoConnectRememberedSerial(); }, 1200);
+  }
+
   // ---------- Admin Broadcast Announcements Receiver (Desktop & Web) ----------
   const ANN_DISMISSED_KEY = 'pnd_dismissed_ann_v1';
   const ANN_SEEN_URGENT_KEY = 'pnd_seen_urgent_v1';
@@ -4508,8 +4913,15 @@
           pillEl.textContent = `${rolePrefix}${u.displayName || u.username} • ${planLbl}`;
           pillEl.classList.remove('hidden');
         }
+        const isAdmin = u.role === 'admin';
+        window.__PND_IS_ADMIN__ = isAdmin;
+        document.body.classList.toggle('is-admin', isAdmin);
+        updateAdminSimLiveButtonsUI();
+        try {
+          window.dispatchEvent(new CustomEvent('auth:role', { detail: { isAdmin, user: u } }));
+        } catch (_) {}
         if (adminBtn) {
-          adminBtn.classList.toggle('hidden', u.role !== 'admin');
+          adminBtn.classList.toggle('hidden', !isAdmin);
         }
         if (logoutBtn) {
           logoutBtn.classList.remove('hidden');
@@ -4528,6 +4940,375 @@
 
     syncMe();
     setInterval(syncMe, 60000);
+  }
+
+  // ---------- Pro 2D Log Heatmap Table (TunerPro-Style in Graph Log Tab) ----------
+  let logGridSession = null;
+  let logGridMode = 'suggest'; // 'suggest' | 'afr' | 'inj' | 'ign' | 'hits'
+  let logGridSelectedCell = null; // { row, col }
+  let logGridLastRenderMs = 0;
+
+  function logGridCellColor(mode, s, maxHits, targetAfr) {
+    if (!s || !s.hits) return { bg: '', fg: '' };
+    if (mode === 'suggest') {
+      if (s.suggestPct === null) return { bg: 'rgba(51, 65, 85, 0.55)', fg: '#cbd5e1' };
+      const p = s.suggestPct;
+      if (p >= 2.2) {
+        const t = Math.min(1, p / 5);
+        return { bg: `rgba(14, 165, 233, ${(0.28 + t * 0.48).toFixed(2)})`, fg: '#e0f2fe' };
+      }
+      if (p <= -2.2) {
+        const t = Math.min(1, Math.abs(p) / 5);
+        return { bg: `rgba(249, 115, 22, ${(0.28 + t * 0.50).toFixed(2)})`, fg: '#ffedd5' };
+      }
+      return { bg: 'rgba(16, 185, 129, 0.34)', fg: '#d1fae5' };
+    }
+    if (mode === 'afr') {
+      if (s.avgAfr === null) return { bg: 'rgba(51, 65, 85, 0.55)', fg: '#cbd5e1' };
+      const diff = s.avgAfr - targetAfr;
+      if (diff >= 0.4) {
+        const t = Math.min(1, diff / 2.2);
+        return { bg: `rgba(14, 165, 233, ${(0.28 + t * 0.48).toFixed(2)})`, fg: '#e0f2fe' };
+      }
+      if (diff <= -0.4) {
+        const t = Math.min(1, Math.abs(diff) / 2.2);
+        return { bg: `rgba(249, 115, 22, ${(0.28 + t * 0.50).toFixed(2)})`, fg: '#ffedd5' };
+      }
+      return { bg: 'rgba(16, 185, 129, 0.36)', fg: '#d1fae5' };
+    }
+    if (mode === 'inj') {
+      if (s.avgInj === null) return { bg: 'rgba(51, 65, 85, 0.55)', fg: '#cbd5e1' };
+      const t = Math.max(0, Math.min(1, s.avgInj / 12));
+      const hue = Math.round(185 - t * 155);
+      return { bg: `hsla(${hue}, 78%, 42%, 0.46)`, fg: '#f8fafc' };
+    }
+    if (mode === 'ign') {
+      if (s.avgIgn === null) return { bg: 'rgba(51, 65, 85, 0.55)', fg: '#cbd5e1' };
+      if (s.avgIgn >= 42) return { bg: 'rgba(239, 68, 68, 0.62)', fg: '#fee2e2' };
+      const t = Math.max(0, Math.min(1, (s.avgIgn - 5) / 35));
+      const hue = Math.round(215 - t * 165);
+      return { bg: `hsla(${hue}, 75%, 44%, 0.45)`, fg: '#f8fafc' };
+    }
+    // hits
+    const ratio = maxHits > 0 ? Math.min(1, s.hits / Math.max(5, maxHits)) : 0;
+    return { bg: `rgba(16, 185, 129, ${(0.18 + ratio * 0.60).toFixed(2)})`, fg: '#ecfdf5' };
+  }
+
+  function formatLogGridCellValue(mode, s) {
+    if (!s || !s.hits) return '·';
+    if (mode === 'suggest') {
+      if (s.suggestPct === null) return '—';
+      return `${s.suggestPct > 0 ? '+' : ''}${s.suggestPct.toFixed(1)}%`;
+    }
+    if (mode === 'afr') {
+      if (s.avgAfr !== null) return s.avgAfr.toFixed(1);
+      if (s.avgO2 !== null) return `${s.avgO2.toFixed(2)}V`;
+      return '—';
+    }
+    if (mode === 'inj') return s.avgInj !== null ? s.avgInj.toFixed(2) : '—';
+    if (mode === 'ign') return s.avgIgn !== null ? `${s.avgIgn.toFixed(1)}°` : '—';
+    return String(s.hits);
+  }
+
+  function renderLogGridCellDetail(r, c) {
+    const el = $('logGridCellDetail');
+    if (!el || !logGridSession) return;
+    const s = logGridSession.getCellSummary(r, c);
+    if (!s.hits) {
+      el.textContent = `ช่อง ${Math.round(s.rpm).toLocaleString()} RPM × ${Number(s.tps).toFixed(1)}% TPS — ยังไม่เคยวิ่งผ่านจุดนี้`;
+      return;
+    }
+    const parts = [
+      `📍 ${Math.round(s.rpm).toLocaleString()} RPM × ${Number(s.tps).toFixed(1)}% TPS`,
+      `เก็บได้ ${s.hits} ครั้ง`,
+      s.avgAfr !== null ? `AFR เฉลี่ย ${s.avgAfr.toFixed(2)}` : null,
+      s.avgO2 !== null ? `O2 ${s.avgO2.toFixed(3)}V` : null,
+      s.avgInj !== null ? `หัวฉีด ${s.avgInj.toFixed(2)} ms` : null,
+      s.avgDuty !== null ? `Duty ${s.avgDuty.toFixed(1)}%` : null,
+      s.avgIgn !== null ? `ไฟ ${s.avgIgn.toFixed(1)}°` : null,
+      s.avgEct !== null ? `หม้อน้ำ ${s.avgEct.toFixed(0)}°C` : null
+    ].filter(Boolean);
+    el.innerHTML = `<strong>${escapeHtmlSafe(s.verdictTh)}</strong> <span class="muted mono" style="margin-left:8px;">${escapeHtmlSafe(parts.join(' • '))}</span>`;
+  }
+
+  function renderLogGridUI() {
+    if (!logGridSession) return;
+    const wrap = $('logGridTableWrap');
+    if (!wrap) return;
+
+    const stats = logGridSession.getStats();
+    const targetAfr = logGridSession.getTargetAfr();
+    const livePos = logGridSession.getLastPos();
+
+    if ($('logGridAxisBadge')) $('logGridAxisBadge').textContent = stats.sourceLabel;
+    if ($('logGridSensorBadge')) $('logGridSensorBadge').textContent = stats.sensorNote;
+    if ($('lgKpiCov')) $('lgKpiCov').textContent = `${stats.coveragePct.toFixed(1)}% (${stats.coveredCells}/${stats.totalCells})`;
+    if ($('lgKpiSamples')) $('lgKpiSamples').textContent = stats.totalSamples.toLocaleString();
+    if ($('lgKpiLean')) $('lgKpiLean').textContent = `${stats.leanCells} ช่อง`;
+    if ($('lgKpiOk')) $('lgKpiOk').textContent = `${stats.okCells} ช่อง`;
+    if ($('lgKpiRich')) $('lgKpiRich').textContent = `${stats.richCells} ช่อง`;
+
+    const theadCols = logGridSession.tpsAxis.map((t) => `<th>${Number(t).toFixed(t % 1 === 0 ? 0 : 1)}%</th>`).join('');
+    let tbodyHtml = '';
+    for (let r = 0; r < logGridSession.rpmAxis.length; r++) {
+      const rpmLbl = Math.round(logGridSession.rpmAxis[r]).toLocaleString();
+      let rowCells = '';
+      for (let c = 0; c < logGridSession.tpsAxis.length; c++) {
+        const s = logGridSession.getCellSummary(r, c);
+        const col = logGridCellColor(logGridMode, s, stats.maxHits, targetAfr);
+        const valStr = formatLogGridCellValue(logGridMode, s);
+        const isLive = Boolean(livePos && livePos.row === r && livePos.col === c);
+        const isSel = Boolean(logGridSelectedCell && logGridSelectedCell.row === r && logGridSelectedCell.col === c);
+        const cls = [
+          'lg-cell',
+          !s.hits ? 'is-empty' : '',
+          s.status === 'low_hits' ? 'is-low' : '',
+          isLive ? 'is-live-cursor' : '',
+          isSel ? 'is-selected' : ''
+        ].filter(Boolean).join(' ');
+        const styleAttr = col.bg ? ` style="background:${col.bg};color:${col.fg};"` : '';
+        const hitTag = (s.hits > 0 && logGridMode !== 'hits') ? `<span class="lg-hit-tag">${s.hits}</span>` : '';
+        const tip = s.hits
+          ? `${rpmLbl} RPM × ${Number(logGridSession.tpsAxis[c]).toFixed(1)}% TPS | ${s.verdictTh} (${s.hits} ครั้ง)`
+          : `${rpmLbl} RPM × ${Number(logGridSession.tpsAxis[c]).toFixed(1)}% TPS | ยังไม่มีข้อมูล`;
+        rowCells += `<td class="${cls}" data-lg-r="${r}" data-lg-c="${c}" title="${escapeHtmlSafe(tip)}"${styleAttr}>${escapeHtmlSafe(valStr)}${hitTag}</td>`;
+      }
+      tbodyHtml += `<tr><th class="lg-row-hdr">${rpmLbl}</th>${rowCells}</tr>`;
+    }
+
+    wrap.innerHTML = `<table class="lg-table"><thead><tr><th class="lg-corner">RPM \\ TPS</th>${theadCols}</tr></thead><tbody>${tbodyHtml}</tbody></table>`;
+
+    if (logGridSelectedCell) {
+      renderLogGridCellDetail(logGridSelectedCell.row, logGridSelectedCell.col);
+    } else if (livePos) {
+      renderLogGridCellDetail(livePos.row, livePos.col);
+    }
+
+    // Top Issues Side Panel
+    const issues = logGridSession.getTopTuningIssues(12);
+    const sugCount = logGridSession.buildTuningSuggestions().length;
+    if ($('logGridIssueCount')) $('logGridIssueCount').textContent = `${issues.length} จุด`;
+    if ($('logGridSendTuneBtn')) {
+      $('logGridSendTuneBtn').disabled = sugCount === 0;
+      $('logGridSendTuneBtn').textContent = sugCount > 0
+        ? `📤 ส่งจุดแก้ ${sugCount} ช่องไปหน้าจูน (Tuning Pro)`
+        : '📤 ส่งจุดแก้ไปหน้าจูน (Tuning Pro)';
+    }
+    const listEl = $('logGridIssuesList');
+    if (listEl) {
+      if (!issues.length) {
+        listEl.innerHTML = '<div class="muted" style="font-size:12px; padding:12px; text-align:center;">ยังไม่มีจุดที่เพี้ยนเกินเกณฑ์ (ระบบจะชี้จุดอัตโนมัติเมื่อเก็บอย่างน้อย 3 ครั้ง/ช่อง)</div>';
+      } else {
+        listEl.innerHTML = issues.map((it) => {
+          const kCls = it.kind === 'rich' ? 'is-rich' : (it.kind === 'ign_warn' ? 'is-ign' : 'is-lean');
+          return `
+            <button type="button" class="lg-issue-item ${kCls}" data-lg-jump-r="${it.row}" data-lg-jump-c="${it.col}">
+              <div class="lg-issue-head">
+                <strong class="mono">${escapeHtmlSafe(it.title)}</strong>
+                <span class="lg-issue-badge ${kCls}">${escapeHtmlSafe(it.actionTh)}</span>
+              </div>
+              <div class="lg-issue-meta">${escapeHtmlSafe(it.detailTh)} • เก็บ ${it.hits} ครั้ง</div>
+            </button>
+          `;
+        }).join('');
+      }
+    }
+  }
+
+  function feedSampleToLogGrid(sample) {
+    if (!logGridSession || !sample) return;
+    const autoFeed = $('logGridAutoFeedChk') ? $('logGridAutoFeedChk').checked : true;
+    if (!autoFeed && !state.recording) return;
+    const isReal = state.connMode !== 'disconnected' && state.connMode !== 'demo';
+    const isAdminSim = state.connMode === 'demo' && Boolean(window.__PND_IS_ADMIN__) && Boolean(sample._isAdminSim);
+    if (!isReal && !isAdminSim) return;
+
+    const rec = logGridSession.recordSample(sample);
+    if (rec && rec.recorded && state.activeTab === 'logger') {
+      const now = Date.now();
+      if (now - logGridLastRenderMs >= 220) {
+        logGridLastRenderMs = now;
+        renderLogGridUI();
+      }
+    }
+  }
+
+  function clearLogGridData(silent = false) {
+    if (!logGridSession) return;
+    logGridSession.clear();
+    logGridSelectedCell = null;
+    if ($('logGridCellDetail')) {
+      $('logGridCellDetail').textContent = 'ล้างตาราง Log 2D แล้ว — บิดคันเร่งหรือเปิดจำลองค่าสดเพื่อเริ่มเก็บข้อมูลใหม่';
+    }
+    renderLogGridUI();
+    if (!silent) showToast('ล้างข้อมูลตาราง Log 2D แล้ว');
+  }
+
+  function initLogGridHeatmap() {
+    if (!window.LogGridEngine) return;
+    logGridSession = window.LogGridEngine.createLogGridSession({ targetAfr: 13.2 });
+    renderLogGridUI();
+
+    document.querySelectorAll('[data-logger-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = btn.dataset.loggerView || 'both';
+        document.querySelectorAll('[data-logger-view]').forEach((b) => b.classList.toggle('active', b === btn));
+        if ($('logLineChartCard')) $('logLineChartCard').classList.toggle('hidden', v === 'grid');
+        if ($('logGridCard')) $('logGridCard').classList.toggle('hidden', v === 'chart');
+        if (v !== 'grid') renderLiveChart();
+        if (v !== 'chart') renderLogGridUI();
+      });
+    });
+
+    document.querySelectorAll('[data-lg-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        logGridMode = btn.dataset.lgMode || 'suggest';
+        document.querySelectorAll('[data-lg-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+        renderLogGridUI();
+      });
+    });
+
+    if ($('logGridTargetAfr')) {
+      $('logGridTargetAfr').addEventListener('change', (e) => {
+        const v = logGridSession.setTargetAfr(e.target.value);
+        e.target.value = v.toFixed(1);
+        renderLogGridUI();
+      });
+    }
+
+    if ($('logGridClearBtn')) {
+      $('logGridClearBtn').addEventListener('click', () => clearLogGridData(false));
+    }
+
+    if ($('logGridSyncXdfBtn')) {
+      $('logGridSyncXdfBtn').addEventListener('click', () => {
+        window.dispatchEvent(new CustomEvent('loggrid:requestXdfAxes'));
+      });
+    }
+
+    window.addEventListener('tune:xdfAxesChanged', (ev) => {
+      const d = (ev && ev.detail) || {};
+      if (!Array.isArray(d.rpmAxis) || !Array.isArray(d.tpsAxis)) return;
+      const curTarget = logGridSession ? logGridSession.getTargetAfr() : 13.2;
+      logGridSession = window.LogGridEngine.createLogGridSession({
+        rpmAxis: d.rpmAxis,
+        tpsAxis: d.tpsAxis,
+        targetAfr: curTarget,
+        linkedTableId: d.tableId || null,
+        sourceLabel: `แกนจาก .xdf: ${d.tableName || 'Fuel Map'} (${d.rpmAxis.length}×${d.tpsAxis.length})`
+      });
+      logGridSelectedCell = null;
+      renderLogGridUI();
+      showToast(`ซิงก์แกนตาราง Log 2D ให้ตรงกับ "${d.tableName}" (${d.rpmAxis.length}×${d.tpsAxis.length}) แล้ว`);
+    });
+
+    if ($('logGridTableWrap')) {
+      $('logGridTableWrap').addEventListener('click', (e) => {
+        const td = e.target.closest('td[data-lg-r][data-lg-c]');
+        if (!td) return;
+        const r = Number(td.dataset.lgR);
+        const c = Number(td.dataset.lgC);
+        if (!Number.isInteger(r) || !Number.isInteger(c)) return;
+        logGridSelectedCell = { row: r, col: c };
+        renderLogGridUI();
+      });
+    }
+
+    if ($('logGridIssuesList')) {
+      $('logGridIssuesList').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-lg-jump-r][data-lg-jump-c]');
+        if (!btn) return;
+        const r = Number(btn.dataset.lgJumpR);
+        const c = Number(btn.dataset.lgJumpC);
+        logGridSelectedCell = { row: r, col: c };
+        renderLogGridUI();
+        const td = $('logGridTableWrap') && $('logGridTableWrap').querySelector(`td[data-lg-r="${r}"][data-lg-c="${c}"]`);
+        if (td && typeof td.scrollIntoView === 'function') {
+          td.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+        }
+      });
+    }
+
+    if ($('logGridExportCsvBtn')) {
+      $('logGridExportCsvBtn').addEventListener('click', async () => {
+        if (!logGridSession) return;
+        const csv = logGridSession.exportGridCsv(logGridMode);
+        const fileName = `pronaluedon_log_grid_${logGridMode}_${Date.now()}.csv`;
+        if (window.ecuAPI && typeof window.ecuAPI.saveFile === 'function') {
+          await window.ecuAPI.saveFile({ defaultPath: fileName, isText: true, text: csv });
+          showToast(`ส่งออกตาราง 2D เป็น ${fileName} เรียบร้อย`);
+        }
+      });
+    }
+
+    if ($('logGridSendTuneBtn')) {
+      $('logGridSendTuneBtn').addEventListener('click', () => {
+        if (!logGridSession) return;
+        const suggestions = logGridSession.buildTuningSuggestions();
+        if (!suggestions.length) {
+          showToast('ยังไม่มีช่องที่เก็บครบเกณฑ์ (อย่างน้อย 3 ครั้ง/ช่อง)', 'warn');
+          return;
+        }
+        switchTab('tune');
+        setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('loggrid:applySuggestions', {
+            detail: {
+              suggestions,
+              targetAfr: logGridSession.getTargetAfr(),
+              sourceLabel: logGridSession.sourceLabel
+            }
+          }));
+        }, 120);
+      });
+    }
+  }
+
+  // ---------- Live Presence Heartbeat Reporter (Web + Desktop .exe) ----------
+  let presenceTimer = null;
+  let lastPresenceSentAt = 0;
+
+  function buildPresencePayload() {
+    const isReal = state.connMode !== 'disconnected' && state.connMode !== 'demo';
+    const isSim = state.connMode === 'demo' && Boolean(window.__PND_IS_ADMIN__);
+    const lk = (state.ftdiLiveMeta && state.ftdiLiveMeta.ecuLookup) || null;
+    const ecuModel = isReal
+      ? ((lk && lk.known && lk.model) || (state.vehicleId && state.vehicleId.makeSummary && !/รอเชื่อมต่อ|ยังไม่เชื่อม/.test(state.vehicleId.makeSummary) ? state.vehicleId.makeSummary : ''))
+      : '';
+    const ecuPartCode = isReal
+      ? ((lk && lk.known && (lk.partCode || lk.ecuCode || lk.partNumber)) || (state.vehicleId && state.vehicleId.calId && state.vehicleId.calId !== '—' ? state.vehicleId.calId : ''))
+      : '';
+    return {
+      activeTab: state.activeTab || 'dashboard',
+      ecuStatus: isReal ? 'connected' : (isSim ? 'sim' : 'idle'),
+      ecuModel: String(ecuModel || '').slice(0, 80),
+      ecuPartCode: String(ecuPartCode || '').slice(0, 40),
+      appVersion: (window.ReleaseConfig && window.ReleaseConfig.APP_VERSION) || '1.5.0'
+    };
+  }
+
+  function sendClientPresenceNow(force = false) {
+    if (!window.ecuAPI || typeof window.ecuAPI.sendPresenceHeartbeat !== 'function') return;
+    const now = Date.now();
+    if (!force && now - lastPresenceSentAt < 2500) return;
+    lastPresenceSentAt = now;
+    window.ecuAPI.sendPresenceHeartbeat(buildPresencePayload()).catch(() => {});
+  }
+
+  function initPresenceReporter() {
+    if (!window.ecuAPI || typeof window.ecuAPI.sendPresenceHeartbeat !== 'function') return;
+    setTimeout(() => sendClientPresenceNow(true), 700);
+    if (presenceTimer) clearInterval(presenceTimer);
+    presenceTimer = setInterval(() => {
+      if (document.visibilityState !== 'hidden') sendClientPresenceNow(true);
+    }, 12000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') sendClientPresenceNow(true);
+    });
+    window.addEventListener('pagehide', () => {
+      if (!window.ecuAPI.isDesktop && navigator.sendBeacon) {
+        try { navigator.sendBeacon('/api/presence/leave', '{}'); } catch (_) {}
+      }
+    });
   }
 
   function bootstrap() {
@@ -4624,6 +5405,9 @@
     initDesktopUpdaterUI();
     initLicenseGate();
     initAdminAnnouncements();
+    initUnifiedCableHub();
+    initLogGridHeatmap();
+    initPresenceReporter();
     loadGarageData();
 
     // Start cleanly disconnected with NO fabricated data

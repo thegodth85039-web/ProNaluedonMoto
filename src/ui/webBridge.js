@@ -259,12 +259,49 @@
 
     ecuDbList: async () => ({ ok: true, customDb: {}, builtinCount: 0 }),
     ecuDbRegister: async () => ({ ok: false, error: 'การลงทะเบียนกล่อง ECU ทำได้เฉพาะในโปรแกรม Desktop (.exe)' }),
-    ftdiDiscover: async () => ({ dllLoaded: false, devices: [] }),
+    ftdiDiscover: async () => {
+      try {
+        const r = await apiJson('/api/ecu/hondaecu/status');
+        return (r && r.ftdi) ? r.ftdi : { dllLoaded: false, devices: [] };
+      } catch (_) {
+        return { dllLoaded: false, devices: [] };
+      }
+    },
     ftdiProbe: async () => ({ ok: false, error: 'ใช้โหมด Web Serial K-Line บนหน้าเว็บแทน' }),
-    ftdiReadRom: async () => ({ ok: false, blocked: true, error: 'การดูด/อัด ROM ทำได้เฉพาะในโปรแกรม Desktop (.exe) ผ่าน HondaECU' }),
+    ftdiReadRom: async () => ({ ok: false, blocked: true, error: 'ใช้ปุ่มดูดผ่าน Web Serial หรือ Local HondaECU Bridge แทน' }),
     ftdiCancelReadRom: async () => ({ ok: true }),
-    hondaEcuDetect: async () => ({ found: false, recommendedPath: '', candidates: [], pythonPath: null }),
-    hondaEcuRun: async () => ({ ok: false, blocked: true, error: 'การดูด/อัด ROM ผ่าน HondaECU ใช้งานได้เฉพาะบนโปรแกรม Desktop (.exe)' }),
+    hondaEcuDetect: async () => {
+      try {
+        const r = await apiJson('/api/ecu/hondaecu/status');
+        if (r && r.hondaEcu) {
+          return Object.assign({ bridgeAvailable: Boolean(r.bridgeAvailable), ftdi: r.ftdi || { devices: [] } }, r.hondaEcu);
+        }
+        return { found: false, bridgeAvailable: false, recommendedPath: '', candidates: [], pythonPath: null };
+      } catch (_) {
+        return { found: false, bridgeAvailable: false, recommendedPath: '', candidates: [], pythonPath: null };
+      }
+    },
+    hondaEcuRun: async (opts = {}) => {
+      if (String(opts.action || '').toLowerCase() !== 'read') {
+        return { ok: false, blocked: true, error: 'การอัดไฟล์ลงกล่องผ่าน HondaECU ใช้งานได้เฉพาะบนโปรแกรม Desktop (.exe) เพื่อความปลอดภัย' };
+      }
+      try {
+        const res = await fetch('/api/ecu/hondaecu/read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            toolPath: opts.toolPath || '',
+            romSizeKb: opts.romSizeKb || 64,
+            deviceIndex: opts.deviceIndex || 0
+          })
+        });
+        const j = await res.json().catch(() => null);
+        if (j) return j;
+        return { ok: false, error: `Local HondaECU Bridge ตอบกลับผิดพลาด (HTTP ${res.status})` };
+      } catch (err) {
+        return { ok: false, error: `ไม่สามารถติดต่อ Local HondaECU Bridge ได้: ${err.message}` };
+      }
+    },
     hondaEcuOpenDownloadGuide: async () => {
       try { window.open('https://github.com/MCUInnovations/HondaECU/releases', '_blank', 'noopener,noreferrer'); } catch (_) {}
       return { ok: true };
@@ -289,7 +326,7 @@
     licenseActivate: async () => ({ ok: true, status: { activated: true, mode: 'web' } }),
     licenseDeactivate: async () => ({ ok: true, status: { activated: true, mode: 'web' } }),
     updaterGetState: async () => ({
-      currentVersion: (root.ReleaseConfig && root.ReleaseConfig.APP_VERSION) || '1.4.0',
+      currentVersion: (root.ReleaseConfig && root.ReleaseConfig.APP_VERSION) || '1.5.0',
       isPackaged: false,
       phase: 'web',
       recommendUpdate: false,
@@ -308,6 +345,19 @@
         return await apiJson('/api/announcements?platform=web');
       } catch (_) {
         return { ok: false, announcements: [] };
+      }
+    },
+    sendPresenceHeartbeat: async (payload = {}) => {
+      try {
+        const res = await fetch('/api/presence/heartbeat', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(Object.assign({ platform: 'web' }, payload || {}))
+        });
+        return { ok: res.ok };
+      } catch (_) {
+        return { ok: false };
       }
     },
     openExternalUrl: async (url) => {

@@ -205,17 +205,35 @@ async function readLiveEcuSnapshot(f, handle, logFn = () => {}) {
   const pingTotal = 3;
   let firstValidDecoded = null;
   let lastValidDecoded = null;
+  let lastFailedDecoded = null;
   let lastRawHex = '';
   let ecmidConsistent = true;
+  const txRxLog = [];
+  const txHex = bytesToHex(Obd.HONDA_KLINE_FRAMES.ECU_ID);
 
   for (let attempt = 1; attempt <= pingTotal; attempt++) {
+    const ts = new Date().toISOString();
     const res = await ftdiWriteAndRead(f, handle, Obd.HONDA_KLINE_FRAMES.ECU_ID, 250);
     const hex = bytesToHex(res.rx);
     if (hex) lastRawHex = hex;
     const decoded = HondaEcuDb.decodeHondaEcuIdFrame(res.rx);
+    txRxLog.push({
+      ts,
+      attempt,
+      cmd: 'ECU_ID',
+      txHex,
+      rxHex: hex || '',
+      valid: Boolean(decoded.valid),
+      checksumOk: Boolean(decoded.checksumOk),
+      expectedChecksum: decoded.expectedChecksum ?? null,
+      actualChecksum: decoded.actualChecksum ?? null,
+      errorCode: decoded.errorCode || null,
+      errorText: decoded.errorText || '',
+      ecmidHex: decoded.ecmidHex || ''
+    });
     logFn(
       `ECU_ID #${attempt}/${pingTotal} RX [${hex || 'EMPTY'}] -> ` +
-      (decoded.valid ? `ECMID ${decoded.ecmidHex}` : 'INVALID/EMPTY')
+      (decoded.valid ? `ECMID ${decoded.ecmidHex}` : (decoded.errorText || 'INVALID/EMPTY'))
     );
     if (decoded.valid) {
       pingOkCount += 1;
@@ -225,9 +243,11 @@ async function readLiveEcuSnapshot(f, handle, logFn = () => {}) {
         ecmidConsistent = false;
       }
       lastValidDecoded = decoded;
+    } else {
+      lastFailedDecoded = decoded;
     }
     if (attempt < pingTotal) {
-      await sleep(45);
+      await sleep(55);
     }
   }
 
@@ -244,15 +264,40 @@ async function readLiveEcuSnapshot(f, handle, logFn = () => {}) {
     }
   }
 
-  const ecuIdDecoded = firstValidDecoded || lastValidDecoded || {
-    valid: false,
-    checksumOk: false,
-    ecmidBytes: [],
-    ecmidCompact: '',
-    ecmidHex: '',
-    payloadHex: '',
-    rawHex: lastRawHex
-  };
+  let ecuIdDecoded;
+  if (pingOkCount > 0 && !ecmidConsistent) {
+    ecuIdDecoded = {
+      valid: false,
+      errorCode: 'inconsistent_ecmid',
+      errorText: 'สัญญาณรบกวน: อ่าน ECM ID ซ้ำได้ค่าไม่ตรงกัน',
+      checksumOk: false,
+      expectedChecksum: null,
+      actualChecksum: null,
+      ecmidBytes: [],
+      ecmidCompact: '',
+      ecmidHex: '',
+      payloadHex: '',
+      rawHex: lastRawHex
+    };
+  } else if (firstValidDecoded && firstValidDecoded.valid) {
+    ecuIdDecoded = firstValidDecoded;
+  } else if (lastFailedDecoded) {
+    ecuIdDecoded = lastFailedDecoded;
+  } else {
+    ecuIdDecoded = {
+      valid: false,
+      errorCode: 'no_response',
+      errorText: 'ECU ไม่ตอบ',
+      checksumOk: false,
+      expectedChecksum: null,
+      actualChecksum: null,
+      ecmidBytes: [],
+      ecmidCompact: '',
+      ecmidHex: '',
+      payloadHex: '',
+      rawHex: lastRawHex
+    };
+  }
 
   return {
     checkedAt: Date.now(),
@@ -261,11 +306,21 @@ async function readLiveEcuSnapshot(f, handle, logFn = () => {}) {
     pingTotal,
     ecmidConsistent,
     ecuIdDecoded,
-    ecuIdHex: ecuIdDecoded.valid ? ecuIdDecoded.ecmidHex : (lastRawHex || null),
+    ecuIdHex: ecuIdDecoded.valid ? ecuIdDecoded.ecmidHex : null,
     voltage: tableData && Number.isFinite(tableData.voltage) ? tableData.voltage : null,
     rpm: tableData && Number.isFinite(tableData.rpm) ? tableData.rpm : null,
     speed: tableData && Number.isFinite(tableData.speed) ? tableData.speed : null,
-    tableData
+    tableData,
+    debugTrace: {
+      checkedAt: Date.now(),
+      transport: 'FTDI D2XX K-Line (10400 baud)',
+      attempts: pingTotal,
+      pingOkCount,
+      ecmidConsistent,
+      lastRawHex,
+      frameDecode: ecuIdDecoded,
+      txRxLog
+    }
   };
 }
 
@@ -804,7 +859,9 @@ async function ftdiProbeEcu({ deviceIndex = 0, customDb = {} } = {}, emitLog = (
       : (snapshot.ecuIdDecoded.valid ? `ECMID ${snapshot.ecuIdDecoded.ecmidHex} (ยังไม่ลงทะเบียน)` : '');
 
     return {
-      ok: snapshot.ecuResponded,
+      ok: Boolean(snapshot.ecuIdDecoded.valid),
+      errorCode: snapshot.ecuIdDecoded.valid ? null : (snapshot.ecuIdDecoded.errorCode || 'no_response'),
+      errorText: snapshot.ecuIdDecoded.valid ? '' : (snapshot.ecuIdDecoded.errorText || 'ECU ไม่ตอบ'),
       ecuIdHex: snapshot.ecuIdHex,
       ecmidHex: snapshot.ecuIdDecoded.ecmidHex || null,
       ecmidCompact: snapshot.ecuIdDecoded.ecmidCompact || null,
@@ -819,10 +876,11 @@ async function ftdiProbeEcu({ deviceIndex = 0, customDb = {} } = {}, emitLog = (
       ecuResponded: snapshot.ecuResponded,
       tableData: snapshot.tableData,
       liveProbe: snapshot,
+      debugTrace: Object.assign({}, snapshot.debugTrace || {}, { ecuLookup }),
       log: logs,
-      message: snapshot.ecuResponded
+      message: snapshot.ecuIdDecoded.valid
         ? `สื่อสารกับกล่อง ECU สำเร็จ${modelSummary ? ` • ${modelSummary}` : ''}${snapshot.voltage != null ? ` • แบต ${snapshot.voltage}V` : ''}`
-        : 'เปิดสาย FTDI สำเร็จ แต่กล่อง ECU ยังไม่ตอบกลับ (ตรวจสอบกุญแจ ON / สาย K-Line / ไฟเลี้ยง 12V)'
+        : (snapshot.ecuIdDecoded.errorText || 'เปิดสาย FTDI สำเร็จ แต่กล่อง ECU ยังไม่ตอบกลับ (ตรวจสอบกุญแจ ON / สาย K-Line / ไฟเลี้ยง 12V)')
     };
   } catch (err) {
     pushLog(`ERR: ${err.message}`);

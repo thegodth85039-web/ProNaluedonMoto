@@ -5977,3 +5977,738 @@ body.tune-full-width main {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* ==================== Unified Topbar Cable Status + Web Beta + Stock Compare ==================== */
+.conn-status-pill {
+  cursor: pointer;
+  gap: 7px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.conn-status-pill.is-live {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.conn-status-pill.is-warn {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.conn-status-pill.is-bad {
+  border-color: rgba(239, 68, 68, 0.6);
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.d.bad {
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
+}
+
+.conn-rate-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.2);
+  color: #059669;
+}
+
+[data-theme="dark"] .conn-rate-badge {
+  color: #6ee7b7;
+}
+
+.wiz-beta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 99px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+  white-space: nowrap;
+}
+
+.wiz-stock-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.65);
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.wiz-stock-card.is-stock {
+  border-color: rgba(16, 185, 129, 0.6);
+  background: rgba(6, 78, 59, 0.35);
+  color: #d1fae5;
+}
+
+.wiz-stock-card.is-tuned {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(120, 53, 15, 0.35);
+  color: #fef3c7;
+}
+
+.wiz-stock-card.is-no-stock {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(12, 74, 110, 0.3);
+  color: #e0f2fe;
+}
+
+.wiz-stock-diff-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wiz-stock-diff-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  background: rgba(251, 191, 36, 0.16);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+}
+
+/* ==================== ECM ID Card Status Badges & Collapsible Debug Panel ==================== */
+.wiz-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wiz-card-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wiz-card-pill.is-live {
+  background: rgba(16, 185, 129, 0.22);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
+}
+
+.wiz-card-pill.is-empty {
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #cbd5e1;
+}
+
+.wiz-card-pill.is-error {
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.6);
+  color: #fca5a5;
+}
+
+.wiz-stat-note {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.wiz-stat-note.is-error {
+  color: #fca5a5;
+}
+
+.wiz-stat-note.is-live {
+  color: #6ee7b7;
+}
+
+.wiz-debug-wrap {
+  display: grid;
+  gap: 8px;
+}
+
+.wiz-debug-toggle {
+  font-size: 11.5px;
+  padding: 4px 10px;
+}
+
+.wiz-debug-panel {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  background: rgba(2, 12, 10, 0.85);
+  display: grid;
+  gap: 10px;
+}
+
+.wiz-dbg-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wiz-dbg-cell {
+  display: grid;
+  gap: 4px;
+}
+
+.wiz-dbg-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+
+.wiz-dbg-val {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+.wiz-dbg-pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+  font-size: 11px;
+  line-height: 1.5;
+  max-height: 150px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+@media (max-width: 720px) {
+  .wiz-dbg-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==================== Shared ECM ID Multi-Candidate Picker ==================== */
+.wiz-candidate-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  background: rgba(120, 53, 15, 0.34);
+  display: grid;
+  gap: 10px;
+}
+
+.wiz-candidate-box.is-confirmed {
+  border-color: rgba(16, 185, 129, 0.6);
+  background: rgba(6, 78, 59, 0.34);
+}
+
+.wiz-candidate-head {
+  display: grid;
+  gap: 3px;
+  color: #fde68a;
+  font-size: 13px;
+}
+
+.wiz-candidate-box.is-confirmed .wiz-candidate-head {
+  color: #a7f3d0;
+}
+
+.wiz-candidate-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.wiz-cand-btn {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: rgba(2, 12, 10, 0.72);
+  color: #f8fafc;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.wiz-cand-btn:hover {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.16);
+}
+
+.wiz-cand-btn.selected {
+  border-color: #10b981;
+  background: rgba(16, 185, 129, 0.24);
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.25);
+}
+
+.wiz-cand-btn strong {
+  font-size: 13.5px;
+  color: #ecfdf5;
+}
+
+.wiz-cand-btn span {
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.wiz-shindengen-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 2px;
+}
+
+.wiz-shindengen-action-row .wiz-sub {
+  color: #e2e8f0;
+  font-size: 12px;
+}
+
+/* ==================== Virtual Read (VR) Inline Stock Uploader ==================== */
+.wiz-vr-missing-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  background: rgba(120, 53, 15, 0.28);
+}
+
+.wiz-vr-file-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.wiz-vr-file-grid input[type="file"] {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(2, 12, 10, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+  font-size: 12px;
+}
+
+.wiz-vr-size-check {
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.wiz-vr-size-check.is-ok {
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  color: #a7f3d0;
+}
+
+.wiz-vr-size-check.is-bad {
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(239, 68, 68, 0.6);
+  color: #fecaca;
+}
+
+.wiz-scan-summary {
+  font-size: 11.5px;
+  color: #a7f3d0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(6, 78, 59, 0.35);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.wiz-scan-pre {
+  max-height: 240px !important;
+  font-size: 11px;
+  line-height: 1.48;
+}
+
+/* ==================== Admin-Only Simulation Controls ==================== */
+.admin-only {
+  display: none !important;
+}
+
+body.is-admin .admin-only {
+  display: inline-flex !important;
+}
+
+body.is-admin .admin-only.admin-only-block {
+  display: block !important;
+}
+
+body.is-admin .admin-only.admin-only-grid {
+  display: grid !important;
+}
+
+.admin-sim-btn {
+  border-color: rgba(168, 85, 247, 0.55) !important;
+  color: #e9d5ff !important;
+  background: rgba(88, 28, 135, 0.35) !important;
+}
+
+[data-theme="light"] .admin-sim-btn {
+  color: #6b21a8 !important;
+  background: rgba(168, 85, 247, 0.14) !important;
+  border-color: rgba(147, 51, 234, 0.45) !important;
+}
+
+.admin-sim-btn.is-active {
+  background: #7e22ce !important;
+  color: #ffffff !important;
+  border-color: #a855f7 !important;
+  box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.28);
+}
+
+/* ==================== Pro 2D Log Heatmap Table (Graph Log Tab) ==================== */
+.log-view-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.log-grid-card {
+  margin-top: 14px;
+}
+
+.log-grid-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.log-grid-afr-inp {
+  width: 68px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.log-grid-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.lg-kpi {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 2px;
+}
+
+.lg-kpi span {
+  font-size: 11px;
+  color: var(--mute);
+}
+
+.lg-kpi strong {
+  font-size: 15.5px;
+  color: var(--ink);
+}
+
+.lg-kpi.is-lean {
+  border-left: 3px solid #38bdf8;
+}
+
+.lg-kpi.is-lean strong {
+  color: #0284c7;
+}
+
+[data-theme="dark"] .lg-kpi.is-lean strong {
+  color: #38bdf8;
+}
+
+.lg-kpi.is-ok {
+  border-left: 3px solid #10b981;
+}
+
+.lg-kpi.is-ok strong {
+  color: #059669;
+}
+
+[data-theme="dark"] .lg-kpi.is-ok strong {
+  color: #34d399;
+}
+
+.lg-kpi.is-rich {
+  border-left: 3px solid #f97316;
+}
+
+.lg-kpi.is-rich strong {
+  color: #ea580c;
+}
+
+[data-theme="dark"] .lg-kpi.is-rich strong {
+  color: #fb923c;
+}
+
+.log-grid-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 14px;
+  align-items: start;
+}
+
+.log-grid-stage {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.log-grid-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 11.5px;
+  color: var(--mute);
+}
+
+.log-grid-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.lg-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  display: inline-block;
+}
+
+.lg-dot.is-lean { background: #38bdf8; }
+.lg-dot.is-ok { background: #10b981; }
+.lg-dot.is-rich { background: #f97316; }
+.lg-dot.is-live { background: #22c55e; box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.45); }
+
+.log-grid-table-wrap {
+  overflow: auto;
+  max-height: 520px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #0a1019;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.lg-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: "JetBrains Mono", "Consolas", monospace;
+  font-size: 11.5px;
+  color: #e2e8f0;
+  table-layout: fixed;
+}
+
+.lg-table th,
+.lg-table td {
+  border-right: 1px solid rgba(148, 163, 184, 0.16);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  text-align: center;
+  padding: 5px 4px;
+  min-width: 56px;
+  height: 30px;
+  white-space: nowrap;
+}
+
+.lg-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #111c2d;
+  color: #93c5fd;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.lg-table th.lg-corner {
+  left: 0;
+  z-index: 4;
+  min-width: 68px;
+  background: #0f172a;
+  color: #a7f3d0;
+}
+
+.lg-table tbody th.lg-row-hdr {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  min-width: 68px;
+  background: #111c2d;
+  color: #cbd5e1;
+  font-weight: 700;
+}
+
+.lg-cell {
+  position: relative;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.12s ease;
+  font-weight: 600;
+}
+
+.lg-cell.is-empty {
+  color: rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.55);
+  font-weight: 400;
+}
+
+.lg-cell.is-low {
+  opacity: 0.72;
+}
+
+.lg-cell:hover {
+  z-index: 2;
+  box-shadow: inset 0 0 0 1.5px #ffffff;
+}
+
+.lg-cell.is-selected {
+  z-index: 2;
+  box-shadow: inset 0 0 0 2px #fde047;
+}
+
+.lg-cell.is-live-cursor {
+  z-index: 3;
+  box-shadow: inset 0 0 0 2.5px #22c55e, 0 0 12px rgba(34, 197, 94, 0.65);
+}
+
+.lg-hit-tag {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  font-size: 8.5px;
+  line-height: 1;
+  opacity: 0.72;
+  font-weight: 500;
+}
+
+.log-grid-cell-detail {
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.log-grid-issues-panel {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  display: grid;
+  align-content: start;
+}
+
+.log-grid-issues-list {
+  display: grid;
+  gap: 7px;
+  max-height: 455px;
+  overflow-y: auto;
+}
+
+.lg-issue-item {
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-left: 3.5px solid #38bdf8;
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  display: grid;
+  gap: 3px;
+  font-family: inherit;
+  transition: border-color 0.14s ease, transform 0.1s ease;
+}
+
+.lg-issue-item:hover {
+  transform: translateY(-1px);
+  border-color: var(--acc);
+}
+
+.lg-issue-item.is-rich {
+  border-left-color: #f97316;
+}
+
+.lg-issue-item.is-ign {
+  border-left-color: #ef4444;
+}
+
+.lg-issue-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.lg-issue-badge {
+  padding: 2px 7px;
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lg-issue-badge.is-lean {
+  background: rgba(56, 189, 248, 0.18);
+  color: #0284c7;
+}
+
+[data-theme="dark"] .lg-issue-badge.is-lean {
+  color: #38bdf8;
+}
+
+.lg-issue-badge.is-rich {
+  background: rgba(249, 115, 22, 0.18);
+  color: #ea580c;
+}
+
+[data-theme="dark"] .lg-issue-badge.is-rich {
+  color: #fb923c;
+}
+
+.lg-issue-badge.is-ign {
+  background: rgba(239, 68, 68, 0.18);
+  color: #ef4444;
+}
+
+.lg-issue-meta {
+  font-size: 11px;
+  color: var(--mute);
+}
+
+@media (max-width: 1080px) {
+  .log-grid-layout {
+    grid-template-columns: 1fr;
+  }
+  .log-grid-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

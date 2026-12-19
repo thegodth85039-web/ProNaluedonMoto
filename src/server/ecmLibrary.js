@@ -26,7 +26,8 @@ function formatSpacedEcmid(compact) {
 }
 
 function buildPartNumber(cat) {
-  const prefix = cat.vendor === 'Keihin' ? '38770' : (cat.vendor === 'Shindengen' ? '30400' : '');
+  const v = String((cat && cat.vendor) || '').toLowerCase();
+  const prefix = v === 'keihin' ? '38770' : (v === 'shindengen' ? '30400' : '');
   return prefix ? `${prefix}-${cat.partCode}` : cat.partCode;
 }
 
@@ -190,7 +191,7 @@ function createEcmLibrary({ libraryDir }) {
     };
   }
 
-  function uploadLibraryFile({ key = '', ecmidCompact = '', partCode = '', kind = '', fileName = '', base64Data = '', bytes = null, notes = '' } = {}) {
+  function uploadLibraryFile({ key = '', ecmidCompact = '', partCode = '', kind = '', fileName = '', base64Data = '', bytes = null, notes = '', enforceExpectedSize = false } = {}) {
     const normKind = String(kind || '').toLowerCase();
     if (normKind !== 'bin' && normKind !== 'xdf') {
       return { ok: false, error: 'kind ต้องเป็น "bin" หรือ "xdf"' };
@@ -221,6 +222,24 @@ function createEcmLibrary({ libraryDir }) {
     }
     if (rawBuf.length > MAX_UPLOAD_BYTES) {
       return { ok: false, error: `ขนาดไฟล์เกินขีดจำกัด ${(MAX_UPLOAD_BYTES / (1024 * 1024)).toFixed(0)} MB` };
+    }
+
+    if (enforceExpectedSize && normKind === 'bin') {
+      const expKb = Number(targetCat.romKb || 0);
+      const expBytes = expKb * 1024;
+      if (expBytes > 0 && rawBuf.length !== expBytes) {
+        return {
+          ok: false,
+          sizeMismatch: true,
+          expectedBytes: expBytes,
+          actualBytes: rawBuf.length,
+          error: `ขนาดไฟล์ .bin ไม่ตรงกับรุ่น ${targetCat.model} (${targetCat.partCode}): ไฟล์ที่เลือกมีขนาด ${(rawBuf.length / 1024).toFixed(1)} KB แต่กล่องรุ่นนี้ต้องเป็น ${expKb} KB (${expBytes.toLocaleString()} bytes) เท่านั้น`
+        };
+      }
+      const insp = HondaRom.inspectHondaRom(new Uint8Array(rawBuf));
+      if (insp && insp.isCorruptOrBlank) {
+        return { ok: false, error: 'ไฟล์ .bin ที่เลือกว่างเปล่าทั้งหมด (0xFF/0x00) — ปฏิเสธการบันทึกเข้าคลัง' };
+      }
     }
 
     const sanitized = sanitizeFileName(fileName || `${targetCat.partCode}.${normKind}`);

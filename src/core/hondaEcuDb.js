@@ -2,12 +2,37 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(
       require('./hondaRom'),
-      require('./obdProtocol')
+      require('./obdProtocol'),
+      require('./ecm_database.json')
     );
   } else {
-    root.HondaEcuDb = factory(root.HondaRom, root.ObdProtocol);
+    let loadedJson = root.EcmDatabaseJson || null;
+    if (!loadedJson && typeof XMLHttpRequest !== 'undefined') {
+      const urls = [];
+      try {
+        if (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) {
+          urls.push(new URL('ecm_database.json', document.currentScript.src).href);
+        }
+      } catch (_) {}
+      urls.push('../core/ecm_database.json', './core/ecm_database.json', '/src/core/ecm_database.json');
+      for (const u of urls) {
+        try {
+          const xhr = new XMLHttpRequest();
+          xhr.open('GET', u, false);
+          xhr.send(null);
+          if ((xhr.status === 200 || xhr.status === 0) && xhr.responseText) {
+            const parsed = JSON.parse(xhr.responseText);
+            if (parsed && Array.isArray(parsed.ecus)) {
+              loadedJson = parsed;
+              break;
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    root.HondaEcuDb = factory(root.HondaRom, root.ObdProtocol, loadedJson);
   }
-}(typeof self !== 'undefined' ? self : this, function (HondaRom, ObdProtocol) {
+}(typeof self !== 'undefined' ? self : this, function (HondaRom, ObdProtocol, rawEcmDatabaseJson) {
   'use strict';
 
   const HONDA_MODEL_FAMILIES = {
@@ -109,205 +134,440 @@
     MLA: { model: 'Honda X-ADV 750 / Forza 750', defaultVendor: 'Keihin', defaultPrefix: '38770', defaultRomKb: 512 }
   };
 
-  // Official Thailand K-Line ECU Catalog (111 models / part codes across 104 unique 5-byte ECMIDs)
-  const HONDA_ECU_CATALOG = [
-    // Honda ADV 150
-    { model: 'Honda ADV 150', partCode: 'K0WF-T01', ecmid: '01037C0D01', vendor: 'Shindengen', romKb: 384, years: '2019-2020', signal: 'K-LINE' },
-    { model: 'Honda ADV 150', partCode: 'K0WL-T01', ecmid: '01048D0D01', vendor: 'Shindengen', romKb: 384, years: '2019-2021', signal: 'K-LINE' },
-    // Honda ADV 160
-    { model: 'Honda ADV 160', partCode: 'K0WM-TA1', ecmid: '01048E0D01', vendor: 'Shindengen', romKb: 384, years: '2022-2024', signal: 'K-LINE' },
-    // Honda CB150R
-    { model: 'Honda CB150R', partCode: 'K94-T02', ecmid: '0102A00D01', vendor: 'Keihin', romKb: 96, years: '2018-2019', signal: 'K-LINE' },
-    // Honda CBR 150R
-    { model: 'Honda CBR 150R', partCode: 'K45-NA1', ecmid: '0103420D01', vendor: 'Keihin', romKb: 64, years: '2018-2020', signal: 'K-LINE' },
-    { model: 'Honda CBR 150R', partCode: 'K45-TA1', ecmid: '0103250D01', vendor: 'Keihin', romKb: 64, years: '2019+', signal: 'K-LINE' },
-    // Honda CBR 250 R
-    { model: 'Honda CBR 250 R', partCode: 'KYJ-901', ecmid: '0100B80D01', vendor: 'Keihin', romKb: 56, years: '2011-2014', signal: 'K-LINE' },
-    // Honda CBR150R
-    { model: 'Honda CBR150R', partCode: 'KPP-602', ecmid: '0145F60D02', vendor: 'Keihin', romKb: 56, years: '2010-2012', signal: 'K-LINE' },
-    { model: 'Honda CBR150R', partCode: 'KPP-T03', ecmid: '0100C50D02', vendor: 'Keihin', romKb: 56, years: '2011-2017', signal: 'K-LINE' },
-    // Honda CBR300F & R / CBR300R / CBR300R & CB300F
-    { model: 'Honda CBR300F & R', partCode: 'K33-951', ecmid: '01019E0D01', vendor: 'Keihin', romKb: 128, years: '2014-2016', signal: 'K-LINE' },
-    { model: 'Honda CBR300R', partCode: 'K33-N02', ecmid: '0102620D01', vendor: 'Keihin', romKb: 64, years: '2014-2016', signal: 'K-LINE' },
-    { model: 'Honda CBR300R & CB300F', partCode: 'K33-T53', ecmid: '0101740D02', vendor: 'Keihin', romKb: 128, years: '2014-2016', signal: 'K-LINE' },
-    // Honda Click 110i
-    { model: 'Honda Click 110i', partCode: 'KVB-S53', ecmid: '0100DF0D02', vendor: 'Keihin', romKb: 48, years: '2010-2012', signal: 'K-LINE' },
-    // Honda Click 125
-    { model: 'Honda Click 125', partCode: 'K60F-T01', ecmid: '0101D00D01', vendor: 'Shindengen', romKb: 384, years: '2017-2019', signal: 'K-LINE' },
-    { model: 'Honda Click 125', partCode: 'K60S-T71', ecmid: '01030A0D01', vendor: 'Shindengen', romKb: 384, years: '2017-2019', signal: 'K-LINE' },
-    { model: 'Honda Click 125', partCode: 'KZR-701', ecmid: '0100FD0D01', vendor: 'Shindengen', romKb: 384, years: '2012+', signal: 'K-LINE' },
-    { model: 'Honda Click 125', partCode: 'KZR-702', ecmid: '0100FE0D02', vendor: 'Shindengen', romKb: 384, years: '2012+', signal: 'K-LINE' },
-    // Honda Click 125i
-    { model: 'Honda Click 125i', partCode: 'K2VH-T11', ecmid: '0104DC0D01', vendor: 'Shindengen', romKb: 256, years: '2023-2025', signal: 'K-LINE' },
-    // Honda Click 150
-    { model: 'Honda Click 150', partCode: 'K59K-T11', ecmid: '0103070D01', vendor: 'Shindengen', romKb: 384, years: '2018-2019', signal: 'K-LINE' },
-    // Honda Click 160i
-    { model: 'Honda Click 160i', partCode: 'K2SF-T01', ecmid: '01046D0D01', vendor: 'Shindengen', romKb: 256, years: '2022+', signal: 'K-LINE' },
-    { model: 'Honda Click 160i', partCode: 'K2SN-T51', ecmid: '01065F0D11', vendor: 'Shindengen', romKb: 256, years: '2026+', signal: 'K-LINE' },
-    // Honda CRF
-    { model: 'Honda CRF 250 Rally', partCode: 'KZZJ-L41', ecmid: '0102360F11', vendor: 'Keihin', romKb: 96, years: '2017-2019', signal: 'K-LINE' },
-    { model: 'Honda CRF110F', partCode: 'KYK-D12', ecmid: '0102D10D01', vendor: 'Keihin', romKb: 64, years: '2019+', signal: 'K-LINE' },
-    { model: 'Honda CRF250L', partCode: 'KZZ-903', ecmid: '01011A0D02', vendor: 'Keihin', romKb: 128, years: '2017-2019', signal: 'K-LINE' },
-    { model: 'Honda CRF250L & LD & Rally', partCode: 'KZZJ-J01', ecmid: '0102360F11', vendor: 'Keihin', romKb: 96, years: '2017-2020', signal: 'K-LINE' },
-    { model: 'Honda CRF250L & M', partCode: 'KZZ-902', ecmid: '01011A0D01', vendor: 'Keihin', romKb: 128, years: '2012-2013', signal: 'K-LINE' },
-    { model: 'Honda CRF250L & Rally', partCode: 'KZZ-J01', ecmid: '0102360D01', vendor: 'Keihin', romKb: 96, years: '2017-2019', signal: 'K-LINE' },
-    { model: 'Honda CRF250M', partCode: 'KZZ-A22', ecmid: '01015B0D01', vendor: 'Keihin', romKb: 128, years: '2013-2016', signal: 'K-LINE' },
-    { model: 'Honda CRF300L & Rally', partCode: 'K1T-T01', ecmid: '0104070D01', vendor: 'Keihin', romKb: 96, years: '2021-2022', signal: 'K-LINE' },
-    { model: 'Honda CRF300L & Rally', partCode: 'K1T-TA1', ecmid: '0104C60D01', vendor: 'Keihin', romKb: 96, years: '2023-2024', signal: 'K-LINE' },
-    // Honda CT125
-    { model: 'Honda CT125', partCode: 'K2E-T11', ecmid: '01047E0D01', vendor: 'Keihin', romKb: 64, years: '2023+', signal: 'K-LINE' },
-    { model: 'Honda CT125', partCode: 'K2E-T31', ecmid: '0105EB0D01', vendor: 'Keihin', romKb: 64, years: '2025+', signal: 'K-LINE' },
-    { model: 'Honda CT125', partCode: 'K2E-T32', ecmid: '0105EB0D02', vendor: 'Keihin', romKb: 64, years: '2025+', signal: 'K-LINE' },
-    { model: 'Honda CT125', partCode: 'K2E-T01', ecmid: '0103B00D01', vendor: 'Keihin', romKb: 96, years: '2020-2023', signal: 'K-LINE' },
-    { model: 'Honda CT125', partCode: 'K2E-T02', ecmid: '0103F90D01', vendor: 'Keihin', romKb: 96, years: '2020-2022', signal: 'K-LINE' },
-    // Honda Dax 125
-    { model: 'Honda Dax 125', partCode: 'K2W-T01', ecmid: '0104540D01', vendor: 'Keihin', romKb: 96, years: '2022-2026', signal: 'K-LINE' },
-    // Honda Dream 110i
-    { model: 'Honda Dream 110i', partCode: 'KZV-T03', ecmid: '01010E0D01', vendor: 'Keihin', romKb: 48, years: '2013-2014', signal: 'K-LINE' },
-    { model: 'Honda Dream 110i', partCode: 'KZV-A61', ecmid: '0101BA0D01', vendor: 'Keihin', romKb: 64, years: '2014-2017', signal: 'K-LINE' },
-    { model: 'Honda Dream 110i', partCode: 'K76-T62', ecmid: '0102B50D01', vendor: 'Keihin', romKb: 64, years: '2018-2019', signal: 'K-LINE' },
-    { model: 'Honda Dream 110i', partCode: 'K76-T61', ecmid: '0101880D01', vendor: 'Keihin', romKb: 64, years: '2018-2019', signal: 'K-LINE' },
-    { model: 'Honda Dream 110i', partCode: 'K1M-T01', ecmid: '0103FA0D01', vendor: 'Keihin', romKb: 64, years: '2021-2022', signal: 'K-LINE' },
-    // Honda Forza 300
-    { model: 'Honda Forza 300', partCode: 'K04-701', ecmid: '0101290D01', vendor: 'Keihin', romKb: 128, years: '2013-2017', signal: 'K-LINE' },
-    // Honda Giorno+ 125
-    { model: 'Honda Giorno+ 125', partCode: 'K3MF-T01', ecmid: '01052A0D01', vendor: 'Shindengen', romKb: 256, years: '2023-2025', signal: 'K-LINE' },
-    { model: 'Honda Giorno+ 125', partCode: 'K3MH-T71', ecmid: '0106A70D01', vendor: 'Shindengen', romKb: 256, years: '2026+', signal: 'K-LINE' },
-    // Honda Lead 125
-    { model: 'Honda Lead 125', partCode: 'K2TA-T02', ecmid: '0104780D01', vendor: 'Shindengen', romKb: 256, years: '2022-2024', signal: 'K-LINE' },
-    { model: 'Honda Lead 125', partCode: 'K2TG-T21', ecmid: '0105950D01', vendor: 'Shindengen', romKb: 256, years: '2024-2025', signal: 'K-LINE' },
-    { model: 'Honda Lead 125', partCode: 'K2TK-T51', ecmid: '0106900D11', vendor: 'Shindengen', romKb: 256, years: '2026+', signal: 'K-LINE' },
-    { model: 'Honda Lead 125', partCode: 'K12M-J61', ecmid: '0103960601', vendor: 'Shindengen', romKb: 384, years: '2016-2019', signal: 'K-LINE' },
-    // Honda Monkey 125
-    { model: 'Honda Monkey 125', partCode: 'K0F-T01', ecmid: '0102CA0D01', vendor: 'Keihin', romKb: 96, years: '2018+', signal: 'K-LINE' },
-    { model: 'Honda Monkey 125', partCode: 'K0F-A01', ecmid: '0102CA0501', vendor: 'Keihin', romKb: 96, years: '2019-2021', signal: 'K-LINE' },
-    { model: 'Honda Monkey 125', partCode: 'K0F-T61', ecmid: '01041F0D01', vendor: 'Keihin', romKb: 96, years: '2021+', signal: 'K-LINE' },
-    { model: 'Honda Monkey 125', partCode: 'K0F-TE1', ecmid: '0105660D01', vendor: 'Keihin', romKb: 96, years: '2024-2025', signal: 'K-LINE' },
-    // Honda Moove 110
-    { model: 'Honda Moove 110', partCode: 'K50A-T02', ecmid: '0101D60D02', vendor: 'Shindengen', romKb: 256, years: '2015-2017', signal: 'K-LINE' },
-    // Honda MSX 125 / Grom / SF
-    { model: 'Honda MSX 125', partCode: 'K26-911', ecmid: '0101350D01', vendor: 'Keihin', romKb: 48, years: '2014-2015', signal: 'K-LINE' },
-    { model: 'Honda MSX 125', partCode: 'K26-901', ecmid: '0101350D01', vendor: 'Keihin', romKb: 48, years: '2012-2015', signal: 'K-LINE' },
-    { model: 'Honda MSX 125 (Grom)', partCode: 'K26-G01', ecmid: '0103EB0D01', vendor: 'Keihin', romKb: 96, years: '2021+', signal: 'K-LINE' },
-    { model: 'Honda MSX 125 SF', partCode: 'K26-B13', ecmid: '0102130501', vendor: 'Keihin', romKb: 64, years: '2016-2020', signal: 'K-LINE' },
-    { model: 'Honda MSX 125 SF', partCode: 'K26-B02', ecmid: '0102130D01', vendor: 'Keihin', romKb: 64, years: '2016-2020', signal: 'K-LINE' },
-    { model: 'Honda MSX125', partCode: 'K26-C01', ecmid: '0102570601', vendor: 'Keihin', romKb: 96, years: '2017+', signal: 'K-LINE' },
-    // Honda PCX 150
-    { model: 'Honda PCX 150', partCode: 'K36F-T01', ecmid: '0101990D01', vendor: 'Shindengen', romKb: 384, years: '2015+', signal: 'K-LINE' },
-    { model: 'Honda PCX 150', partCode: 'K36S-T31', ecmid: '0102180D01', vendor: 'Shindengen', romKb: 384, years: '2016-2017', signal: 'K-LINE' },
-    { model: 'Honda PCX 150', partCode: 'K97F-T01', ecmid: '0102990D01', vendor: 'Shindengen', romKb: 384, years: '2018-2020', signal: 'K-LINE' },
-    // Honda PCX 160
-    { model: 'Honda PCX 160', partCode: 'K1ZF-T01', ecmid: '0103D00D01', vendor: 'Shindengen', romKb: 384, years: '2020-2021', signal: 'K-LINE' },
-    { model: 'Honda PCX 160', partCode: 'K1ZF-T11', ecmid: '0103CF0D01', vendor: 'Shindengen', romKb: 384, years: '2020-2021', signal: 'K-LINE' },
-    { model: 'Honda PCX 160', partCode: 'K1ZP-T51', ecmid: '0105050D01', vendor: 'Shindengen', romKb: 384, years: '2023+', signal: 'K-LINE' },
-    { model: 'Honda PCX 160', partCode: 'K1ZP-T71', ecmid: '0105040D01', vendor: 'Shindengen', romKb: 384, years: '2023+', signal: 'K-LINE' },
-    { model: 'Honda PCX 160', partCode: 'K1ZT-TC1', ecmid: '0105B30D01', vendor: 'Shindengen', romKb: 384, years: '2024-2025', signal: 'K-LINE' },
-    { model: 'Honda PCX 160', partCode: 'K1ZT-TC2', ecmid: '0105B30D02', vendor: 'Shindengen', romKb: 384, years: '2024-2025', signal: 'K-LINE' },
-    { model: 'Honda PCX 160', partCode: 'K1ZT-TF1', ecmid: '0105B40D01', vendor: 'Shindengen', romKb: 384, years: '2025-2026', signal: 'K-LINE' },
-    { model: 'Honda PCX 160', partCode: 'K1ZT-TF2', ecmid: '0105B40D02', vendor: 'Shindengen', romKb: 384, years: '2025-2026', signal: 'K-LINE' },
-    // Honda Scoopy-i
-    { model: 'Honda Scoopy-i', partCode: 'K16-B01', ecmid: '0101850D01', vendor: 'Keihin', romKb: 48, years: '2013-2016', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K16-901', ecmid: '0101180D01', vendor: 'Keihin', romKb: 48, years: '2012-2014', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'KYT-901', ecmid: '0100890D01', vendor: 'Keihin', romKb: 56, years: '2009-2011', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K16-B61', ecmid: '0101B00D01', vendor: 'Keihin', romKb: 64, years: '2013-2016', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K2F-T02', ecmid: '0103F90D01', vendor: 'Keihin', romKb: 96, years: '2021-2023', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K2F-T01', ecmid: '0104090D01', vendor: 'Keihin', romKb: 256, years: '2021+', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K2F-T21', ecmid: '0104140D01', vendor: 'Keihin', romKb: 256, years: '2021-2024', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K2F-T81', ecmid: '0104F30D01', vendor: 'Keihin', romKb: 256, years: '2023-2024', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K2F-T91', ecmid: '0104F20D01', vendor: 'Keihin', romKb: 256, years: '2023-2024', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K2F-TB1', ecmid: '0104F50D01', vendor: 'Keihin', romKb: 256, years: '2024+', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K2F-TD1', ecmid: '0105AB0D02', vendor: 'Keihin', romKb: 256, years: '2025+', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K2F-TF1', ecmid: '0105AA0D02', vendor: 'Keihin', romKb: 256, years: '2025+', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K93-T21', ecmid: '0102800D01', vendor: 'Keihin', romKb: 256, years: '2021-2022', signal: 'K-LINE' },
-    { model: 'Honda Scoopy-i', partCode: 'K93-T01', ecmid: '0102810D01', vendor: 'Keihin', romKb: 256, years: '2021-2022', signal: 'K-LINE' },
-    // Honda Super Cub C125
-    { model: 'Honda Super Cub C125', partCode: 'K0G-T22', ecmid: '0104220D01', vendor: 'Keihin', romKb: 96, years: '2021-2024', signal: 'K-LINE' },
-    { model: 'Honda Super Cub C125', partCode: 'K0G-902', ecmid: '01030E0D01', vendor: 'Keihin', romKb: 96, years: '2018-2019', signal: 'K-LINE' },
-    // Honda Wave 110i
-    { model: 'Honda Wave 110i', partCode: 'KWW-642', ecmid: '0100CE0D01', vendor: 'Keihin', romKb: 48, years: '2011-2013', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'KWW-643', ecmid: '0100CE0D02', vendor: 'Keihin', romKb: 48, years: '2011-2013', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'K03-T61', ecmid: '0101610D01', vendor: 'Keihin', romKb: 48, years: '2014-2017', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'KWW-601', ecmid: '0101B20D01', vendor: 'Keihin', romKb: 56, years: '2009-2012', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'K58-TC2', ecmid: '01034C0D01', vendor: 'Keihin', romKb: 64, years: '2019-2020', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'K58-TC0', ecmid: '0102B90D01', vendor: 'Keihin', romKb: 64, years: '2019-2020', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'K58-T81', ecmid: '0102B90D01', vendor: 'Keihin', romKb: 64, years: '2017-2018', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'K03-H01', ecmid: '0101880D01', vendor: 'Keihin', romKb: 64, years: '2013-2017', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'K2J-T01', ecmid: '01040F0D01', vendor: 'Keihin', romKb: 64, years: '2021-2022', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'K58M-TC1', ecmid: '01034C0D11', vendor: 'Keihin', romKb: 64, years: '2019-2020', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'K2J-TH1', ecmid: '0105550D01', vendor: 'Keihin', romKb: 64, years: '2024-2025', signal: 'K-LINE' },
-    { model: 'Honda Wave 110i', partCode: 'K2J-TQ1', ecmid: '01062C0D01', vendor: 'Keihin', romKb: 64, years: '2025-2026', signal: 'K-LINE' },
-    // Honda Wave 125i
-    { model: 'Honda Wave 125i', partCode: 'KYZ-T03', ecmid: '01010E0D01', vendor: 'Keihin', romKb: 48, years: '2012-2013', signal: 'K-LINE' },
-    { model: 'Honda Wave 125i', partCode: 'KYL-T01', ecmid: '0100DB0D01', vendor: 'Keihin', romKb: 56, years: '2005-2010', signal: 'K-LINE' },
-    { model: 'Honda Wave 125i', partCode: 'K73-TC2', ecmid: '01034F1801', vendor: 'Keihin', romKb: 64, years: '2018-2022', signal: 'K-LINE' },
-    { model: 'Honda Wave 125i', partCode: 'KYZ-T41', ecmid: '0101B30D01', vendor: 'Keihin', romKb: 64, years: '2012-2014', signal: 'K-LINE' },
-    { model: 'Honda Wave 125i', partCode: 'K73-T61', ecmid: '01033E0D01', vendor: 'Keihin', romKb: 64, years: '2019-2020', signal: 'K-LINE' },
-    { model: 'Honda Wave 125i', partCode: 'K73-T32', ecmid: '0102580D01', vendor: 'Keihin', romKb: 64, years: '2016-2019', signal: 'K-LINE' },
-    { model: 'Honda Wave 125i', partCode: 'K73-M62', ecmid: '01034F1801', vendor: 'Keihin', romKb: 64, years: '2018-2020', signal: 'K-LINE' },
-    { model: 'Honda Wave 125i', partCode: 'K3F-T01', ecmid: '01047B0D01', vendor: 'Keihin', romKb: 64, years: '2023-2025', signal: 'K-LINE' },
-    { model: 'Honda Wave 125i', partCode: 'K3F-T41', ecmid: '0106270D01', vendor: 'Keihin', romKb: 64, years: '2025-2026', signal: 'K-LINE' },
-    { model: 'Honda Wave 125i', partCode: 'K3F-T61', ecmid: '0106280D01', vendor: 'Keihin', romKb: 96, years: '2026+', signal: 'K-LINE' },
-    // Honda Zoomer-X
-    { model: 'Honda Zoomer-X', partCode: 'K20-901', ecmid: '0101270D01', vendor: 'Keihin', romKb: 48, years: '2012-2017', signal: 'K-LINE' },
-    { model: 'Honda Zoomer-X', partCode: 'K20-T01', ecmid: '0101C60D01', vendor: 'Keihin', romKb: 64, years: '2014-2017', signal: 'K-LINE' },
-    { model: 'Honda Zoomer-X', partCode: 'K20J-T21', ecmid: '0101FF0D01', vendor: 'Shindengen', romKb: 256, years: '2015-2019', signal: 'K-LINE' }
-  ];
+  // Single Source of Truth loaded directly from src/core/ecm_database.json (111 models)
+  const ECM_DATABASE_JSON = (rawEcmDatabaseJson && Array.isArray(rawEcmDatabaseJson.ecus))
+    ? rawEcmDatabaseJson
+    : { note: 'ecm_database.json not loaded', count: 0, ecus: [] };
 
-  // Build lookup map keyed by 5-byte compact hex ECMID (supports shared ECMID across compatible codes)
+  const HONDA_ECU_CATALOG = ECM_DATABASE_JSON.ecus.map((row) => {
+    const mfr = String(row.manufacturer || '').trim().toUpperCase();
+    const partCode = String(row.part_code || '').trim().toUpperCase();
+    const ecmId = String(row.ecm_id || '').trim().toUpperCase();
+    const ecmBytes = String(row.ecm_bytes || '').trim().toUpperCase();
+    return {
+      model: String(row.model || '').trim(),
+      part_code: partCode,
+      partCode,
+      ecm_id: ecmId,
+      ecmid: ecmId,
+      ecm_bytes: ecmBytes,
+      manufacturer: mfr,
+      vendor: mfr,
+      rom_kb: Number(row.rom_kb) || 0,
+      romKb: Number(row.rom_kb) || 0,
+      years: String(row.years || '').trim(),
+      signal: 'K-LINE'
+    };
+  });
+
+  /**
+   * Normalize Honda Part Code between short catalog form ("K3MH-T71") and full OEM form ("30400-K3MH-T71" / "38770-K3F-T01").
+   * Never guesses prefixes or models; only standardizes casing, whitespace, and hyphen delimiters.
+   */
+  function normalizePartCode(input) {
+    const clean = String(input || '').trim().toUpperCase().replace(/[_\s]+/g, '-').replace(/-+/g, '-');
+    if (!clean) {
+      return { valid: false, prefix: '', shortCode: '', fullPartCode: '' };
+    }
+    const fullM = clean.match(/^(38770|30400)-([A-Z0-9]{2,5}-[A-Z0-9]{2,4})$/);
+    if (fullM) {
+      return {
+        valid: true,
+        prefix: fullM[1],
+        shortCode: fullM[2],
+        fullPartCode: `${fullM[1]}-${fullM[2]}`
+      };
+    }
+    const shortM = clean.match(/^([A-Z0-9]{2,5}-[A-Z0-9]{2,4})$/);
+    if (shortM) {
+      return {
+        valid: true,
+        prefix: '',
+        shortCode: shortM[1],
+        fullPartCode: shortM[1]
+      };
+    }
+    return { valid: false, prefix: '', shortCode: '', fullPartCode: '' };
+  }
+
+  /**
+   * Audit ecm_database.json (111-model Honda ECU catalog) on load:
+   * - Every ecm_id MUST be strictly 10 uppercase hex chars starting with "01" (/^01[0-9A-F]{8}$/)
+   * - Every ecm_bytes (if present) MUST match ecm_id spaced as "01 XX XX XX XX"
+   * - Every part_code MUST be unique and normalized (UPPERCASE, hyphenated)
+   * - Every manufacturer MUST be "KEIHIN" or "SHINDENGEN"
+   * - Reports any anomalies AND lists all shared multi-model ecm_id entries
+   */
+  function validateCatalogIntegrity(catalogInput = ECM_DATABASE_JSON) {
+    const rows = Array.isArray(catalogInput)
+      ? catalogInput
+      : (catalogInput && Array.isArray(catalogInput.ecus) ? catalogInput.ecus : []);
+    const declaredCount = (catalogInput && !Array.isArray(catalogInput) && typeof catalogInput.count === 'number')
+      ? catalogInput.count
+      : rows.length;
+    const sourceNote = (catalogInput && !Array.isArray(catalogInput) && catalogInput.note)
+      ? String(catalogInput.note)
+      : '';
+
+    const errors = [];
+    const seenParts = new Map();
+    const byEcmid = new Map();
+
+    if (rows.length !== declaredCount) {
+      errors.push(`Declared count (${declaredCount}) does not match actual ecus length (${rows.length})`);
+    }
+
+    rows.forEach((row, idx) => {
+      const rowNum = idx + 1;
+      const rawId = String((row && (row.ecm_id !== undefined ? row.ecm_id : row.ecmid)) || '');
+      const rawBytes = String((row && row.ecm_bytes) || '');
+      const rawPart = String((row && (row.part_code !== undefined ? row.part_code : row.partCode)) || '');
+      const rawModel = String((row && row.model) || '').trim();
+      const rawMfr = String((row && (row.manufacturer !== undefined ? row.manufacturer : row.vendor)) || '').trim();
+      const romKb = Number(row && (row.rom_kb !== undefined ? row.rom_kb : row.romKb));
+
+      // Strict Honda K-Line rule: 10 uppercase hex chars starting with "01"
+      if (!/^01[0-9A-F]{8}$/.test(rawId)) {
+        errors.push(`Row #${rowNum} (${rawPart || rawModel || 'unknown'}): Invalid ecm_id "${rawId}" (must be 10 uppercase hex chars starting with 01)`);
+      } else if (rawBytes) {
+        const expectedSpaced = rawId.match(/.{2}/g).join(' ');
+        if (rawBytes !== expectedSpaced) {
+          errors.push(`Row #${rowNum} (${rawPart}): ecm_bytes "${rawBytes}" does not match ecm_id "${expectedSpaced}"`);
+        }
+      }
+
+      if (!/^[A-Z0-9]{2,5}-[A-Z0-9]{2,4}$/.test(rawPart)) {
+        errors.push(`Row #${rowNum}: Non-standard part_code "${rawPart}"`);
+      }
+      if (!rawModel) {
+        errors.push(`Row #${rowNum}: Missing model name`);
+      }
+      if (rawMfr !== 'KEIHIN' && rawMfr !== 'SHINDENGEN') {
+        errors.push(`Row #${rowNum} (${rawPart}): Unexpected manufacturer "${rawMfr}" (expected KEIHIN or SHINDENGEN)`);
+      }
+      if (!Number.isFinite(romKb) || romKb <= 0) {
+        errors.push(`Row #${rowNum} (${rawPart}): Invalid rom_kb "${romKb}"`);
+      }
+      if (rawPart) {
+        if (seenParts.has(rawPart)) {
+          errors.push(`Row #${rowNum}: Duplicate part_code "${rawPart}" (already at Row #${seenParts.get(rawPart)})`);
+        } else {
+          seenParts.set(rawPart, rowNum);
+        }
+      }
+      if (/^01[0-9A-F]{8}$/.test(rawId)) {
+        if (!byEcmid.has(rawId)) byEcmid.set(rawId, []);
+        byEcmid.get(rawId).push({
+          rowNum,
+          model: rawModel,
+          part_code: rawPart,
+          partCode: rawPart,
+          manufacturer: rawMfr,
+          vendor: rawMfr,
+          rom_kb: romKb
+        });
+      }
+    });
+
+    const sharedEcmids = [];
+    byEcmid.forEach((items, ecmid) => {
+      if (items.length > 1) {
+        sharedEcmids.push({ ecmid, ecm_id: ecmid, count: items.length, entries: items });
+      }
+    });
+
+    return {
+      ok: errors.length === 0 && rows.length > 0,
+      sourceNote,
+      totalRows: rows.length,
+      uniqueEcmids: byEcmid.size,
+      uniquePartCodes: seenParts.size,
+      sharedEcmids,
+      errors
+    };
+  }
+
+  const CATALOG_INTEGRITY_REPORT = validateCatalogIntegrity(ECM_DATABASE_JSON);
+  if (!CATALOG_INTEGRITY_REPORT.ok && typeof console !== 'undefined' && console.warn) {
+    console.warn('[HondaEcuDb] ecm_database.json integrity anomalies:', CATALOG_INTEGRITY_REPORT.errors);
+  }
+
+  // Build exact-match lookup maps keyed by normalized 5-byte ECMID and normalized Part Code
   const BUILTIN_ECMID_DB = (() => {
     const db = {};
     for (const row of HONDA_ECU_CATALOG) {
-      const ecmid = String(row.ecmid || '').trim().toUpperCase();
-      if (!ecmid) continue;
-      const prefix = row.vendor === 'Shindengen' ? '30400' : '38770';
-      const fullPart = `${prefix}-${row.partCode}`;
+      const ecmid = String(row.ecm_id || '').trim().toUpperCase();
+      if (!/^01[0-9A-F]{8}$/.test(ecmid)) continue;
+      const prefix = row.manufacturer === 'SHINDENGEN' ? '30400' : '38770';
+      const fullPart = `${prefix}-${row.part_code}`;
+      const entryObj = Object.assign({}, row, { partNumber: fullPart, partPrefix: prefix });
       if (!db[ecmid]) {
         db[ecmid] = {
           partNumber: fullPart,
           partPrefix: prefix,
-          ecuCode: row.partCode,
-          compatibleCodes: [row.partCode],
+          ecuCode: row.part_code,
+          compatibleCodes: [row.part_code],
+          fullPartNumbers: [fullPart],
           model: row.model,
+          models: [row.model],
           years: row.years,
-          vendor: row.vendor,
-          expectedRomKb: row.romKb,
-          signal: row.signal || 'K-LINE',
-          entries: [Object.assign({}, row, { partNumber: fullPart, partPrefix: prefix })]
+          vendor: row.manufacturer,
+          vendors: [row.manufacturer],
+          expectedRomKb: row.rom_kb,
+          signal: 'K-LINE',
+          entries: [entryObj]
         };
       } else {
         const cur = db[ecmid];
-        if (!cur.compatibleCodes.includes(row.partCode)) {
-          cur.compatibleCodes.push(row.partCode);
-          cur.partNumber = `${cur.partPrefix}-${cur.compatibleCodes.join(' / ')}`;
+        if (!cur.compatibleCodes.includes(row.part_code)) {
+          cur.compatibleCodes.push(row.part_code);
         }
-        if (row.model && !cur.model.split(' / ').includes(row.model)) {
-          cur.model = `${cur.model} / ${row.model}`;
+        if (!cur.fullPartNumbers.includes(fullPart)) {
+          cur.fullPartNumbers.push(fullPart);
+          cur.partNumber = cur.fullPartNumbers.join(' / ');
+        }
+        if (row.model && !cur.models.includes(row.model)) {
+          cur.models.push(row.model);
+          cur.model = cur.models.join(' / ');
+        }
+        if (row.manufacturer && !cur.vendors.includes(row.manufacturer)) {
+          cur.vendors.push(row.manufacturer);
+          cur.vendor = cur.vendors.join(' / ');
         }
         if (row.years && !cur.years.split(' / ').includes(row.years)) {
           cur.years = `${cur.years} / ${row.years}`;
         }
-        cur.entries.push(Object.assign({}, row, { partNumber: fullPart, partPrefix: prefix }));
+        cur.entries.push(entryObj);
       }
     }
     return db;
   })();
 
-  function normalizeEcmidHex(input) {
-    const clean = String(input || '').replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
-    if (!clean || clean.length < 8 || clean.length > 16 || clean.length % 2 !== 0) {
-      return { valid: false, compact: '', spaced: '', bytes: [] };
+  const BUILTIN_PART_INDEX = (() => {
+    const map = {};
+    for (const row of HONDA_ECU_CATALOG) {
+      const prefix = row.manufacturer === 'SHINDENGEN' ? '30400' : '38770';
+      const fullPart = `${prefix}-${row.part_code}`;
+      const entryObj = Object.assign({}, row, { partNumber: fullPart, partPrefix: prefix });
+      const shortKey = String(row.part_code || '').trim().toUpperCase();
+      const fullKey = fullPart.toUpperCase();
+      if (shortKey) {
+        if (!map[shortKey]) map[shortKey] = [];
+        map[shortKey].push(entryObj);
+      }
+      if (fullKey && fullKey !== shortKey) {
+        if (!map[fullKey]) map[fullKey] = [];
+        map[fullKey].push(entryObj);
+      }
     }
-    const bytes = [];
-    for (let i = 0; i < clean.length; i += 2) {
-      bytes.push(parseInt(clean.slice(i, i + 2), 16));
+    return map;
+  })();
+
+  function normalizeEcmidHex(input) {
+    let bytes = [];
+    if (Array.isArray(input) || ArrayBuffer.isView(input)) {
+      if (input.length !== 5) {
+        return { valid: false, compact: '', spaced: '', bytes: [] };
+      }
+      for (let i = 0; i < 5; i++) {
+        const v = Number(input[i]);
+        if (!Number.isInteger(v) || v < 0 || v > 255) {
+          return { valid: false, compact: '', spaced: '', bytes: [] };
+        }
+        bytes.push(v & 0xFF);
+      }
+    } else {
+      const clean = String(input || '').replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
+      // Honda PGM-FI K-Line ECM ID is strictly 5 bytes (10 hex characters)
+      if (!clean || clean.length !== 10) {
+        return { valid: false, compact: '', spaced: '', bytes: [] };
+      }
+      for (let i = 0; i < 10; i += 2) {
+        bytes.push(parseInt(clean.slice(i, i + 2), 16));
+      }
     }
     const allZero = bytes.every((b) => b === 0x00);
     const allFF = bytes.every((b) => b === 0xFF);
     if (allZero || allFF) {
       return { valid: false, compact: '', spaced: '', bytes: [] };
     }
+    const compact = bytes.map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join('');
     const spaced = bytes.map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
-    return { valid: true, compact: clean, spaced, bytes };
+    return { valid: true, compact, spaced, bytes };
+  }
+
+  /**
+   * Pure function: matchModel(query, customDb)
+   * Performs STRICT EXACT MATCH ONLY against the 111-model database (+ optional customDb):
+   * - Matches by exact 5-byte ECM ID (e.g. [0x01,0x06,0xA7,0x0D,0x01] / "01 06 A7 0D 01" / "0106A70D01")
+   * - OR by exact normalized Part Code (e.g. "30400-K3MH-T71" or "K3MH-T71")
+   * - NEVER guesses, NEVER picks "closest", NEVER uses fuzzy family fallback.
+   * - If multiple models share the same exact ECM ID, returns ALL matching entries in `matches`
+   *   with `ambiguous: true` so the caller/UI shows every matching model transparently.
+   */
+  function matchModel(query, customDb = {}) {
+    const emptyRes = {
+      matched: false,
+      ambiguous: false,
+      matchCount: 0,
+      matchBy: null,
+      source: null,
+      matches: [],
+      displayModel: 'ไม่พบในฐานข้อมูล',
+      displayPartCode: '—',
+      displayVendor: '—',
+      expectedRomKb: null
+    };
+
+    if (query === null || query === undefined || query === '') return emptyRes;
+
+    const userMap = (customDb && typeof customDb === 'object') ? customDb : {};
+    const normId = normalizeEcmidHex(query);
+
+    if (normId.valid) {
+      const customEntry = userMap[normId.compact];
+      const builtinGroup = BUILTIN_ECMID_DB[normId.compact];
+      let matchedEntries = [];
+      let source = null;
+
+      if (customEntry) {
+        source = 'user';
+        const cPrefix = customEntry.partPrefix || (String(customEntry.vendor || '').toLowerCase() === 'shindengen' ? '30400' : '38770');
+        const cCode = customEntry.ecuCode || '';
+        const cPart = customEntry.partNumber || (cCode ? `${cPrefix}-${cCode}` : '—');
+        matchedEntries = [{
+          model: customEntry.model || 'ไม่พบในฐานข้อมูล',
+          partCode: cCode || cPart,
+          partNumber: cPart,
+          partPrefix: cPrefix,
+          ecmid: normId.compact,
+          vendor: customEntry.vendor || '—',
+          romKb: Number(customEntry.expectedRomKb) > 0 ? Number(customEntry.expectedRomKb) : null,
+          years: customEntry.years || '',
+          signal: customEntry.signal || 'K-LINE'
+        }];
+      } else if (builtinGroup && Array.isArray(builtinGroup.entries) && builtinGroup.entries.length) {
+        source = 'builtin';
+        matchedEntries = builtinGroup.entries.map((e) => Object.assign({}, e));
+      }
+
+      if (!matchedEntries.length) {
+        return Object.assign({}, emptyRes, {
+          ecmidCompact: normId.compact,
+          ecmidHex: normId.spaced
+        });
+      }
+
+      const uniqueModels = Array.from(new Set(matchedEntries.map((e) => e.model).filter(Boolean)));
+      const uniqueShortParts = Array.from(new Set(matchedEntries.map((e) => e.part_code || e.partCode || e.partNumber).filter(Boolean)));
+      const uniqueFullParts = Array.from(new Set(matchedEntries.map((e) => e.partNumber || e.part_code || e.partCode).filter(Boolean)));
+      const uniqueVendors = Array.from(new Set(matchedEntries.map((e) => String(e.manufacturer || e.vendor || '').toUpperCase()).filter(Boolean)));
+
+      return {
+        matched: true,
+        ambiguous: matchedEntries.length > 1,
+        matchCount: matchedEntries.length,
+        matchBy: 'ecmid',
+        source,
+        ecmidCompact: normId.compact,
+        ecmidHex: normId.spaced,
+        candidates: matchedEntries,
+        matches: matchedEntries,
+        displayModel: uniqueModels.length ? uniqueModels.join(' / ') : 'ไม่พบในฐานข้อมูล',
+        displayPartCode: uniqueShortParts.length ? uniqueShortParts.join(' / ') : '—',
+        displayFullPartCode: uniqueFullParts.length ? uniqueFullParts.join(' / ') : '—',
+        displayVendor: uniqueVendors.length ? uniqueVendors.join(' / ') : '—',
+        expectedRomKb: matchedEntries.length === 1 ? (matchedEntries[0].rom_kb || matchedEntries[0].romKb || null) : null
+      };
+    }
+
+    // Try exact Part Code match (only for string inputs)
+    if (typeof query === 'string') {
+      const pNorm = normalizePartCode(query);
+      if (pNorm.valid) {
+        const key = pNorm.prefix ? pNorm.fullPartCode : pNorm.shortCode;
+        const found = BUILTIN_PART_INDEX[key] || [];
+        if (found.length) {
+          const uniqueModels = Array.from(new Set(found.map((e) => e.model).filter(Boolean)));
+          const uniqueShortParts = Array.from(new Set(found.map((e) => e.part_code || e.partCode).filter(Boolean)));
+          const uniqueFullParts = Array.from(new Set(found.map((e) => e.partNumber || e.part_code || e.partCode).filter(Boolean)));
+          const uniqueVendors = Array.from(new Set(found.map((e) => String(e.manufacturer || e.vendor || '').toUpperCase()).filter(Boolean)));
+          const foundCopy = found.map((e) => Object.assign({}, e));
+          return {
+            matched: true,
+            ambiguous: foundCopy.length > 1,
+            matchCount: foundCopy.length,
+            matchBy: 'partCode',
+            source: 'builtin',
+            ecmidCompact: foundCopy[0].ecmid || '',
+            ecmidHex: foundCopy[0].ecmid ? normalizeEcmidHex(foundCopy[0].ecmid).spaced : '',
+            candidates: foundCopy,
+            matches: foundCopy,
+            displayModel: uniqueModels.join(' / '),
+            displayPartCode: uniqueShortParts.join(' / '),
+            displayFullPartCode: uniqueFullParts.join(' / '),
+            displayVendor: uniqueVendors.join(' / '),
+            expectedRomKb: foundCopy.length === 1 ? (foundCopy[0].rom_kb || foundCopy[0].romKb || null) : null
+          };
+        }
+      }
+    }
+
+    return Object.assign({}, emptyRes, { candidates: [] });
+  }
+
+  /**
+   * Pure function: decodeEcmId(bytes5, customDb)
+   * Validates raw 5-byte Honda K-Line ECM ID and maps it ONLY via exact lookup in ecm_database.json (111 models).
+   *
+   * Note on Honda K-Line 5-byte ECM ID encoding:
+   *   Honda's 5-byte K-Line ECM ID (e.g. 01 06 A7 0D 01 -> K3MH-T71) is a binary calibration
+   *   identifier, NOT ASCII or BCD encoded text of the Part Code. Therefore, this function NEVER
+   *   attempts to fabricate ASCII/BCD strings from raw bytes; `partCode` and `boxCode` are populated
+   *   strictly from an exact match in ecm_database.json (or null if not in the database).
+   */
+  function decodeEcmId(bytes5, customDb = {}) {
+    const norm = normalizeEcmidHex(bytes5);
+    if (!norm.valid) {
+      return {
+        valid: false,
+        hex: '',
+        compact: '',
+        bytes: [],
+        partCode: null,
+        fullPartCode: null,
+        boxCode: null,
+        vendor: null,
+        manufacturer: null,
+        matched: false,
+        ambiguous: false,
+        matchCount: 0,
+        candidates: [],
+        matches: [],
+        errorCode: 'invalid_ecmid_bytes',
+        errorText: 'ข้อมูล ECM ID ต้องมีขนาด 5 ไบต์ (ห้ามเป็น 00 หรือ FF ทั้งหมด)'
+      };
+    }
+
+    const m = matchModel(norm.bytes, customDb);
+    return {
+      valid: true,
+      hex: norm.spaced,
+      compact: norm.compact,
+      bytes: norm.bytes.slice(),
+      partCode: m.matched ? m.displayPartCode : null,
+      fullPartCode: m.matched ? m.displayFullPartCode : null,
+      boxCode: m.matched ? m.displayVendor : null,
+      vendor: m.matched ? m.displayVendor : null,
+      manufacturer: m.matched ? m.displayVendor : null,
+      matched: m.matched,
+      ambiguous: m.ambiguous,
+      matchCount: m.matchCount,
+      candidates: m.candidates || m.matches || [],
+      matches: m.matches || [],
+      errorCode: null,
+      errorText: ''
+    };
   }
 
   function resolveModelFromCode(codeOrPart) {
@@ -413,7 +673,14 @@
       return { valid: false, checksumOk: false, ecmidBytes: [], ecmidCompact: '', ecmidHex: '', payloadHex: '', rawHex: toHex(frame) };
     }
     const payload = frame.slice(4, frameLen - 1);
-    const ecmidBytes = payload.length >= 7 ? payload.slice(2, 7) : payload.slice(Math.max(0, payload.length - 5));
+    let ecmidBytes = [];
+    if (payload.length >= 7 && payload[0] === 0x00 && payload[1] === 0x00 && payload[2] !== 0x00) {
+      ecmidBytes = payload.slice(2, 7);
+    } else if (payload.length >= 6 && payload[0] === 0x00 && payload[1] !== 0x00) {
+      ecmidBytes = payload.slice(1, 6);
+    } else if (payload.length >= 5 && (payload[0] !== 0x00 || payload.length === 5)) {
+      ecmidBytes = payload.slice(0, 5);
+    }
     const valid = ecmidBytes.length === 5 && !ecmidBytes.every((b) => b === 0) && !ecmidBytes.every((b) => b === 0xFF);
     const compact = ecmidBytes.map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join('');
     return {
@@ -432,6 +699,9 @@
     if (!norm.valid) {
       return {
         known: false,
+        ambiguous: false,
+        matchCount: 0,
+        matches: [],
         source: null,
         ecmidCompact: '',
         ecmidHex: '',
@@ -447,15 +717,13 @@
       };
     }
 
-    const userMap = customDb && typeof customDb === 'object' ? customDb : {};
-    const customEntry = userMap[norm.compact];
-    const builtinEntry = BUILTIN_ECMID_DB[norm.compact];
-    const rawEntry = customEntry || builtinEntry || null;
-    const source = customEntry ? 'user' : (builtinEntry ? 'builtin' : null);
-
-    if (!rawEntry) {
+    const exact = matchModel(norm.bytes, customDb);
+    if (!exact.matched) {
       return {
         known: false,
+        ambiguous: false,
+        matchCount: 0,
+        matches: [],
         source: null,
         ecmidCompact: norm.compact,
         ecmidHex: norm.spaced,
@@ -472,34 +740,33 @@
       };
     }
 
-    const parsedPart = parsePartNumber(rawEntry.partNumber || rawEntry.ecuCode || '');
-    const resolvedModel = rawEntry.model || parsedPart.model || null;
-    const resolvedVendor = rawEntry.vendor || parsedPart.vendor || '';
-    const resolvedPrefix = rawEntry.partPrefix || parsedPart.partPrefix || '';
-    const resolvedCode = rawEntry.ecuCode || parsedPart.ecuCode || '';
-    const fullPart = rawEntry.partNumber || parsedPart.fullPartNumber || resolvedCode;
-    const expectedRomKb = Number(rawEntry.expectedRomKb) > 0 ? Number(rawEntry.expectedRomKb) : null;
-    const compatibleCodes = Array.isArray(rawEntry.compatibleCodes) && rawEntry.compatibleCodes.length
-      ? rawEntry.compatibleCodes.slice()
-      : (resolvedCode ? [resolvedCode] : []);
+    const first = exact.matches[0];
+    const compatibleCodes = Array.from(new Set(exact.matches.map((e) => e.partCode).filter(Boolean)));
+    const yearsList = Array.from(new Set(exact.matches.map((e) => e.years).filter(Boolean)));
 
     return {
       known: true,
-      source,
+      ambiguous: exact.ambiguous,
+      matchCount: exact.matchCount,
+      candidates: exact.candidates || exact.matches,
+      matches: exact.matches,
+      source: exact.source,
       ecmidCompact: norm.compact,
       ecmidHex: norm.spaced,
       ecmidBytes: norm.bytes,
-      partNumber: fullPart,
-      partPrefix: resolvedPrefix,
-      ecuCode: resolvedCode,
+      partCode: exact.displayPartCode,
+      partNumber: exact.displayFullPartCode || exact.displayPartCode,
+      partPrefix: first.partPrefix || '',
+      ecuCode: exact.ambiguous ? '' : (first.part_code || first.partCode || ''),
       compatibleCodes,
-      model: resolvedModel,
-      years: rawEntry.years || '',
-      vendor: resolvedVendor,
-      expectedRomKb,
-      signal: rawEntry.signal || 'K-LINE',
-      entries: Array.isArray(rawEntry.entries) ? rawEntry.entries : null,
-      note: rawEntry.note || ''
+      model: exact.displayModel,
+      years: yearsList.join(' / '),
+      vendor: exact.displayVendor,
+      manufacturer: exact.displayVendor,
+      expectedRomKb: exact.expectedRomKb || (first.rom_kb || first.romKb || null),
+      signal: first.signal || 'K-LINE',
+      entries: exact.matches,
+      note: (customDb && customDb[norm.compact] && customDb[norm.compact].note) || ''
     };
   }
 
@@ -929,10 +1196,17 @@
   }
 
   return {
+    ECM_DATABASE_JSON,
     HONDA_MODEL_FAMILIES,
     HONDA_ECU_CATALOG,
     BUILTIN_ECMID_DB,
+    BUILTIN_PART_INDEX,
+    CATALOG_INTEGRITY_REPORT,
+    validateCatalogIntegrity,
+    normalizePartCode,
     normalizeEcmidHex,
+    decodeEcmId,
+    matchModel,
     resolveModelFromCode,
     parsePartNumber,
     decodeHondaEcuIdFrame,

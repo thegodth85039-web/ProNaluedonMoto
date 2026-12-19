@@ -1387,6 +1387,62 @@ ipcMain.handle('announcements:fetch', async () => {
   return { ok: false, serverUrl: candidates[0] || '', announcements: [] };
 });
 
+ipcMain.handle('presence:heartbeat', async (_event, payload = {}) => {
+  const updState = appUpdater.getUpdateState() || {};
+  const candidates = [];
+  if (updState.customServerUrl && /^https?:\/\//i.test(String(updState.customServerUrl).trim())) {
+    candidates.push(String(updState.customServerUrl).trim().replace(/\/+$/, ''));
+  }
+  const defaultUrl = String(ReleaseConfig.DEFAULT_NOTIFY_SERVER_URL || 'http://127.0.0.1:3000').trim().replace(/\/+$/, '');
+  if (defaultUrl && !candidates.includes(defaultUrl)) {
+    candidates.push(defaultUrl);
+  }
+  let hwid = '';
+  try {
+    const info = licenseManager.getMachineHwid();
+    hwid = (info && info.hwid) ? String(info.hwid) : '';
+  } catch (_) {}
+  if (!hwid) return { ok: false };
+
+  const bodyStr = JSON.stringify({
+    platform: 'desktop',
+    hwid,
+    appVersion: ReleaseConfig.APP_VERSION || app.getVersion(),
+    activeTab: String(payload.activeTab || 'dashboard'),
+    ecuStatus: String(payload.ecuStatus || 'idle'),
+    ecuModel: String(payload.ecuModel || ''),
+    ecuPartCode: String(payload.ecuPartCode || '')
+  });
+
+  for (const base of candidates) {
+    const ok = await new Promise((resolve) => {
+      try {
+        const u = new URL(`${base}/api/presence/heartbeat`);
+        const mod = u.protocol === 'https:' ? require('https') : require('http');
+        const req = mod.request(u, {
+          method: 'POST',
+          timeout: 3500,
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(bodyStr)
+          }
+        }, (res) => {
+          res.resume();
+          resolve(res.statusCode >= 200 && res.statusCode < 300);
+        });
+        req.on('timeout', () => { req.destroy(); resolve(false); });
+        req.on('error', () => resolve(false));
+        req.write(bodyStr);
+        req.end();
+      } catch (_) {
+        resolve(false);
+      }
+    });
+    if (ok) return { ok: true, serverUrl: base };
+  }
+  return { ok: false };
+});
+
 ipcMain.handle('system:openExternal', async (_event, url) => {
   const clean = String(url || '').trim();
   if (!/^https?:\/\//i.test(clean)) return { ok: false, error: 'Invalid URL' };

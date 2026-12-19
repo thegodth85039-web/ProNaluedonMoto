@@ -13,7 +13,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=28" />
   <link rel="icon" type="image/png" sizes="256x256" href="assets/icon.png?v=28" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600&family=Prompt:wght@500;600&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=42" />
+  <link rel="stylesheet" href="styles.css?v=46" />
 </head>
 <body>
   <header class="topbar">
@@ -36,9 +36,10 @@
       </nav>
 
       <div class="row">
-        <span class="pill" title="สถานะการเชื่อมต่อสายวินิจฉัย">
+        <span class="pill conn-status-pill" id="connStatusPill" title="สถานะสายจูนและอัตราความเร็วสัญญาณ (คลิกเพื่อดูรายละเอียดการเชื่อมต่อ)">
           <span class="d" id="connStatusDot"></span>
           <span id="connStatusText">ยังไม่เชื่อมต่อสายจูน</span>
+          <span class="conn-rate-badge mono hidden" id="connRateBadge"></span>
         </span>
 
         <label class="sw hidden" id="quickSimWrap" title="ปิดโหมดจำลองในโหมดใช้งานจริง">
@@ -49,11 +50,12 @@
 
         <button type="button" class="btn sm desktop-only license-pill hidden" id="topbarLicenseBtn" title="ดูรายละเอียด License Key และวันหมดอายุ">★ ถาวร</button>
         <span class="pill web-only web-user-pill hidden" id="webUserPill" title="บัญชีผู้ใช้งานเว็บ"></span>
+        <button type="button" class="btn sm admin-only admin-sim-btn" id="topbarAdminSimLiveBtn" title="เฉพาะ Admin: เปิด/ปิดโหมดจำลองค่าสดเพื่อทดสอบหน้าปัด กราฟ และ Live Trace">🧪 จำลองค่าสด</button>
         <a class="btn sm web-only hidden" id="webAdminLinkBtn" href="/admin">จัดการผู้ใช้</a>
         <button type="button" class="btn sm web-only hidden" id="webLogoutBtn">ออกจากระบบ</button>
         <button type="button" class="btn sm update-top-btn" id="topbarUpdateBtn" title="ดูเวอร์ชันปัจจุบัน แนะนำการอัปเดต และเช็กอัปเดตโปรแกรม">
           <span class="upd-dot hidden" id="topbarUpdateDot"></span>
-          <span id="topbarUpdateLabel">v1.4.0 • อัปเดต</span>
+          <span id="topbarUpdateLabel">v1.5.0 • อัปเดต</span>
         </button>
         <button type="button" class="btn sm" id="themeToggleBtn">โหมดมืด</button>
         <button type="button" class="btn p sm" id="quickConnectBtn">เชื่อมต่อสาย</button>
@@ -381,9 +383,22 @@
       </div>
     </section>
 
-    <!-- Tab 2: Logger & Live Chart -->
+    <!-- Tab 2: Logger & Live Chart + TunerPro-Style 2D Log Heatmap -->
     <section class="tab-pane" id="tab-logger">
-      <div class="card">
+      <div class="log-view-bar">
+        <div class="seg-ctrl" role="group" aria-label="สลับมุมมองหน้ากราฟ Log">
+          <button type="button" class="seg-btn active" data-logger-view="both">กราฟเส้น + ตาราง 2D</button>
+          <button type="button" class="seg-btn" data-logger-view="grid">เฉพาะตาราง 2D เต็มจอ</button>
+          <button type="button" class="seg-btn" data-logger-view="chart">เฉพาะกราฟเส้น</button>
+        </div>
+        <div class="row" style="gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn p sm" id="toggleRecordBtn">เริ่มบันทึก Log</button>
+          <button type="button" class="btn sm" id="clearLogBtn">ล้างข้อมูลทั้งหมด</button>
+          <button type="button" class="btn sm" id="exportCsvBtn">ส่งออก Log CSV</button>
+        </div>
+      </div>
+
+      <div class="card" id="logLineChartCard">
         <div class="card-head">
           <div>
             <h2>กราฟเส้นย้อนหลังและบันทึก Log</h2>
@@ -399,9 +414,6 @@
               <button type="button" class="seg-btn active" data-chart-win="120">30 วิ</button>
               <button type="button" class="seg-btn" data-chart-win="300">ทั้งหมด</button>
             </div>
-            <button type="button" class="btn p sm" id="toggleRecordBtn">เริ่มบันทึก Log</button>
-            <button type="button" class="btn sm" id="clearLogBtn">ล้างข้อมูล</button>
-            <button type="button" class="btn sm" id="exportCsvBtn">ส่งออก CSV</button>
           </div>
         </div>
         <div class="chip-row" id="chartPidChecks" style="margin-bottom:12px;"></div>
@@ -409,6 +421,79 @@
           <canvas id="liveLineCanvas"></canvas>
         </div>
         <div class="chart-stats-bar" id="chartStatsBar"></div>
+      </div>
+
+      <!-- Pro 2D Log Heatmap Table (RPM x TPS — TunerPro Style) -->
+      <div class="card log-grid-card" id="logGridCard">
+        <div class="card-head" style="margin-bottom:10px;">
+          <div>
+            <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+              <h2 style="margin:0;">ตารางบันทึก Log แบบ 2D Heatmap (รอบ RPM × คันเร่ง TPS)</h2>
+              <span class="tag mono" id="logGridAxisBadge">แกนมาตรฐาน 16×12</span>
+              <span class="tag" id="logGridSensorBadge">รอข้อมูลสด</span>
+            </div>
+            <span class="muted" id="logGridSub">เก็บค่าสดลงช่องตารางเหมือน TunerPro อัตโนมัติ พร้อมระบายสีชี้จุดบาง/หนา และสรุปจุดที่ควรแก้ด่วน</span>
+          </div>
+          <div class="row" style="gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn sm" id="logGridSyncXdfBtn" title="ดึงแกน RPM × TPS จากตารางน้ำมันในไฟล์ .xdf ที่เปิดอยู่">ซิงก์แกนจาก .xdf</button>
+            <button type="button" class="btn sm" id="logGridExportCsvBtn">ส่งออกตาราง CSV</button>
+            <button type="button" class="btn sm" id="logGridClearBtn">ล้างตาราง</button>
+            <button type="button" class="btn p sm" id="logGridSendTuneBtn" disabled title="ส่งจุดที่ควรปรับไปปรับในหน้า Tuning Pro (จำกัดปลอดภัย ±5% + กดยืนยันก่อนแก้)">📤 ส่งจุดแก้ไปหน้าจูน (Tuning Pro)</button>
+          </div>
+        </div>
+
+        <div class="log-grid-toolbar">
+          <div class="seg-ctrl" id="logGridModeSeg" role="group" aria-label="เลือกค่าที่แสดงในตาราง 2D">
+            <button type="button" class="seg-btn active" data-lg-mode="suggest">🎯 แนะนำแก้ % น้ำมัน</button>
+            <button type="button" class="seg-btn" data-lg-mode="afr">🔥 AFR / O2</button>
+            <button type="button" class="seg-btn" data-lg-mode="inj">💧 เวลาฉีด (ms)</button>
+            <button type="button" class="seg-btn" data-lg-mode="ign">⚡ องศาไฟ (°)</button>
+            <button type="button" class="seg-btn" data-lg-mode="hits">📊 จำนวนครั้ง</button>
+          </div>
+          <div class="row" style="gap:10px; flex-wrap:wrap; align-items:center;">
+            <label class="row" style="gap:5px; font-size:12.5px; color:var(--mute);">
+              <span>เป้า AFR:</span>
+              <input type="number" id="logGridTargetAfr" value="13.2" min="10.5" max="16.5" step="0.1" class="mono log-grid-afr-inp" />
+            </label>
+            <label class="sw" style="font-size:12.5px;" title="เก็บค่าลงตาราง 2D อัตโนมัติทุกครั้งที่มีสัญญาณสด">
+              <input type="checkbox" id="logGridAutoFeedChk" checked />
+              บันทึกอัตโนมัติ
+            </label>
+          </div>
+        </div>
+
+        <div class="log-grid-kpis" id="logGridKpis">
+          <div class="lg-kpi"><span>ครอบคลุมตาราง</span><strong class="mono" id="lgKpiCov">0%</strong></div>
+          <div class="lg-kpi"><span>ตัวอย่างที่เก็บได้</span><strong class="mono" id="lgKpiSamples">0</strong></div>
+          <div class="lg-kpi is-lean"><span>จุดบาง (ควรเพิ่ม +%)</span><strong class="mono" id="lgKpiLean">0 ช่อง</strong></div>
+          <div class="lg-kpi is-ok"><span>จุดพอดีเป้า</span><strong class="mono" id="lgKpiOk">0 ช่อง</strong></div>
+          <div class="lg-kpi is-rich"><span>จุดหนา (ควรลด -%)</span><strong class="mono" id="lgKpiRich">0 ช่อง</strong></div>
+        </div>
+
+        <div class="log-grid-layout">
+          <div class="log-grid-stage">
+            <div class="log-grid-legend" id="logGridLegend">
+              <span><i class="lg-dot is-lean"></i>บาง (เพิ่มน้ำมัน +%)</span>
+              <span><i class="lg-dot is-ok"></i>พอดีเป้า</span>
+              <span><i class="lg-dot is-rich"></i>หนา (ลดน้ำมัน -%)</span>
+              <span><i class="lg-dot is-live"></i>ตำแหน่งรอบ/คันเร่งตอนนี้</span>
+              <span class="muted" style="margin-left:auto;">คลิกที่ช่องเพื่อดูรายละเอียดครบทุกค่า</span>
+            </div>
+            <div class="log-grid-table-wrap" id="logGridTableWrap"></div>
+            <div class="log-grid-cell-detail" id="logGridCellDetail">เชื่อมต่อสายหรือเปิดจำลองค่าสด แล้วบิดคันเร่ง — ช่องตารางจะเริ่มเก็บข้อมูลและระบายสีอัตโนมัติ</div>
+          </div>
+
+          <aside class="log-grid-issues-panel">
+            <div class="row" style="justify-content:space-between; align-items:center; gap:6px; margin-bottom:8px;">
+              <strong style="font-size:13.5px;">🎯 จุดที่ควรแก้ด่วน (Top Issues)</strong>
+              <span class="tag mono" id="logGridIssueCount">0 จุด</span>
+            </div>
+            <div class="muted" style="font-size:11.5px; margin-bottom:8px;">เรียงจากจุดที่เพี้ยนจากเป้ามากที่สุด (เก็บอย่างน้อย 3 ครั้งต่อช่อง • กดเพื่อชี้ช่องบนตาราง)</div>
+            <div class="log-grid-issues-list" id="logGridIssuesList">
+              <div class="muted" style="font-size:12px; padding:12px; text-align:center;">ยังไม่มีจุดที่เก็บข้อมูลครบเกณฑ์ (อย่างน้อย 3 ครั้ง/ช่อง)</div>
+            </div>
+          </aside>
+        </div>
       </div>
     </section>
 
@@ -555,7 +640,7 @@
         <div class="card-head">
           <h2>เชื่อมต่อสายจูนและโปรโตคอลรถจักรยานยนต์</h2>
           <div class="row">
-            <button type="button" class="btn hidden" id="useDemoModeBtn" disabled>เปิดโหมดจำลอง (Demo)</button>
+            <button type="button" class="btn admin-only admin-sim-btn" id="useDemoModeBtn">🧪 เปิดโหมดจำลองค่าสด (Admin)</button>
             <button type="button" class="btn danger" id="disconnectAllBtn">ตัดการเชื่อมต่อ</button>
           </div>
         </div>
@@ -850,6 +935,7 @@
             <button type="button" class="btn sm" id="meSerReadDtcBtn">อ่าน DTC</button>
             <button type="button" class="btn sm" id="meSerClearDtcBtn">ล้าง DTC</button>
             <button type="button" class="btn sm" id="meSerResetEcuBtn">รีเซ็ต ECU</button>
+            <button type="button" class="btn sm admin-only admin-sim-btn" id="meAdminSimLiveBtn" title="เฉพาะ Admin: จำลองค่าสดเพื่อทดสอบ Live Trace บนตาราง">🧪 จำลองค่าสด</button>
             <button type="button" class="btn danger sm" id="meSerDiscBtn">ตัดการเชื่อมต่อ</button>
           </div>
         </div>
@@ -1575,7 +1661,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="lockTitle">ProNaluedon Moto — ล็อกอินด้วยรหัสเครื่อง (HWID)</h2>
-            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.4.0</span>
+            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.5.0</span>
           </div>
           <p>คัดลอกรหัส HWID เครื่องของคุณส่งให้แอดมินเพื่อขอรับ License Key (รายเดือน หรือ ถาวร)</p>
         </div>
@@ -1668,7 +1754,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="updModalTitle">ศูนย์อัปเดตและเวอร์ชันโปรแกรม</h2>
-            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.4.0</span>
+            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.5.0</span>
           </div>
           <p id="updModalSubtitle">ตรวจสอบเวอร์ชันล่าสุด แนะนำการอัปเดต และอัปเกรดภายในโปรแกรมอัตโนมัติ</p>
         </div>
@@ -1678,7 +1764,7 @@
         <div class="upd-ver-compare">
           <div class="lic-info-cell">
             <span>เวอร์ชันที่ติดตั้งอยู่</span>
-            <strong class="mono" id="updModalCurVer">v1.4.0</strong>
+            <strong class="mono" id="updModalCurVer">v1.5.0</strong>
           </div>
           <div class="lic-info-cell">
             <span>เวอร์ชันล่าสุดที่พบ</span>
@@ -1750,9 +1836,9 @@
         <button type="button" class="wiz-step" data-wiz-step="4" id="wizStepBtn4"><span class="wiz-num">4</span><span>เสร็จ</span></button>
       </div>
 
-      <!-- Web Read-Only Notice -->
-      <div class="wiz-banner is-warn web-only" id="wizWebReadOnlyNotice">
-        <strong>โหมดเว็บ (อ่านอย่างเดียว):</strong> หน้าเว็บสามารถอ่านรหัสกล่อง (ECM ID), ดูค่าสด และแก้ไฟล์ <code>.bin/.xdf</code> ได้ — ส่วนการดูด/อัด ROM จริงต้องทำผ่านโปรแกรม <strong>Desktop (.exe) + HondaECU</strong> เพื่อความปลอดภัยสูงสุด
+      <!-- Web Beta Read-Only Notice -->
+      <div class="wiz-banner is-info web-only" id="wizWebReadOnlyNotice">
+        <strong>โหมดเว็บ (ดูดไฟล์ Keihin — ทดลอง Beta):</strong> ใช้สายเส้นเดียวกับแถบด้านบน ดูดไฟล์ <code>.bin</code> จากกล่อง <strong>Keihin</strong> ได้ทันทีพร้อมตรวจ Checksum เข้มและเทียบไฟล์ Stock อัตโนมัติ (อ่านอย่างเดียวไม่เขียนทับกล่อง) • ส่วนการ <strong>อัดไฟล์ลงกล่อง</strong> ใช้โปรแกรม <strong>Desktop (.exe) + HondaECU</strong> เพื่อความปลอดภัยสูงสุด
       </div>
 
       <!-- STEP 1: Connect Cable & HondaECU Engine -->
@@ -1791,12 +1877,12 @@
           </div>
         </div>
 
-        <!-- Web Serial selector -->
+        <!-- Web Serial selector (Unified single-cable hub) -->
         <div class="wiz-card hidden" id="rrWebSerBox">
           <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
-            <span class="st-pill st-mute" id="rrWebSerStatus">ยังไม่เลือกสาย Serial</span>
+            <span class="st-pill st-mute" id="rrWebSerStatus">ยังไม่เชื่อมต่อสาย (ใช้สายเส้นเดียวกับแถบด้านบน)</span>
             <div class="row" style="gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn sm" id="rrWebSerPickBtn">เลือกสาย Serial</button>
+              <button type="button" class="btn sm" id="rrWebSerPickBtn">เลือก/เปลี่ยนสาย USB</button>
               <button type="button" class="btn wiz-btn-green sm" id="rrWebSerConnectBtn">เชื่อมต่อ &amp; อ่านกล่อง →</button>
               <button type="button" class="btn danger sm" id="rrWebSerDiscBtn">ตัดสาย</button>
             </div>
@@ -1812,14 +1898,22 @@
       <div class="stack wiz-pane hidden" id="wizPane2" style="gap:12px;">
         <div class="wiz-ecu-grid">
           <div class="wiz-stat-card">
-            <span class="wiz-stat-lbl">รุ่นรถจักรยานยนต์ (จากฐานข้อมูล 111 รุ่น)</span>
+            <div class="wiz-stat-head">
+              <span class="wiz-stat-lbl">รุ่นรถจักรยานยนต์ (จากฐานข้อมูล 111 รุ่น)</span>
+              <span class="wiz-card-pill is-empty" id="rrModelStatusBadge">ไม่มีข้อมูล</span>
+            </div>
             <strong class="wiz-stat-val" id="rrDetectedModel">—</strong>
             <small class="wiz-stat-sub" id="rrDetectedVendor">ค่ายกล่อง: —</small>
+            <small class="wiz-stat-note" id="rrModelStatusNote">ยังไม่ได้เชื่อมต่อ</small>
           </div>
           <div class="wiz-stat-card">
-            <span class="wiz-stat-lbl">ECM ID ดิบจากกล่อง (5 ไบต์)</span>
+            <div class="wiz-stat-head">
+              <span class="wiz-stat-lbl">ECM ID ดิบจากกล่อง (5 ไบต์)</span>
+              <span class="wiz-card-pill is-empty" id="rrEcmidStatusBadge">ไม่มีข้อมูล</span>
+            </div>
             <strong class="wiz-stat-val mono" id="rrDetectedEcmid">—</strong>
             <small class="wiz-stat-sub mono" id="rrDetectedPart">Part Code: —</small>
+            <small class="wiz-stat-note" id="rrEcmidStatusNote">ยังไม่ได้เชื่อมต่อ</small>
           </div>
           <div class="wiz-stat-card">
             <span class="wiz-stat-lbl">แรงดันแบตเตอรี่ (เกณฑ์ ≥ 12.2V)</span>
@@ -1833,9 +1927,68 @@
           </div>
         </div>
 
-        <!-- Red Shindengen Lock Banner -->
-        <div class="wiz-banner is-danger hidden" id="wizShindengenLockBanner" role="alert">
-          <strong>🔒 กล่อง Shindengen รุ่นนี้ยังไม่รองรับการดูด/อัด:</strong> ปุ่มดูดและอัดไฟล์ถูกล็อกเพื่อความปลอดภัย — คุณยังสามารถเปิดแก้ไฟล์ <code>.bin/.xdf</code> และดูค่าสดได้ตามปกติ (จะปลดล็อกทีละรุ่นเมื่อทดสอบกับกล่องจริงผ่านแล้ว)
+        <!-- Collapsible ECM ID Protocol Debug Mode + Read-Only K-Line Service Scanner -->
+        <div class="wiz-debug-wrap">
+          <div class="row" style="justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="row" style="gap:6px; flex-wrap:wrap;">
+              <button type="button" class="btn sm wiz-debug-toggle" id="wizEcmDebugToggleBtn" aria-expanded="false">🔍 โหมด Debug ECM ID</button>
+              <button type="button" class="btn sm wiz-debug-toggle" id="wizKlineScanBtn" title="สแกนทุก Service แบบ Read-Only 100% (ไม่มีคำสั่งเขียน/ลบ)">🔬 สแกนคำสั่ง K-Line (Read-Only)</button>
+            </div>
+            <span class="wiz-sub mono" id="wizDbgDbAudit" style="font-size:11px;">ฐานข้อมูล 111 รุ่น: กำลังตรวจความถูกต้อง...</span>
+          </div>
+          <div class="wiz-debug-panel hidden" id="wizKlineScanPanel">
+            <div class="row" style="justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <strong style="font-size:12.5px; color:#6ee7b7;" id="wizKlineScanStatus">🔬 Read-Only K-Line Scanner: พร้อมสแกน 35 คำสั่ง (ไม่เขียน/ไม่ลบ Flash 100%)</strong>
+              <div class="row" style="gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn danger sm" id="wizKlineScanStopBtn" disabled>หยุดสแกน</button>
+                <button type="button" class="btn wiz-btn-green sm" id="wizKlineScanCopyBtn" disabled>📋 คัดลอกผลสแกนทั้งหมด</button>
+              </div>
+            </div>
+            <div class="wiz-scan-summary mono" id="wizKlineScanSummary">ตอบกลับ (ACK): 0 • ปฏิเสธ (7F): 0 • ไม่ตอบ (EMPTY): 0</div>
+            <pre class="mono wiz-dbg-pre wiz-scan-pre" id="wizKlineScanOutput">กด "🔬 สแกนคำสั่ง K-Line (Read-Only)" เพื่อยิงตรวจคำสั่งอ่านทั้งหมด (0x71, 0x10, 0x27, 0x23, 0x82, 0x7B–0x7E) และดูค่า Hex จริงจากกล่อง</pre>
+          </div>
+          <div class="wiz-debug-panel hidden" id="wizEcmDebugPanel">
+            <div class="wiz-dbg-grid">
+              <div class="wiz-dbg-cell">
+                <span class="wiz-dbg-lbl">Raw Response ทั้งหมด (Hex)</span>
+                <code class="mono wiz-dbg-val" id="wizDbgRawHex">—</code>
+              </div>
+              <div class="wiz-dbg-cell">
+                <span class="wiz-dbg-lbl">ผลการตรวจ Checksum</span>
+                <code class="mono wiz-dbg-val" id="wizDbgChecksum">—</code>
+              </div>
+            </div>
+            <div class="wiz-dbg-cell">
+              <span class="wiz-dbg-lbl">การถอดรหัสทีละขั้น (Header → Offset → 5-Byte ECM ID → Exact DB Match)</span>
+              <pre class="mono wiz-dbg-pre" id="wizDbgDecodeSteps">ยังไม่มีข้อมูลการสื่อสารจากกล่อง ECU</pre>
+            </div>
+            <div class="wiz-dbg-cell">
+              <span class="wiz-dbg-lbl">TX / RX Log พร้อม Timestamp</span>
+              <pre class="mono wiz-dbg-pre" id="wizDbgTxRxLog">—</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Multi-Candidate Confirmation Picker (Shared ECM ID across multiple models/part codes) -->
+        <div class="wiz-candidate-box hidden" id="wizCandidatePickerBox" role="alert">
+          <div class="wiz-candidate-head">
+            <strong>⚠️ ECM ID นี้ใช้ร่วมกันหลายรุ่น ต้องยืนยันจากรหัสบนกล่อง</strong>
+            <span class="wiz-sub" id="wizCandidateSub">กรุณาดูสติกเกอร์รหัสกล่องจริงบนตัวรถ แล้วกดเลือกรุ่นที่ตรงกันเพื่อปลดล็อกปุ่มดูด/อัดไฟล์</span>
+          </div>
+          <div class="wiz-candidate-list" id="wizCandidateList"></div>
+        </div>
+
+        <!-- Shindengen Pro Virtual Read (VR) Banner -->
+        <div class="wiz-banner is-info hidden" id="wizShindengenLockBanner" role="status">
+          <div class="stack" style="gap:8px;">
+            <div>
+              <strong>⚡ โหมด Virtual Read (VR) สำหรับกล่อง Shindengen:</strong> กล่องตระกูล Shindengen (PCX, Click, ADV, Lead, Giorno+) ปิดคำสั่งอ่าน Flash ผ่านสาย K-Line จากโรงงาน — กด <strong>ไปขั้น 3: ดูดไฟล์ (Virtual Read)</strong> เพื่ออ่าน ECM ID จริงจากรถแล้วดึงไฟล์ต้นฉบับตรงรหัสจากคลังเข้าหน้าจูนทันที (ปุ่มอัดไฟล์ยังล็อกเพื่อความปลอดภัย)
+            </div>
+            <div class="wiz-shindengen-action-row">
+              <button type="button" class="btn wiz-btn-green sm" id="wizShindengenLoadStockBtn">⚡ เริ่ม Virtual Read จากคลัง ECM Library</button>
+              <span class="wiz-sub" id="wizShindengenStockHint">กำลังตรวจสอบไฟล์ Stock ในคลัง ECM Library...</span>
+            </div>
+          </div>
         </div>
 
         <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
@@ -1857,16 +2010,24 @@
 
         <!-- Pane A: Read ROM -->
         <div class="stack" id="ecuIoReadPane" style="gap:10px;">
+          <div class="seg-ctrl" id="rrReadMethodSeg" role="group" aria-label="เลือกวิธีดูดไฟล์">
+            <button type="button" class="seg-btn active" id="rrMethodDirectBtn" data-rr-method="direct">🔌 ดูดตรงจากกล่อง K-Line (ไม่ต้องมีไฟล์ในคลัง)</button>
+            <button type="button" class="seg-btn" id="rrMethodVrBtn" data-rr-method="vr">⚡ Virtual Read (ดึงไฟล์เดิมจากคลัง)</button>
+            <button type="button" class="seg-btn admin-only" id="rrMethodSimBtn" data-rr-method="sim">🧪 ดูดจำลอง (Admin)</button>
+          </div>
           <div class="wiz-card">
-            <div style="font-size:13px; margin-bottom:8px;">
-              <strong>ลำดับการทำงาน:</strong> ดูด <code>.bin</code> จากกล่องผ่าน HondaECU → อ่าน ECM ID จริง → จับคู่ <code>.xdf</code> ที่ตรงรหัสจากคลัง ECM Library ให้อัตโนมัติ (ถ้าอ่านไม่ครบจะยกเลิกทันที ไม่เติมค่ามั่ว)
+            <div class="row" style="justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+              <div style="font-size:13px; flex:1; min-width:240px;" id="rrMethodDesc">
+                <strong>ดูดตรงจากกล่อง (Direct K-Line):</strong> ยิงคำสั่งอ่านจริงผ่านสาย FTDI → ตรวจขนาด &amp; Checksum เข้ม (ไม่ตอบ/ไม่ครบ = หยุดทันที ไม่สร้างไฟล์ปลอม) → อัปลงคลัง ECM Library &amp; เปิดตารางจูนอัตโนมัติ
+              </div>
+              <span class="wiz-beta-pill web-only" id="wizWebBetaBadge">Direct K-Line + VR</span>
             </div>
             <div class="form-grid">
               <div class="field">
                 <label for="rrTypeSelect">ค่ายกล่อง ECU</label>
                 <select id="rrTypeSelect">
-                  <option value="keihin">Keihin K-Line (รองรับผ่าน HondaECU)</option>
-                  <option value="shindengen">Shindengen K-Line (ล็อก — ยังไม่รองรับ)</option>
+                  <option value="keihin">Keihin K-Line (ดูดจริงจากกล่องผ่าน K-Line)</option>
+                  <option value="shindengen">Shindengen K-Line (Virtual Read — ดึงไฟล์ต้นฉบับตรง ECM ID จริง)</option>
                 </select>
               </div>
               <div class="field">
@@ -1881,6 +2042,30 @@
                   <option value="384">384 KB</option>
                 </select>
               </div>
+              <div class="field web-only" id="rrWebReadEngineWrap" style="grid-column:1 / -1;">
+                <label for="rrWebReadEngineSelect">เครื่องมือดูดไฟล์บนเว็บ (Keihin Read Engine)</label>
+                <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+                  <select id="rrWebReadEngineSelect" style="flex:1; min-width:240px;">
+                    <option value="webserial" selected>Web Serial ในเบราว์เซอร์ (โปรโตคอล HondaECU แท้ — 2-Part Key + Auto-Retry 3x)</option>
+                    <option value="bridge" disabled>Local HondaECU Bridge (กำลังตรวจสอบ HondaECU บนเครื่องเซิร์ฟเวอร์...)</option>
+                  </select>
+                  <button type="button" class="btn sm" id="rrWebBridgeRefreshBtn">ตรวจ Bridge ใหม่</button>
+                </div>
+                <small class="wiz-sub" id="rrWebReadEngineHint">แนะนำ: ใช้ Web Serial ได้ทันทีโดยไม่ต้องลงโปรแกรมเสริม หรือติดตั้ง HondaECU บนเครื่องนี้เพื่อใช้ Local Bridge</small>
+              </div>
+              <div class="field hidden admin-only-block" id="rrAdminSimPresetWrap" style="grid-column:1 / -1;">
+                <label for="rrSimModelSelect">🧪 เลือกชุดไฟล์จำลองสำหรับทดสอบ (Admin เท่านั้น — ไม่อัปทับคลังจริง)</label>
+                <select id="rrSimModelSelect">
+                  <option value="demo_thai_256" selected>Honda Giorno+ / Shindengen 256 KB (ตาราง 25×21 ครบชุด + XDF ไทย)</option>
+                  <option value="demo_keihin_64">Honda Wave / Keihin 64 KB (ตาราง Fuel + Ignition + Rev Limit + XDF)</option>
+                </select>
+              </div>
+              <div class="field" id="rrAutoUploadLibWrap" style="grid-column:1 / -1;">
+                <label class="sw" title="เมื่อดูดไฟล์ .bin สำเร็จและ Checksum ผ่าน จะอัปโหลดเก็บเข้าคลัง ECM Library ตรงตามรหัสกล่องให้อัตโนมัติ (เฉพาะแอดมิน)">
+                  <input type="checkbox" id="rrAutoUploadLibChk" checked />
+                  ☁️ อัปโหลดไฟล์ .bin ที่ดูดได้เข้าคลัง ECM Library อัตโนมัติ (ตาม ECM ID จริง — สำหรับแอดมิน)
+                </label>
+              </div>
               <div class="field hidden">
                 <label for="rrKeyInput">Security Key</label>
                 <input type="text" id="rrKeyInput" value="HelloHowAreYou" />
@@ -1888,6 +2073,20 @@
               <div class="field hidden">
                 <label for="rrOffsetInput">ROM Start Offset</label>
                 <input type="text" id="rrOffsetInput" value="00000000" class="mono" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Shindengen Virtual Read (VR) Status Card in Step 3 -->
+          <div class="wiz-banner is-info hidden" id="wizReadShindengenCard">
+            <div class="stack" style="gap:8px;">
+              <div>
+                <strong>⚡ โหมด Virtual Read (VR) — กล่อง Shindengen:</strong> ระบบจะอ่าน <code>ECM ID 5 ไบต์จริง</code> จากสาย K-Line แล้วดึงไฟล์ต้นฉบับตรงรหัสจากคลัง ECM Library ให้ทันที (หากรุ่นนี้ยังไม่มีไฟล์ในคลัง สามารถเลือกไฟล์จากเครื่องเพื่อเพิ่มเข้าคลังครั้งเดียวจบได้ในขั้นถัดไป)
+              </div>
+              <div class="wiz-shindengen-action-row">
+                <button type="button" class="btn sm" id="wizReadShindengenLoadBtn">📂 เปิดดูคลัง ECM Library</button>
+                <button type="button" class="btn sm wiz-debug-toggle" id="wizReadKlineScanBtn">🔬 สแกนคำสั่ง K-Line (Read-Only)</button>
+                <span class="wiz-sub" id="wizReadShindengenHint">กำลังตรวจสอบสถานะไฟล์ต้นฉบับในคลัง...</span>
               </div>
             </div>
           </div>
@@ -1969,13 +2168,42 @@
             <div class="flash-progress-fill wiz-progress-fill" id="rrProgressFill"></div>
           </div>
           <div class="wiz-banner is-info hidden" id="wizPostVerifyCard"></div>
+          <div class="wiz-banner is-info hidden" id="wizAutoUploadLibStatus"></div>
           <div class="wiz-banner is-info hidden" id="wizAutoXdfStatus"></div>
+          <div class="wiz-stock-card hidden" id="wizStockCompareCard"></div>
           <div class="wiz-sub mono hidden" id="wizBackupPathLine"></div>
+
+          <!-- Inline 1-Time Stock Registration Card for Virtual Read (when model not yet in ECM Library) -->
+          <div class="wiz-vr-missing-card hidden" id="wizVrMissingCard">
+            <div class="stack" style="gap:8px;">
+              <div>
+                <strong style="font-size:14px; color:#fde68a;">📦 ยังไม่มีไฟล์ต้นฉบับของรหัสนี้ในคลัง ECM Library</strong>
+                <div class="wiz-sub mono" id="wizVrTargetMeta" style="margin-top:3px;">—</div>
+                <div class="wiz-sub" id="wizVrRoleNote" style="margin-top:3px;">เลือกไฟล์ Stock <code>.bin</code> (+ <code>.xdf</code> ถ้ามี) จากเครื่องครั้งเดียวจบ — ระบบจะตรวจขนาดไฟล์ให้ตรงรุ่นก่อนบันทึก</div>
+              </div>
+              <div class="wiz-vr-file-grid">
+                <div class="field">
+                  <label for="wizVrBinInput">ไฟล์ต้นฉบับ .bin (บังคับ — ต้องตรงขนาดรุ่นกล่อง)</label>
+                  <input type="file" id="wizVrBinInput" accept=".bin,.BIN" />
+                </div>
+                <div class="field">
+                  <label for="wizVrXdfInput">ไฟล์นิยามตาราง .xdf (ไม่บังคับ — มีแล้วจะเปิดตารางทันที)</label>
+                  <input type="file" id="wizVrXdfInput" accept=".xdf,.XDF" />
+                </div>
+              </div>
+              <div class="wiz-vr-size-check hidden" id="wizVrSizeCheckLine"></div>
+              <div class="row" style="justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn sm" id="wizVrOpenLibBtn">เปิดหน้าคลัง ECM Library</button>
+                <button type="button" class="btn wiz-btn-green" id="wizVrSubmitBtn" disabled>☁️ ตรวจสอบขนาด &amp; บันทึกเข้าคลัง + เปิดจูนทันที</button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px;">
           <button type="button" class="btn sm" id="wizBackToStep3Btn">← กลับไปขั้น 3</button>
           <div class="row" style="gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn" id="rrUploadLibBtn" disabled>☁️ อัปโหลดเข้าคลัง ECM Library</button>
             <button type="button" class="btn" id="rrSaveBtn" disabled>บันทึกไฟล์ .bin ลงเครื่อง</button>
             <button type="button" class="btn wiz-btn-green" id="rrLoadTuneBtn" disabled>เปิดตารางในหน้าจูนทันที →</button>
           </div>
@@ -2094,21 +2322,22 @@
 
   <div class="toast" id="toastBox" role="status" aria-live="polite"></div>
 
-  <script src="../core/thaiDictionary.js?v=42"></script>
-  <script src="../core/obdProtocol.js?v=42"></script>
-  <script src="../core/elmBleTransport.js?v=42"></script>
-  <script src="../core/simulator.js?v=42"></script>
-  <script src="../core/diagnosticsEngine.js?v=42"></script>
-  <script src="../core/xdfParser.js?v=42"></script>
-  <script src="../core/cuwParser.js?v=42"></script>
-  <script src="../core/hondaRom.js?v=42"></script>
-  <script src="../core/hondaEcuDb.js?v=42"></script>
-  <script src="../core/releaseConfig.js?v=42"></script>
-  <script src="../core/tuneEditorEngine.js?v=42"></script>
-  <script src="../core/webKlineFlasher.js?v=42"></script>
-  <script src="charts.js?v=42"></script>
-  <script src="webBridge.js?v=42"></script>
-  <script src="app.js?v=42"></script>
-  <script src="mapEditor.js?v=42"></script>
+  <script src="../core/thaiDictionary.js?v=53"></script>
+  <script src="../core/obdProtocol.js?v=53"></script>
+  <script src="../core/elmBleTransport.js?v=53"></script>
+  <script src="../core/simulator.js?v=53"></script>
+  <script src="../core/diagnosticsEngine.js?v=53"></script>
+  <script src="../core/xdfParser.js?v=53"></script>
+  <script src="../core/cuwParser.js?v=53"></script>
+  <script src="../core/hondaRom.js?v=53"></script>
+  <script src="../core/hondaEcuDb.js?v=53"></script>
+  <script src="../core/releaseConfig.js?v=54"></script>
+  <script src="../core/tuneEditorEngine.js?v=54"></script>
+  <script src="../core/logGridEngine.js?v=54"></script>
+  <script src="../core/webKlineFlasher.js?v=54"></script>
+  <script src="charts.js?v=56"></script>
+  <script src="webBridge.js?v=56"></script>
+  <script src="app.js?v=56"></script>
+  <script src="mapEditor.js?v=56"></script>
 </body>
 </html>

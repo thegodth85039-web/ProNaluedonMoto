@@ -1405,6 +1405,79 @@
     return { ok: updatedCells > 0, updatedCells };
   }
 
+  /**
+   * Compare a ROM dumped from an ECU against a Stock reference ROM from the ECM Library.
+   * Tells immediately whether the ECU is 100% factory stock or has been remapped/tuned,
+   * and (when XDF definitions are provided) lists every table/constant/flag/patch that differs.
+   */
+  function compareReadRomAgainstStock(readBytes, stockBytes, xdfItems = [], contextMap = null) {
+    if (!readBytes || !readBytes.length) {
+      return {
+        verdict: 'invalid',
+        isStockIdentical: false,
+        diffBytesCount: 0,
+        diffPct: 0,
+        changedItems: [],
+        summaryText: 'ไม่มีข้อมูลไฟล์ ROM สำหรับเปรียบเทียบ'
+      };
+    }
+    if (!stockBytes || !stockBytes.length) {
+      return {
+        verdict: 'no_stock',
+        isStockIdentical: false,
+        diffBytesCount: 0,
+        diffPct: 0,
+        changedItems: [],
+        summaryText: 'ยังไม่มีไฟล์ Stock ต้นฉบับของรหัสนี้ในคลัง ECM Library สำหรับเปรียบเทียบ'
+      };
+    }
+    if (readBytes.length !== stockBytes.length) {
+      return {
+        verdict: 'size_mismatch',
+        isStockIdentical: false,
+        diffBytesCount: Math.abs(readBytes.length - stockBytes.length),
+        diffPct: 100,
+        changedItems: [],
+        summaryText: `ขนาดไฟล์ไม่ตรงกับไฟล์ Stock ในคลัง (ดูดได้ ${(readBytes.length / 1024).toFixed(0)} KB vs Stock ${(stockBytes.length / 1024).toFixed(0)} KB)`
+      };
+    }
+
+    let diffBytesCount = 0;
+    for (let i = 0; i < readBytes.length; i++) {
+      if ((readBytes[i] & 0xFF) !== (stockBytes[i] & 0xFF)) diffBytesCount += 1;
+    }
+    const diffPct = Math.round((diffBytesCount / readBytes.length) * 10000) / 100;
+
+    if (diffBytesCount === 0) {
+      return {
+        verdict: 'stock',
+        isStockIdentical: true,
+        diffBytesCount: 0,
+        diffPct: 0,
+        changedItems: [],
+        summaryText: 'กล่องเดิมโรงงาน (Stock 100%) — ข้อมูลตรงกับไฟล์ต้นฉบับในคลังทุกไบต์'
+      };
+    }
+
+    const summary = (Array.isArray(xdfItems) && xdfItems.length)
+      ? buildFactoryChangeSummary(stockBytes, readBytes, xdfItems, contextMap)
+      : { totalChangedItems: 0, items: [] };
+
+    const itemList = summary.items || [];
+    const summaryText = itemList.length > 0
+      ? `กล่องนี้เคยถูกจูนมาแล้ว! ต่างจากไฟล์เดิม ${diffBytesCount.toLocaleString()} ไบต์ (${diffPct}%) — พบการปรับแก้ ${itemList.length} รายการ`
+      : `กล่องนี้เคยถูกจูน/ดัดแปลงมาแล้ว! ต่างจากไฟล์เดิมโรงงาน ${diffBytesCount.toLocaleString()} ไบต์ (${diffPct}%)`;
+
+    return {
+      verdict: 'tuned',
+      isStockIdentical: false,
+      diffBytesCount,
+      diffPct,
+      changedItems: itemList,
+      summaryText
+    };
+  }
+
   return {
     evaluateSmartChecksum,
     applySmartChecksum,
@@ -1422,6 +1495,7 @@
     recordAutotuneSample,
     applyAutotuneSuggestions,
     buildFactoryChangeSummary,
+    compareReadRomAgainstStock,
     categorizeFactoryQuickItems,
     auditAllTablesForErrors,
     classifyTableRole,

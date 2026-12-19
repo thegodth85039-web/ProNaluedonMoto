@@ -472,7 +472,29 @@
   }
 
   /**
-   * Decode Honda K-Line Table 0x00 (72 05 71 00 18) ECU_ID response frame and extract 5-byte ECMID.
+   * Decode Honda K-Line Table 0x00 (TX: 72 05 71 00 18) ECU_ID response frame and extract 5-byte ECM ID.
+   *
+   * Supported verified Honda PGM-FI K-Line response layouts:
+   *   1) 15-byte frame (VERIFIED on real Honda PCX 160 K1ZP-T71 Shindengen):
+   *        RX: 02 0F 71 00 [01 05 04 0D 01] EE 00 00 00 00 78
+   *        Offset 0      : 0x02          — Header (ECU -> Tester)
+   *        Offset 1      : 0x0F (15)     — Total frame length in bytes (header..checksum inclusive)
+   *        Offset 2      : 0x71          — Service ID echo (0x7F = Negative Response)
+   *        Offset 3      : 0x00          — Table ID echo (Table 0x00 = ECM ID)
+   *        Offset 4..8   : B1 B2 B3 B4 B5 — 5-byte raw ECM ID (payload[0..4], starts with 0x01)
+   *        Offset 9..13  : EE 00 00 00 00 — 5 trailing ECU metadata/padding bytes
+   *        Offset 14     : 0x78          — 8-bit two's-complement checksum
+   *   2) 12-byte padded frame (Keihin/older variants with 2 leading 0x00 pad bytes):
+   *        RX: 02 0C 71 00 00 00 [01 XX XX XX XX] CHK
+   *        Offset 4..5   : 0x00 0x00     — 2-byte leading padding
+   *        Offset 6..10  : B1 B2 B3 B4 B5 — 5-byte raw ECM ID (payload[2..6], starts with 0x01)
+   *   3) 11-byte padded frame (1 leading 0x00 pad byte):
+   *        Offset 5..9   : B1 B2 B3 B4 B5 — 5-byte raw ECM ID (payload[1..5], starts with 0x01)
+   *   4) 10-byte compact frame (exact 5-byte payload):
+   *        Offset 4..8   : B1 B2 B3 B4 B5 — 5-byte raw ECM ID (payload[0..4])
+   *
+   * Strictly rejects empty responses, bad headers, truncated frames, negative responses (0x7F),
+   * bad checksums, unrecognized payload layouts, and blank ECM IDs (all 0x00 or all 0xFF).
    */
   function decodeHondaKlineEcuId(bytes) {
     const arr = Array.isArray(bytes) || ArrayBuffer.isView(bytes)
@@ -481,63 +503,181 @@
 
     const toHex = (list) => list.map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join(' ');
     const toCompact = (list) => list.map((b) => b.toString(16).toUpperCase().padStart(2, '0')).join('');
+    const hexByte = (b) => (b === null || b === undefined ? null : (b & 0xFF).toString(16).toUpperCase().padStart(2, '0'));
 
-    if (!arr || arr.length < 9) {
-      return { valid: false, checksumOk: false, ecmidBytes: [], ecmidCompact: '', ecmidHex: '', payloadHex: '', rawHex: arr ? toHex(arr) : '' };
+    const makeFail = (errorCode, errorText, extra = {}) => Object.assign({
+      valid: false,
+      errorCode,
+      errorText,
+      checksumOk: false,
+      expectedChecksum: null,
+      actualChecksum: null,
+      headerHex: '',
+      frameLen: 0,
+      receivedLen: arr ? arr.length : 0,
+      frameOffsetStart: null,
+      frameOffsetEnd: null,
+      ecmidBytes: [],
+      ecmidCompact: '',
+      ecmidHex: '',
+      payloadHex: '',
+      rawHex: arr ? toHex(arr) : ''
+    }, extra);
+
+    if (!arr || arr.length === 0) {
+      return makeFail('no_response', 'ECU ไม่ตอบ (ไม่มีข้อมูลตอบกลับ)');
     }
 
-    // Locate response frame header [0x02, len, 0x71, 0x00, ...] (ignoring TX echo [0x72, 0x05, 0x71, 0x00, 0x18])
+    // Locate response frame header [0x02, len, 0x71, 0x00, ...] (skipping TX echo [0x72, 0x05, 0x71, 0x00, 0x18])
     let start = -1;
-    for (let i = 0; i <= arr.length - 9; i++) {
-      if (arr[i] === 0x02 && arr[i + 1] >= 9 && arr[i + 2] === 0x71 && arr[i + 3] === 0x00) {
-        start = i;
-        break;
-      }
+    let foundHeaderOnly = false;
+    for (let i = 0; i <= arr.length - 4; i++) {
       if (arr[i] === 0x02 && arr[i + 2] === 0x7F) {
-        return { valid: false, checksumOk: false, negativeResponse: true, ecmidBytes: [], ecmidCompact: '', ecmidHex: '', payloadHex: '', rawHex: toHex(arr) };
+        const nrc = (i + 4 < arr.length) ? arr[i + 4] : null;
+        return makeFail(
+          'negative_response',
+          `ECU ปฏิเสธคำสั่ง (Negative Response 0x7F${nrc !== null ? ` NRC=0x${hexByte(nrc)}` : ''})`,
+          { negativeResponse: true, nrc, headerHex: toHex(arr.slice(i, Math.min(arr.length, i + 4))) }
+        );
+      }
+      if (arr[i] === 0x02 && arr[i + 2] === 0x71 && arr[i + 3] === 0x00) {
+        if (arr[i + 1] >= 10) {
+          start = i;
+          break;
+        }
+        foundHeaderOnly = true;
       }
     }
 
     if (start === -1) {
-      return { valid: false, checksumOk: false, ecmidBytes: [], ecmidCompact: '', ecmidHex: '', payloadHex: '', rawHex: toHex(arr) };
+      if (foundHeaderOnly || arr.length < 10) {
+        return makeFail('incomplete_frame', `ความยาวเฟรมไม่ครบ (ได้รับ ${arr.length} ไบต์, ต้องการอย่างน้อย 10 ไบต์)`);
+      }
+      return makeFail('bad_header', 'Header เฟรมไม่ถูกต้อง (ไม่พบ 02 LL 71 00 จาก ECU)');
     }
 
     const frameLen = arr[start + 1];
     if (start + frameLen > arr.length) {
-      return { valid: false, checksumOk: false, ecmidBytes: [], ecmidCompact: '', ecmidHex: '', payloadHex: '', rawHex: toHex(arr) };
+      return makeFail(
+        'incomplete_frame',
+        `ความยาวเฟรมไม่ครบ (Header ระบุ ${frameLen} ไบต์ แต่ได้รับ ${arr.length - start} ไบต์)`,
+        { frameLen, receivedLen: arr.length - start, headerHex: toHex(arr.slice(start, start + 4)) }
+      );
     }
 
     const frame = arr.slice(start, start + frameLen);
-    if (frame[2] === 0x7F) {
-      return { valid: false, checksumOk: false, negativeResponse: true, ecmidBytes: [], ecmidCompact: '', ecmidHex: '', payloadHex: '', rawHex: toHex(frame) };
-    }
-
+    const headerHex = toHex(frame.slice(0, 4));
     const expectedChk = hondaChecksum(frame.slice(0, frameLen - 1));
-    const checksumOk = expectedChk === frame[frameLen - 1];
+    const actualChk = frame[frameLen - 1];
+    const checksumOk = expectedChk === actualChk;
     if (!checksumOk) {
-      return { valid: false, checksumOk: false, ecmidBytes: [], ecmidCompact: '', ecmidHex: '', payloadHex: '', rawHex: toHex(frame) };
+      return makeFail(
+        'bad_checksum',
+        `Checksum ไม่ถูกต้อง (คาดหวัง 0x${hexByte(expectedChk)} แต่ได้ 0x${hexByte(actualChk)})`,
+        {
+          checksumOk: false,
+          expectedChecksum: expectedChk,
+          actualChecksum: actualChk,
+          headerHex,
+          frameLen,
+          receivedLen: frame.length,
+          rawHex: toHex(frame)
+        }
+      );
     }
 
+    // Payload starts at frame offset 4 and ends before checksum byte (frameLen - 1)
     const payload = frame.slice(4, frameLen - 1);
     let ecmidBytes = [];
-    if (payload.length >= 7) {
+    let frameOffsetStart = null;
+    let frameOffsetEnd = null;
+    if (payload.length < 5) {
+      return makeFail(
+        'incomplete_frame',
+        `Payload สั้นเกินไป (${payload.length} ไบต์, ต้องมี ECM ID อย่างน้อย 5 ไบต์)`,
+        {
+          checksumOk: true,
+          expectedChecksum: expectedChk,
+          actualChecksum: actualChk,
+          headerHex,
+          frameLen,
+          receivedLen: frame.length,
+          payloadHex: toHex(payload),
+          rawHex: toHex(frame)
+        }
+      );
+    }
+
+    if (payload.length >= 7 && payload[0] === 0x00 && payload[1] === 0x00 && payload[2] !== 0x00) {
+      // 12+ byte padded response with 2 leading 0x00 pad bytes: Frame Offset 6..10 (payload[2..6])
       ecmidBytes = payload.slice(2, 7);
-    } else if (payload.length === 6) {
+      frameOffsetStart = 6;
+      frameOffsetEnd = 10;
+    } else if (payload.length >= 6 && payload[0] === 0x00 && payload[1] !== 0x00) {
+      // 11+ byte padded response with 1 leading 0x00 pad byte: Frame Offset 5..9 (payload[1..5])
       ecmidBytes = payload.slice(1, 6);
-    } else if (payload.length === 5) {
+      frameOffsetStart = 5;
+      frameOffsetEnd = 9;
+    } else if (payload[0] !== 0x00 || payload.length === 5) {
+      // Verified on real Honda PCX 160 (02 0F 71 00 [01 05 04 0D 01] EE 00 00 00 00 78):
+      // 5-byte ECM ID starts immediately at Frame Offset 4..8 (payload[0..4])
       ecmidBytes = payload.slice(0, 5);
+      frameOffsetStart = 4;
+      frameOffsetEnd = 8;
+    } else {
+      return makeFail(
+        'unknown_ecmid_layout',
+        `รูปแบบ Payload ของ ECM ID ไม่ตรงมาตรฐาน (Payload: ${toHex(payload)}) — กรุณาเปิดโหมด Debug เพื่อตรวจสอบ`,
+        {
+          checksumOk: true,
+          expectedChecksum: expectedChk,
+          actualChecksum: actualChk,
+          headerHex,
+          frameLen,
+          receivedLen: frame.length,
+          payloadHex: toHex(payload),
+          rawHex: toHex(frame)
+        }
+      );
     }
 
     const allZero = ecmidBytes.length === 5 && ecmidBytes.every((b) => b === 0x00);
     const allFF = ecmidBytes.length === 5 && ecmidBytes.every((b) => b === 0xFF);
-    const valid = ecmidBytes.length === 5 && !allZero && !allFF;
+    if (ecmidBytes.length !== 5 || allZero || allFF) {
+      return makeFail(
+        'invalid_ecmid_bytes',
+        `ข้อมูล ECM ID 5 ไบต์ไม่ถูกต้อง (${toHex(ecmidBytes)})`,
+        {
+          checksumOk: true,
+          expectedChecksum: expectedChk,
+          actualChecksum: actualChk,
+          headerHex,
+          frameLen,
+          receivedLen: frame.length,
+          frameOffsetStart,
+          frameOffsetEnd,
+          ecmidBytes,
+          payloadHex: toHex(payload),
+          rawHex: toHex(frame)
+        }
+      );
+    }
 
     return {
-      valid,
-      checksumOk,
+      valid: true,
+      errorCode: null,
+      errorText: '',
+      checksumOk: true,
+      expectedChecksum: expectedChk,
+      actualChecksum: actualChk,
+      headerHex,
+      frameLen,
+      receivedLen: frame.length,
+      frameOffsetStart,
+      frameOffsetEnd,
       ecmidBytes,
-      ecmidCompact: valid ? toCompact(ecmidBytes) : '',
-      ecmidHex: valid ? toHex(ecmidBytes) : '',
+      ecmidCompact: toCompact(ecmidBytes),
+      ecmidHex: toHex(ecmidBytes),
       payloadHex: toHex(payload),
       rawHex: toHex(frame)
     };

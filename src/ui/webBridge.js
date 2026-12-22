@@ -184,6 +184,19 @@
     setPreferredSerialPort: async () => true,
 
     elmWifiConnect: async (opts) => {
+      const nativeElmWifi = root.Capacitor &&
+        ((typeof root.Capacitor.isNativePlatform === 'function' && root.Capacitor.isNativePlatform()) || root.Capacitor.isNative) &&
+        root.Capacitor.Plugins && root.Capacitor.Plugins.ElmWifi;
+      if (nativeElmWifi) {
+        try {
+          return await nativeElmWifi.connect({
+            host: (opts && opts.host) ? String(opts.host).trim() : '192.168.0.10',
+            port: Number(opts && opts.port) || 35000
+          });
+        } catch (err) {
+          return { ok: false, error: err && err.message ? err.message : String(err) };
+        }
+      }
       try {
         return await apiJson('/api/elm-wifi/connect', {
           method: 'POST',
@@ -198,6 +211,16 @@
     },
 
     elmWifiCommand: async (cmd) => {
+      const nativeElmWifi = root.Capacitor &&
+        ((typeof root.Capacitor.isNativePlatform === 'function' && root.Capacitor.isNativePlatform()) || root.Capacitor.isNative) &&
+        root.Capacitor.Plugins && root.Capacitor.Plugins.ElmWifi;
+      if (nativeElmWifi) {
+        try {
+          return await nativeElmWifi.command({ cmd: String(cmd || '') });
+        } catch (err) {
+          return { ok: false, error: err && err.message ? err.message : String(err) };
+        }
+      }
       try {
         return await apiJson('/api/elm-wifi/command', {
           method: 'POST',
@@ -209,6 +232,16 @@
     },
 
     elmWifiDisconnect: async () => {
+      const nativeElmWifi = root.Capacitor &&
+        ((typeof root.Capacitor.isNativePlatform === 'function' && root.Capacitor.isNativePlatform()) || root.Capacitor.isNative) &&
+        root.Capacitor.Plugins && root.Capacitor.Plugins.ElmWifi;
+      if (nativeElmWifi) {
+        try {
+          return await nativeElmWifi.disconnect();
+        } catch (_) {
+          return { ok: true };
+        }
+      }
       try {
         return await apiJson('/api/elm-wifi/disconnect', { method: 'POST' });
       } catch (_) {
@@ -326,7 +359,7 @@
     licenseActivate: async () => ({ ok: true, status: { activated: true, mode: 'web' } }),
     licenseDeactivate: async () => ({ ok: true, status: { activated: true, mode: 'web' } }),
     updaterGetState: async () => ({
-      currentVersion: (root.ReleaseConfig && root.ReleaseConfig.APP_VERSION) || '1.5.0',
+      currentVersion: (root.ReleaseConfig && root.ReleaseConfig.APP_VERSION) || '1.6.0',
       isPackaged: false,
       phase: 'web',
       recommendUpdate: false,

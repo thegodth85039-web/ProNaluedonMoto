@@ -49,6 +49,11 @@ function main() {
     'NSBluetoothPeripheralUsageDescription',
     '<string>ProNaluedon Moto ต้องใช้ Bluetooth (BLE) เพื่อเชื่อมต่อตัวเสียบ ELM327 อ่านค่าสดและรหัสปัญหาจากรถ</string>'
   );
+  plist = upsertPlistEntry(
+    plist,
+    'NSLocalNetworkUsageDescription',
+    '<string>ProNaluedon Moto ต้องใช้เครือข่าย Wi-Fi ท้องถิ่นเพื่อเชื่อมต่อตัวเสียบ ELM327 Wi-Fi อ่านค่าสดจากกล่อง ECU รถจักรยานยนต์</string>'
+  );
   plist = upsertPlistEntry(plist, 'UIRequiresFullScreen', '<false/>');
   validatePlistStructure(plist);
   fs.writeFileSync(PLIST_PATH, plist, 'utf8');

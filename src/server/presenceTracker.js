@@ -8,6 +8,7 @@ const TAB_LABELS_TH = {
   logger: 'กราฟ Log & ตาราง 2D',
   dtc: 'สแกน/ลบโค้ด DTC',
   tune: 'เขียน / จูนไฟล์ ECU',
+  ecui: 'ดูด / อัดกล่อง ECU',
   health: 'ตรวจสุขภาพเครื่องยนต์',
   garage: 'สมุดรถ My Garage',
   settings: 'ตั้งค่า & เชื่อมต่อสาย',

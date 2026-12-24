@@ -137,7 +137,11 @@
     },
     tune: {
       title: 'เขียน / จูนไฟล์กล่อง ECU (.bin + .xdf)',
-      sub: 'เปิดไฟล์ .bin และ .xdf ดูตารางน้ำมัน องศาไฟ แกนรอบ รอบตัด สวิตช์ และดูดไฟล์ .bin จากกล่องรถ'
+      sub: 'เปิดไฟล์ .bin และ .xdf เพื่อปรับจูนตาราง 2D/3D (ปิดไฟล์แยกได้เหมือน TunerPro)'
+    },
+    ecui: {
+      title: 'ดูด / อัดไฟล์กล่อง ECU & คลัง ECM Library',
+      sub: 'แยกหน้าเฉพาะสำหรับดูดไฟล์ .bin, อัดไฟล์พร้อมเช็กลิสต์กันกล่องหลับ 7 ข้อ และคลัง ECM 111 รุ่น'
     }
   };
   const PID_COLORS = {
@@ -358,7 +362,7 @@
     document.querySelectorAll('.tab-pane').forEach((pane) => {
       pane.classList.toggle('active', pane.id === `tab-${tabId}`);
     });
-    document.body.classList.toggle('tune-full-width', tabId === 'tune');
+    document.body.classList.toggle('tune-full-width', tabId === 'tune' || tabId === 'ecui');
     const meta = TAB_META[tabId];
     if (meta) {
       if ($('pageTitle')) $('pageTitle').textContent = meta.title;
@@ -370,6 +374,9 @@
     }
     if (tabId === 'tune') {
       try { window.dispatchEvent(new CustomEvent('tune:activated')); } catch (_) {}
+    }
+    if (tabId === 'ecui') {
+      try { window.dispatchEvent(new CustomEvent('ecui:activated')); } catch (_) {}
     }
     if (tabId === 'health' && Object.keys(state.telemetry).length > 0) runHealthCheck();
     if (tabId === 'settings' && window.ecuAPI && window.ecuAPI.isDesktop && typeof scanLiveFtdiDevices === 'function') {
@@ -5282,7 +5289,7 @@
       ecuStatus: isReal ? 'connected' : (isSim ? 'sim' : 'idle'),
       ecuModel: String(ecuModel || '').slice(0, 80),
       ecuPartCode: String(ecuPartCode || '').slice(0, 40),
-      appVersion: (window.ReleaseConfig && window.ReleaseConfig.APP_VERSION) || '1.5.0'
+      appVersion: (window.ReleaseConfig && window.ReleaseConfig.APP_VERSION) || '1.6.1'
     };
   }
 

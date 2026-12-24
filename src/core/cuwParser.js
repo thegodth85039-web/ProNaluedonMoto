@@ -464,7 +464,7 @@ note = ความสัมพันธ์ระหว่างองศาค�
     return Math.round(val * factor) / factor;
   }
 
-  function readAxis(romBytes, address, count, type, scale, offset, explicitStride, staticAxis, equation) {
+  function readAxis(romBytes, address, count, type, scale, offset, explicitStride, staticAxis, equation, explicitDecimals, mathVars, contextMap) {
     if (Array.isArray(staticAxis) && staticAxis.length > 0) {
       return Array.from({ length: count }, (_, i) => (
         staticAxis[i] !== undefined ? staticAxis[i] : i + 1
@@ -473,14 +473,28 @@ note = ความสัมพันธ์ระหว่างองศาค�
     if (address === null || address === undefined) {
       return Array.from({ length: count }, (_, i) => i + 1);
     }
-    const stride = explicitStride !== null && explicitStride !== undefined ? explicitStride : typeSize(type);
+    const romLen = romBytes ? romBytes.length : 0;
+    const elemSize = typeSize(type);
+    const stride = explicitStride !== null && explicitStride !== undefined ? explicitStride : elemSize;
+    const varValues = (Array.isArray(mathVars) && mathVars.length)
+      ? resolveTableMathVars(romBytes, { mathVars }, contextMap, null)
+      : null;
     const values = [];
     for (let i = 0; i < count; i++) {
-      const raw = readTypedValue(romBytes, address + i * stride, type);
+      const addr = address + i * stride;
+      if (!Number.isInteger(addr) || addr < 0 || addr + elemSize > romLen) {
+        values.push('ERR');
+        continue;
+      }
+      const raw = readTypedValue(romBytes, addr, type);
       const phys = (equation && XdfParser)
-        ? XdfParser.evalMathEquation(equation, raw)
+        ? XdfParser.evalMathEquation(equation, raw, varValues, { strict: true })
         : (raw * scale + offset);
-      values.push(roundVal(phys, scale));
+      if (!Number.isFinite(phys)) {
+        values.push('ERR');
+        continue;
+      }
+      values.push(roundVal(phys, scale, explicitDecimals));
     }
     return values;
   }
@@ -625,7 +639,10 @@ note = ความสัมพันธ์ระหว่างองศาค�
       tableDef.x_offset,
       tableDef.x_stride,
       tableDef.staticXAxis,
-      tableDef.x_equation
+      tableDef.x_equation,
+      tableDef.x_decimalpl,
+      tableDef.x_mathVars,
+      contextMap
     );
     const yAxis = readAxis(
       romBytes,
@@ -636,7 +653,10 @@ note = ความสัมพันธ์ระหว่างองศาค�
       tableDef.y_offset,
       tableDef.y_stride,
       tableDef.staticYAxis,
-      tableDef.y_equation
+      tableDef.y_equation,
+      tableDef.y_decimalpl,
+      tableDef.y_mathVars,
+      contextMap
     );
 
     return {

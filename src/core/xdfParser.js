@@ -56,10 +56,30 @@
     return Number.isFinite(n) ? n : fallback;
   }
 
+  function repairThaiMojibake(str) {
+    if (!str || typeof str !== 'string') return str;
+    // Skip strings that already contain proper Unicode Thai characters
+    if (/[\u0E00-\u0E7F]/.test(str)) return str;
+    // Repair contiguous runs of Latin-1 chars that represent Windows-874/TIS-620 Thai bytes
+    // (0xA1..0xDA, 0xDF..0xFB) mis-decoded as ISO-8859-1/Win-1252 and re-saved as UTF-8.
+    // Requiring length >= 2 and at least one Thai consonant (0xA1..0xCE) avoids altering
+    // standalone symbols/units like °C, ±5%, µs, 35×29, café, naïve.
+    return str.replace(/[\u00A1-\u00DA\u00DF-\u00FB]{2,}/g, (run) => {
+      let hasConsonant = false;
+      let out = '';
+      for (let i = 0; i < run.length; i++) {
+        const b = run.charCodeAt(i);
+        if (b >= 0xA1 && b <= 0xCE) hasConsonant = true;
+        out += String.fromCharCode(b + 0x0D60);
+      }
+      return hasConsonant ? out : run;
+    });
+  }
+
   function getTagText(block, tagName) {
     const re = new RegExp(`<${tagName}(?:\\s[^>]*)?>([\\s\\S]*?)</${tagName}>`, 'i');
     const m = block.match(re);
-    return m ? unescapeXml(m[1]).trim() : '';
+    return m ? repairThaiMojibake(unescapeXml(m[1]).trim()) : '';
   }
 
   function getTagAttrs(block, tagName) {
@@ -469,7 +489,7 @@
       const idx = parseIntAuto(attrs.index, labels.length);
       const rawVal = attrs.value !== undefined ? attrs.value : '';
       const num = Number(rawVal);
-      labels[idx] = rawVal !== '' && Number.isFinite(num) ? num : rawVal;
+      labels[idx] = rawVal !== '' && Number.isFinite(num) ? num : repairThaiMojibake(rawVal);
     }
     return labels;
   }
@@ -481,6 +501,15 @@
       out.push(parseInt(clean.slice(i, i + 2), 16));
     }
     return out;
+  }
+
+  function normalizeUid(val) {
+    if (val === undefined || val === null) return '';
+    const s = String(val).trim().toLowerCase();
+    if (!s) return '';
+    if (/^0x[0-9a-f]+$/i.test(s)) return `0x${parseInt(s, 16).toString(16)}`;
+    if (/^[0-9a-f]+$/i.test(s)) return `0x${parseInt(s, 16).toString(16)}`;
+    return s;
   }
 
   function parseXdf(xmlText) {
@@ -501,7 +530,7 @@
         patches: [],
         checksums: [],
         encrypted: true,
-        error: 'ไฟล์ .xdf นี้ถูกเข้ารหัส (Encrypted TunerPro XDF) ไม่ใช่ไฟล์ XML มาตรฐาน — กรุณาใช้ไฟล์ .xdf แบบ XML ปกติที่เปิดอ่านด้วย Notepad ได้'
+        error: 'ไฟล์ .xdf นี้ถูกล็อก/เข้ารหัสจากผู้สร้างไฟล์ใน TunerPro จึงไม่สามารถอ่านตารางได้ — กรุณาใช้ไฟล์ .xdf ที่ไม่ได้ล็อกรหัส'
       };
     }
 
@@ -517,6 +546,7 @@
     const defAttrs = getTagAttrs(headerXml, 'DEFAULTS') || {};
     const defaults = {
       datasizeinbits: parseIntAuto(defAttrs.datasizeinbits, 8),
+      sigdigits: parseIntAuto(defAttrs.sigdigits, 2),
       signed: parseIntAuto(defAttrs.signed, 0) === 1,
       lsbfirst: parseIntAuto(defAttrs.lsbfirst, 1) === 1,
       float: parseIntAuto(defAttrs.float, 0) === 1
@@ -533,8 +563,9 @@
       const attrs = parseAttrs(cm[1]);
       if (attrs.index !== undefined && attrs.name) {
         const idx = parseIntAuto(attrs.index, 0);
-        categoryMap[idx] = attrs.name;
-        if (!categories.includes(attrs.name)) categories.push(attrs.name);
+        const catName = repairThaiMojibake(attrs.name);
+        categoryMap[idx] = catName;
+        if (!categories.includes(catName)) categories.push(catName);
       }
     }
 
@@ -624,15 +655,24 @@
 
       const xEmbedInfo = getTagAttrs(xXml, 'embedinfo') || {};
       const yEmbedInfo = getTagAttrs(yXml, 'embedinfo') || {};
+      const xEmbedType = xEmbedInfo.type !== undefined ? parseIntAuto(xEmbedInfo.type, 0) : null;
+      const yEmbedType = yEmbedInfo.type !== undefined ? parseIntAuto(yEmbedInfo.type, 0) : null;
       const xLinkObjId = xEmbedInfo.linkobjid ? String(xEmbedInfo.linkobjid).trim() : null;
       const yLinkObjId = yEmbedInfo.linkobjid ? String(yEmbedInfo.linkobjid).trim() : null;
+
+      // Respect TunerPro <embedinfo type="3" linkobjid="..." /> even when a stale <EMBEDDEDDATA> exists on the axis,
+      // and <embedinfo type="1"> (static LABEL axis).
+      const xUseStatic = xEmbedType === 1 && xLabels.length > 0;
+      const yUseStatic = yEmbedType === 1 && yLabels.length > 0;
+      const xEffectiveLink = ((xEmbedType === 3 && xLinkObjId) || (xAddr === null && xLinkObjId && xEmbedType !== 1)) ? xLinkObjId : null;
+      const yEffectiveLink = ((yEmbedType === 3 && yLinkObjId) || (yAddr === null && yLinkObjId && yEmbedType !== 1)) ? yLinkObjId : null;
 
       const majorBits = parseIntAuto(zEmb.mmedmajorstridebits, 0);
       const elemBytes = Math.max(1, Math.floor(zBits / 8));
       const rowStride = majorBits > 0 ? Math.floor(majorBits / 8) : cols * elemBytes;
 
       const decRaw = getTagText(zXml, 'decimalpl');
-      const decimalpl = decRaw !== '' ? parseIntAuto(decRaw, 2) : 2;
+      const decimalpl = decRaw !== '' ? parseIntAuto(decRaw, defaults.sigdigits) : defaults.sigdigits;
       const xDecRaw = getTagText(xXml, 'decimalpl');
       const yDecRaw = getTagText(yXml, 'decimalpl');
       const zMath = extractBaseMath(zXml);
@@ -660,7 +700,7 @@
         decimalpl,
         unit: getTagText(zXml, 'units') || '',
         row_stride: rowStride,
-        x_address: xAddr,
+        x_address: xUseStatic ? null : xAddr,
         x_type: xDecoded.type,
         x_scale: 1,
         x_offset: 0,
@@ -669,9 +709,10 @@
         x_mathVars: xMath.vars,
         x_decimalpl: xDecRaw !== '' ? parseIntAuto(xDecRaw, 0) : null,
         x_unit: getTagText(xXml, 'units') || '',
-        x_linkObjId: xAddr === null ? xLinkObjId : null,
-        staticXAxis: xAddr === null && xLabels.length ? xLabels : null,
-        y_address: yAddr,
+        x_embedType: xEmbedType,
+        x_linkObjId: xUseStatic ? null : xEffectiveLink,
+        staticXAxis: (xUseStatic || (xAddr === null && xLabels.length)) ? xLabels : null,
+        y_address: yUseStatic ? null : yAddr,
         y_type: yDecoded.type,
         y_scale: 1,
         y_offset: 0,
@@ -680,8 +721,9 @@
         y_mathVars: yMath.vars,
         y_decimalpl: yDecRaw !== '' ? parseIntAuto(yDecRaw, 0) : null,
         y_unit: getTagText(yXml, 'units') || '',
-        y_linkObjId: yAddr === null ? yLinkObjId : null,
-        staticYAxis: yAddr === null && yLabels.length ? yLabels : null,
+        y_embedType: yEmbedType,
+        y_linkObjId: yUseStatic ? null : yEffectiveLink,
+        staticYAxis: (yUseStatic || (yAddr === null && yLabels.length)) ? yLabels : null,
         note: description
       });
     }
@@ -745,30 +787,52 @@
     }
 
     // Resolve linked axes (<embedinfo type="3" linkobjid="0x..." />)
+    // Strictly follows TunerPro spec: type="3" overrides any stale <EMBEDDEDDATA> on the axis,
+    // and matches uniqueid/linkobjid by normalized hex value (so 0x001A matches 0x1a).
     const byUniqueId = new Map();
     tables.forEach((it) => {
-      if (it.uniqueId) byUniqueId.set(String(it.uniqueId).trim().toLowerCase(), it);
+      if (it.uniqueId) {
+        const norm = normalizeUid(it.uniqueId);
+        if (norm) byUniqueId.set(norm, it);
+        byUniqueId.set(String(it.uniqueId).trim().toLowerCase(), it);
+      }
     });
+    const resolveLinkedStride = (linked) => {
+      if (!linked) return null;
+      if (linked.rows === 1 && linked.cols > 1) return null;
+      if (linked.colMajor && linked.cols === 1) return null;
+      return linked.row_stride || null;
+    };
     tables.forEach((tbl) => {
       if (tbl.kind !== 'table') return;
-      if (tbl.x_linkObjId && tbl.x_address === null) {
-        const linked = byUniqueId.get(tbl.x_linkObjId.toLowerCase());
-        if (linked && linked.address !== undefined) {
+      if (tbl.x_linkObjId && (tbl.x_embedType === 3 || tbl.x_address === null)) {
+        const linked = byUniqueId.get(normalizeUid(tbl.x_linkObjId)) || byUniqueId.get(tbl.x_linkObjId.toLowerCase());
+        if (linked && linked.address !== undefined && linked.address !== null) {
           tbl.x_address = linked.address;
           tbl.x_type = linked.type;
           tbl.x_equation = linked.equation || tbl.x_equation;
+          tbl.x_mathVars = Array.isArray(linked.mathVars) && linked.mathVars.length ? linked.mathVars : tbl.x_mathVars;
+          if (tbl.x_decimalpl === null || tbl.x_decimalpl === undefined || tbl.x_embedType === 3) {
+            if (linked.decimalpl !== null && linked.decimalpl !== undefined) tbl.x_decimalpl = linked.decimalpl;
+          }
           if (!tbl.x_unit && linked.unit) tbl.x_unit = linked.unit;
-          tbl.x_stride = linked.rows === 1 && linked.cols > 1 ? null : (linked.row_stride || null);
+          tbl.x_stride = resolveLinkedStride(linked);
+          tbl.staticXAxis = null;
         }
       }
-      if (tbl.y_linkObjId && tbl.y_address === null) {
-        const linked = byUniqueId.get(tbl.y_linkObjId.toLowerCase());
-        if (linked && linked.address !== undefined) {
+      if (tbl.y_linkObjId && (tbl.y_embedType === 3 || tbl.y_address === null)) {
+        const linked = byUniqueId.get(normalizeUid(tbl.y_linkObjId)) || byUniqueId.get(tbl.y_linkObjId.toLowerCase());
+        if (linked && linked.address !== undefined && linked.address !== null) {
           tbl.y_address = linked.address;
           tbl.y_type = linked.type;
           tbl.y_equation = linked.equation || tbl.y_equation;
+          tbl.y_mathVars = Array.isArray(linked.mathVars) && linked.mathVars.length ? linked.mathVars : tbl.y_mathVars;
+          if (tbl.y_decimalpl === null || tbl.y_decimalpl === undefined || tbl.y_embedType === 3) {
+            if (linked.decimalpl !== null && linked.decimalpl !== undefined) tbl.y_decimalpl = linked.decimalpl;
+          }
           if (!tbl.y_unit && linked.unit) tbl.y_unit = linked.unit;
-          tbl.y_stride = linked.rows === 1 && linked.cols > 1 ? null : (linked.row_stride || null);
+          tbl.y_stride = resolveLinkedStride(linked);
+          tbl.staticYAxis = null;
         }
       }
     });
@@ -829,7 +893,7 @@
         const baseBytes = parseHexByteString(eAttrs.basedata || '');
         const datasize = parseIntAuto(eAttrs.datasize, patchBytes.length || 1);
         entries.push({
-          name: eAttrs.name || `Entry ${entries.length + 1}`,
+          name: repairThaiMojibake(eAttrs.name || `Entry ${entries.length + 1}`),
           address: addr,
           datasize,
           patchBytes,
@@ -1025,6 +1089,7 @@ ${yAxisBody}
 
   return {
     decodeXdfBytes,
+    repairThaiMojibake,
     inferSmartCategory,
     evalMathEquation,
     invertMathEquation,

@@ -11,6 +11,7 @@
   const Rom = window.HondaRom;
   const EcuDb = window.HondaEcuDb;
   const Engine = window.TuneEditorEngine;
+  const BinScanner = window.BinMapScanner || null;
 
   function hasFileExt(name, ext) {
     return String(name || '').trim().toLowerCase().endsWith(ext);
@@ -31,6 +32,8 @@
     xdfName: '',
     xdfDef: null,
     allItems: [], // unified tables, constants, flags, patches
+    autoScanFlashConfirmed: false,
+    autoScanBinSeq: 0,
 
     libFolder: '',
     libBins: [],
@@ -69,7 +72,7 @@
 
     // Offline AI Beginner Tuning Assistant & ERR table audit
     aiPanelOpen: true,
-    rightDockTab: 'ai', // 'ai' | '3d'
+    rightDockTab: '3d', // Default to 3D Surface side-by-side with 2D Table ('3d' | 'ai')
     sidebarCollapsed: false,
     tableExpanded: false,
     aiHighlightEnabled: true,
@@ -233,18 +236,121 @@
     return items;
   }
 
+  function isAutoScannedMode() {
+    return Boolean(meState.xdfDef && meState.xdfDef.isAutoScanned);
+  }
+
+  function isAutoScanFlashLocked() {
+    // Only lock flashing when staging the edited workspace ROM (not an external pre-verified override file)
+    if (meState.fwOverrideBytes && meState.fwOverrideBytes.length) return false;
+    return isAutoScannedMode() && !meState.autoScanFlashConfirmed;
+  }
+
+  function closeBinFile(force = false) {
+    if (!meState.editBytes || !meState.editBytes.length) return false;
+    const diff = countModifiedBytes();
+    if (!force && diff > 0) {
+      const ok = window.confirm(`ไฟล์ "${meState.binName}" มีการแก้ไขค้างอยู่ ${diff} ไบต์ ยังไม่ได้บันทึก\nยืนยันปิดไฟล์ .bin นี้หรือไม่?`);
+      if (!ok) return false;
+    }
+    meState.binPath = '';
+    meState.binName = '';
+    meState.binDir = '';
+    meState.origBytes = null;
+    meState.editBytes = null;
+    meState.compareBytes = null;
+    meState.compareName = '';
+    meState.romInfo = null;
+    meState.romAnalysis = null;
+    meState.fwPreFlightPassed = false;
+    meState.fwPreFlightResult = null;
+    meState.fwOverrideBytes = null;
+    meState.fwOverrideName = '';
+    meState.selectedCells.clear();
+    if (meState.history) meState.history.clear();
+    if ($('meLibBinSelect')) $('meLibBinSelect').value = '';
+    renderParamTree();
+    renderActiveItem();
+    showToastMsg('ปิดไฟล์ .bin แล้ว', 'info');
+    return true;
+  }
+
+  function closeXdfFile() {
+    if (!meState.xdfDef && !meState.xdfName && !meState.allItems.length) return false;
+    meState.xdfPath = '';
+    meState.xdfName = '';
+    meState.xdfDef = null;
+    meState.allItems = [];
+    meState.selectedItemId = null;
+    meState.openTabIds = [];
+    meState.selectedCells.clear();
+    meState.factoryQuickView = false;
+    meState.autoScanFlashConfirmed = false;
+    meState.tableErrorAudit = { hasErrors: false, totalErrorCells: 0, errorItems: [] };
+    rebuildItemContextMap();
+    if ($('meLibXdfSelect')) $('meLibXdfSelect').value = '';
+    hideXdfBanner();
+    renderParamTree();
+    renderActiveItem();
+    showToastMsg('ปิดไฟล์ .xdf แล้ว', 'info');
+    return true;
+  }
+
+  function closeAllFiles(force = false) {
+    const hasBin = Boolean(meState.editBytes && meState.editBytes.length);
+    if (hasBin) {
+      const ok = closeBinFile(force);
+      if (!ok) return false;
+    }
+    closeXdfFile();
+    return true;
+  }
+
+  function syncEmptyDropzoneSlots() {
+    const hasBin = Boolean(meState.editBytes && meState.editBytes.length);
+    const hasXdf = Boolean(meState.xdfDef && !meState.xdfDef.encrypted && meState.allItems.length);
+    if ($('meSlotBinCard')) $('meSlotBinCard').classList.toggle('is-ready', hasBin);
+    if ($('meSlotBinStatus')) {
+      $('meSlotBinStatus').textContent = hasBin
+        ? `✅ เปิดแล้ว: ${meState.binName} (${meState.romInfo ? `${meState.romInfo.sizeKb} KB` : `${meState.editBytes.length} B`})`
+        : 'ยังไม่ได้เปิดไฟล์ .bin';
+    }
+    if ($('meSlotCloseBinBtn')) $('meSlotCloseBinBtn').classList.toggle('hidden', !hasBin);
+
+    if ($('meSlotXdfCard')) $('meSlotXdfCard').classList.toggle('is-ready', hasXdf);
+    if ($('meSlotXdfStatus')) {
+      $('meSlotXdfStatus').textContent = hasXdf
+        ? `✅ เปิดแล้ว: ${meState.xdfName} (${meState.allItems.length} ตาราง/พารามิเตอร์)`
+        : (meState.xdfDef && meState.xdfDef.encrypted
+          ? `⛔ ไฟล์ ${meState.xdfName} ถูกล็อก/เข้ารหัสจาก TunerPro (ต้องใช้ไฟล์ .xdf ที่ไม่ได้ล็อกรหัส)`
+          : 'ยังไม่ได้เปิดไฟล์ .xdf');
+    }
+    if ($('meSlotCloseXdfBtn')) $('meSlotCloseXdfBtn').classList.toggle('hidden', !hasXdf && !(meState.xdfDef && meState.xdfDef.encrypted));
+  }
+
   function updateHeaderAndSaveBar() {
     const hasBin = Boolean(meState.editBytes && meState.editBytes.length);
-    const hasXdf = Boolean(meState.xdfDef && meState.allItems.length);
+    const hasXdf = Boolean(meState.xdfDef && !meState.xdfDef.encrypted && meState.allItems.length);
+    const hasAnyXdf = hasXdf || Boolean(meState.xdfDef && meState.xdfDef.encrypted);
     const diffBytes = countModifiedBytes();
     const chk = getSmartChecksumState();
 
     if ($('meFileBadge')) {
-      $('meFileBadge').textContent = hasBin ? `.bin: ${meState.binName}` : 'ยังไม่ได้เปิดไฟล์ .bin';
+      $('meFileBadge').textContent = hasBin ? meState.binName : 'ยังไม่เปิด .bin';
     }
+    if ($('meBinChipWrap')) $('meBinChipWrap').classList.toggle('is-loaded', hasBin);
+    if ($('meCloseBinBtn')) $('meCloseBinBtn').classList.toggle('hidden', !hasBin);
+
     if ($('meXdfBadge')) {
-      $('meXdfBadge').textContent = hasXdf ? `.xdf: ${meState.xdfName} (${meState.allItems.length})` : 'ยังไม่ได้เปิดไฟล์ .xdf';
+      $('meXdfBadge').classList.remove('is-autoscan');
+      $('meXdfBadge').textContent = hasXdf
+        ? `${meState.xdfName} (${meState.allItems.length})`
+        : (meState.xdfDef && meState.xdfDef.encrypted ? `${meState.xdfName} (Encrypted)` : 'ยังไม่เปิด .xdf');
     }
+    if ($('meXdfChipWrap')) $('meXdfChipWrap').classList.toggle('is-loaded', hasXdf);
+    if ($('meCloseXdfBtn')) $('meCloseXdfBtn').classList.toggle('hidden', !hasAnyXdf);
+    if ($('meCloseAllBtn')) $('meCloseAllBtn').classList.toggle('hidden', !hasBin && !hasAnyXdf);
+    syncEmptyDropzoneSlots();
     if ($('meEcuCodeBadge')) {
       const code = meState.romAnalysis && meState.romAnalysis.ecuCode ? meState.romAnalysis.ecuCode : '-';
       const model = meState.romAnalysis && meState.romAnalysis.model ? ` • ${meState.romAnalysis.model}` : '';
@@ -293,11 +399,14 @@
     if ($('meRevertAllBtn')) $('meRevertAllBtn').disabled = !hasBin || diffBytes === 0;
     if ($('meSaveAsBtn')) $('meSaveAsBtn').disabled = !hasBin;
     const hasTableErrs = Boolean(meState.tableErrorAudit && meState.tableErrorAudit.hasErrors);
+    const autoScanLocked = isAutoScanFlashLocked();
     if ($('meFlashEcuBtn')) {
-      $('meFlashEcuBtn').disabled = !hasBin || hasTableErrs;
+      $('meFlashEcuBtn').disabled = !hasBin || hasTableErrs || autoScanLocked;
       $('meFlashEcuBtn').title = hasTableErrs
         ? 'บล็อกการอัด: พบช่อง ERR ในตาราง (ที่อยู่เกินไฟล์หรือสูตรผิด) กรุณาแก้ไขก่อน'
-        : 'เปิดหน้าต่าง Wizard 4 ขั้น เพื่ออัดไฟล์ลงกล่อง ECU';
+        : (autoScanLocked
+          ? 'ล็อกการอัดเพื่อกันกล่องหลับ: กำลังใช้ตารางสแกนอัตโนมัติ กรุณาเปิด .xdf แท้ หรือติ๊กยืนยัน Address ในแถบสีเหลืองก่อน'
+          : 'เปิดหน้าต่าง Wizard 4 ขั้น เพื่ออัดไฟล์ลงกล่อง ECU');
     }
     if ($('meReviewChangesBtn')) {
       const dirtyItemCount = (hasBin && hasXdf) ? meState.allItems.filter((it) => isItemDirty(it)).length : 0;
@@ -350,9 +459,34 @@
   function buildTreeItemButtonHtml(it) {
     const isSel = it.id === meState.selectedItemId;
     const dirty = meState.editBytes ? isItemDirty(it) : false;
+    if (it.kind === 'flag') {
+      const hasBin = Boolean(meState.editBytes && meState.editBytes.length);
+      const addrOk = hasBin && Number.isInteger(it.address) && it.address >= 0 && it.address < meState.editBytes.length;
+      const isOn = addrOk ? Boolean(Cuw.readFlag(meState.editBytes, it)) : false;
+      const swCls = addrOk ? (isOn ? ' is-on' : ' is-off') : ' is-disabled';
+      const swLabel = addrOk ? (isOn ? 'ON' : 'OFF') : '—';
+      const swTitle = addrOk
+        ? (isOn ? 'เปิดอยู่ — คลิกเพื่อปิด (รองรับ Ctrl+Z)' : 'ปิดอยู่ — คลิกเพื่อเปิด (รองรับ Ctrl+Z)')
+        : (hasBin ? 'ที่อยู่นอกขอบไฟล์ .bin' : 'เปิดไฟล์ .bin ก่อนเพื่อสลับค่า Flag');
+      return `
+        <div class="me-tree-item me-tree-flag-row${isSel ? ' active' : ''}${dirty ? ' is-dirty' : ''}" data-me-item-row="${escapeHtml(it.id)}">
+          <button type="button" class="me-tree-flag-open" data-me-item="${escapeHtml(it.id)}" title="${escapeHtml(it.name)}">
+            ${getTreeIconSvg(it.kind)}
+            <span class="me-tree-name">${escapeHtml(it.name)}</span>
+          </button>
+          <span class="me-tree-right">
+            ${dirty ? '<span class="me-dirty-dot" title="แก้ไขแล้ว"></span>' : ''}
+            <button type="button" role="switch" aria-checked="${addrOk && isOn ? 'true' : 'false'}" class="me-flag-sw${swCls}" data-me-flag-toggle="${escapeHtml(it.id)}"${addrOk ? '' : ' disabled'} title="${escapeHtml(swTitle)}" aria-label="${escapeHtml(it.name)} ${swLabel}">
+              <span class="me-flag-sw-track"><span class="me-flag-sw-thumb"></span></span>
+              <span class="me-flag-sw-lbl mono">${swLabel}</span>
+            </button>
+          </span>
+        </div>
+      `;
+    }
     const dimLabel = it.kind === 'table'
       ? `${it.rows}×${it.cols}`
-      : (it.kind === 'constant' ? '1×1' : (it.kind === 'flag' ? 'FLAG' : 'PATCH'));
+      : (it.kind === 'constant' ? '1×1' : 'PATCH');
     return `
       <button type="button" class="me-tree-item${isSel ? ' active' : ''}" data-me-item="${escapeHtml(it.id)}">
         ${getTreeIconSvg(it.kind)}
@@ -372,7 +506,9 @@
 
     if (!meState.xdfDef || !meState.allItems.length) {
       if (countBadge) countBadge.textContent = '0 รายการ';
-      container.innerHTML = '<div class="muted" style="font-size:12px; padding:12px;">เปิดไฟล์ .bin และ .xdf หรือกด "โหลดไฟล์ตัวอย่าง Honda 256KB" เพื่อดูรายการตาราง</div>';
+      container.innerHTML = (meState.xdfDef && meState.xdfDef.encrypted)
+        ? '<div class="muted" style="font-size:12px; padding:12px;">ไฟล์ .xdf นี้ถูกล็อก/เข้ารหัสจาก TunerPro — กรุณาใช้ไฟล์ .xdf ที่ไม่ได้ล็อกรหัส</div>'
+        : '<div class="muted" style="font-size:12px; padding:12px;">เปิดไฟล์ .bin และ .xdf เพื่อดูรายการตารางทั้งหมด</div>';
       return;
     }
 
@@ -1635,13 +1771,23 @@
     if (!hasXdf || !meState.editBytes) return;
 
     const buckets = Engine.categorizeFactoryQuickItems(meState.allItems);
+    const isAutoScan = isAutoScannedMode();
+    const quickLimiters = (isAutoScan && !buckets.limiters.length)
+      ? meState.allItems.filter((it) => it.kind === 'constant')
+      : buckets.limiters;
+    const quickMaps = (isAutoScan && !buckets.fuelMaps.length && !buckets.ignMaps.length)
+      ? meState.allItems.filter((it) => it.kind === 'table' && it.rows > 1 && it.cols > 1).map((it) => ({ it, mode: 'fuel' }))
+      : [
+          ...buckets.fuelMaps.map((it) => ({ it, mode: 'fuel' })),
+          ...buckets.ignMaps.map((it) => ({ it, mode: 'ign' }))
+        ];
 
     const limList = $('meQuickLimitersList');
     if (limList) {
-      if (!buckets.limiters.length) {
-        limList.innerHTML = '<div class="muted" style="font-size:12.5px;">ไม่พบค่าเดี่ยวกลุ่มรอบตัด/เดินเบาใน .xdf นี้ (ดูทั้งหมดได้ในแถบด้านซ้าย)</div>';
+      if (!quickLimiters.length) {
+        limList.innerHTML = '<div class="muted" style="font-size:12.5px;">ไม่พบค่าเดี่ยวกลุ่มรอบตัด/เดินเบาในไฟล์นี้ (ดูตารางทั้งหมดได้ในแถบด้านซ้าย)</div>';
       } else {
-        limList.innerHTML = buckets.limiters.map((it) => {
+        limList.innerHTML = quickLimiters.map((it) => {
           const curTbl = Cuw.readTable(meState.editBytes, it, meState.itemMapByUniqueId);
           const origTbl = Cuw.readTable(meState.origBytes, it, meState.itemMapByUniqueId);
           const dec = Number.isInteger(it.decimalpl) ? it.decimalpl : 0;
@@ -1672,10 +1818,7 @@
 
     const mapList = $('meQuickMapsList');
     if (mapList) {
-      const maps = [
-        ...buckets.fuelMaps.map((it) => ({ it, mode: 'fuel' })),
-        ...buckets.ignMaps.map((it) => ({ it, mode: 'ign' }))
-      ];
+      const maps = quickMaps;
       if (!maps.length) {
         mapList.innerHTML = '<div class="muted" style="font-size:12.5px;">ไม่พบตารางน้ำมัน/ไฟอัตโนมัติใน .xdf นี้ (เลือกตารางจากแถบด้านซ้ายเพื่อปรับได้โดยตรง)</div>';
       } else {
@@ -1907,14 +2050,18 @@
 
     if (qfEl) qfEl.classList.add('hidden');
 
-    if (!item || meState.rawHexView) {
-      if (emptyEl) emptyEl.classList.add('hidden');
+    if (!item) {
+      // Never force raw Hex view — keep clean empty/status panel instead
+      if (emptyEl) emptyEl.classList.remove('hidden');
       if (stageEl) stageEl.classList.add('hidden');
-      if (rawEl) rawEl.classList.remove('hidden');
-      renderBinRawPanel();
+      if (rawEl) rawEl.classList.add('hidden');
       renderRightGraphPane(null, null, null);
       updateHeaderAndSaveBar();
       return;
+    }
+
+    if (meState.rawHexView) {
+      meState.rawHexView = false;
     }
 
     if (emptyEl) emptyEl.classList.add('hidden');
@@ -1997,12 +2144,97 @@
     return res;
   }
 
-  function loadBinAndMetadata(filePath, fileName, dirPath, bytesArrayLike) {
+  function applyAutoScanToCurrentBin(reasonNote = '') {
+    if (!BinScanner || !meState.editBytes || !meState.editBytes.length) return false;
+    const scanned = BinScanner.scanBinForTables(meState.editBytes, {
+      fileName: meState.binName || 'factory.bin',
+      maxTables: 12
+    });
+    const items = buildUnifiedItems(scanned);
+    if (!items.length) return false;
+
+    meState.xdfPath = '';
+    const base = String(meState.binName || 'factory').replace(/\.[^.]+$/, '');
+    meState.xdfName = `${base} [Auto-Scan]`;
+    meState.xdfDef = scanned;
+    meState.allItems = items;
+    meState.autoScanFlashConfirmed = false;
+    rebuildItemContextMap();
+    meState.openTabIds = [];
+    meState.rawHexView = false;
+    meState.factoryQuickView = false;
+    meState.graphCollapsed = false;
+    meState.tableExpanded = false;
+    meState.rightDockTab = '3d';
+    meState.graphMode = '3d';
+    meState.selectedCells.clear();
+
+    const firstMap = meState.allItems.find((it) => it.kind === 'table' && it.rows > 1 && it.cols > 1);
+    meState.selectedItemId = firstMap ? firstMap.id : meState.allItems[0].id;
+    openItemTab(meState.selectedItemId);
+    renderParamTree();
+    renderActiveItem();
+    broadcastXdfFuelAxes();
+
+    if (reasonNote) {
+      showXdfBanner(reasonNote, true);
+    } else {
+      hideXdfBanner();
+    }
+    const st = scanned.scanStats || {};
+    showToastMsg(`สแกนตาราง 2D/3D จากไบต์จริงสำเร็จ: พบ ${st.tableCount || 0} ตาราง • ${st.axisCount || 0} แกน • ${st.constantCount || 0} ค่าเดี่ยว`, 'ok');
+    return true;
+  }
+
+  async function tryAutoMatchServerXdfForBin(seq, romAnalysis, binName) {
+    if (!window.ecuAPI || !window.ecuAPI.ecmLibraryList || !window.ecuAPI.ecmLibraryReadFile) {
+      if (meState.autoScanBinSeq === seq && (!meState.xdfDef || meState.xdfDef.encrypted || !meState.allItems.length)) {
+        applyAutoScanToCurrentBin();
+      }
+      return false;
+    }
+    try {
+      const listRes = await window.ecuAPI.ecmLibraryList();
+      if (meState.autoScanBinSeq !== seq) return false;
+      const entries = (listRes && listRes.ok && Array.isArray(listRes.entries)) ? listRes.entries : [];
+      const code = String((romAnalysis && romAnalysis.ecuCode) || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+      const ecmid = String((romAnalysis && romAnalysis.ecmidCompact) || '').toUpperCase().replace(/[^0-9A-F]/g, '');
+      const upperName = String(binName || '').toUpperCase();
+
+      const matched = entries.find((e) => {
+        if (!e || !e.hasXdf || !e.xdfFile) return false;
+        if (ecmid && String(e.ecmidCompact || '').toUpperCase() === ecmid) return true;
+        const pc = String(e.partCode || '').toUpperCase();
+        if (code && pc && (pc === code || pc.includes(code) || code.includes(pc))) return true;
+        if (pc && pc.length >= 5 && upperName.includes(pc)) return true;
+        return false;
+      });
+
+      if (matched && matched.xdfFile) {
+        const xr = await window.ecuAPI.ecmLibraryReadFile({ fileName: matched.xdfFile, asText: true });
+        if (meState.autoScanBinSeq !== seq) return false;
+        if (xr && xr.ok && xr.text) {
+          const ok = loadXdfXml('', matched.xdfFile, xr.text, { fallbackAutoScanOnEncrypted: true });
+          if (ok) return true;
+        }
+      }
+    } catch (_) {
+      // ignore network error and fall through to local Auto-Scan
+    }
+    if (meState.autoScanBinSeq === seq && (!meState.xdfDef || meState.xdfDef.encrypted || !meState.allItems.length)) {
+      applyAutoScanToCurrentBin();
+    }
+    return false;
+  }
+
+  function loadBinAndMetadata(filePath, fileName, dirPath, bytesArrayLike, opts = {}) {
     const u8 = new Uint8Array(bytesArrayLike || []);
     if (!u8.length) {
       showToastMsg('ไฟล์ .bin ว่างเปล่า', 'bad');
       return;
     }
+    meState.autoScanBinSeq += 1;
+    const mySeq = meState.autoScanBinSeq;
     meState.binPath = filePath || '';
     meState.binName = fileName || 'rom.bin';
     meState.binDir = dirPath || '';
@@ -2016,18 +2248,30 @@
     meState.fwPreFlightResult = null;
     meState.fwOverrideBytes = null;
     meState.fwOverrideName = '';
+    meState.autoScanFlashConfirmed = false;
+
+    // Clear stale Auto-Scan or encrypted XDF from a previous .bin so the new file gets fresh detection
+    if (meState.xdfDef && (meState.xdfDef.isAutoScanned || meState.xdfDef.encrypted)) {
+      meState.xdfPath = '';
+      meState.xdfName = '';
+      meState.xdfDef = null;
+      meState.allItems = [];
+      meState.selectedItemId = null;
+      meState.openTabIds = [];
+      rebuildItemContextMap();
+    }
+
     const firstNonTrivial = findFirstNonTrivialOffset(u8);
     meState.firstDataOffset = firstNonTrivial;
     meState.hexPage = firstNonTrivial >= 0 ? Math.floor(firstNonTrivial / 256) : 0;
     meState.hexHighlightOffset = firstNonTrivial >= 0 ? firstNonTrivial : -1;
-    if (!getActiveItem()) meState.rawHexView = true;
     const newAddrInput = $('meNewTblAddr');
     if (newAddrInput) {
       delete newAddrInput.dataset.userEdited;
       if (firstNonTrivial >= 0) newAddrInput.value = `0x${firstNonTrivial.toString(16).toUpperCase()}`;
     }
 
-    // Auto-select matching XDF from library if none loaded or mismatched
+    // 1) Auto-select matching standard XML .xdf from Desktop local library if available
     if (meState.libXdfs.length && (!meState.xdfPath || meState.romAnalysis)) {
       const binMeta = {
         fileName: meState.binName,
@@ -2041,25 +2285,41 @@
       }
     }
 
+    const hasRealXdf = Boolean(meState.xdfDef && !meState.xdfDef.encrypted && !meState.xdfDef.isAutoScanned && meState.allItems.length);
+    meState.rawHexView = false;
+    meState.factoryQuickView = false;
+    if (hasRealXdf) {
+      meState.graphCollapsed = false;
+      meState.tableExpanded = false;
+      meState.rightDockTab = '3d';
+      meState.graphMode = '3d';
+      if (!getActiveItem() && meState.allItems.length) {
+        const firstMap = meState.allItems.find((it) => it.kind === 'table' && it.rows > 1 && it.cols > 1);
+        meState.selectedItemId = firstMap ? firstMap.id : meState.allItems[0].id;
+        openItemTab(meState.selectedItemId);
+      }
+    }
     renderParamTree();
     renderActiveItem();
   }
 
-  function loadXdfXml(filePath, fileName, xdfText) {
+  function loadXdfXml(filePath, fileName, xdfText, opts = {}) {
     try {
       const parsed = Xdf.parseXdf(xdfText);
       if (parsed && (parsed.encrypted || parsed.error)) {
+        const encName = fileName || 'definition.xdf';
+        const errMsg = parsed.error || `ไฟล์ "${encName}" ถูกล็อก/เข้ารหัสจากผู้สร้างไฟล์ใน TunerPro จึงอ่านตารางไม่ได้ — กรุณาใช้ไฟล์ .xdf ที่ไม่ได้ล็อกรหัส`;
         meState.xdfPath = '';
-        meState.xdfName = fileName || 'definition.xdf';
+        meState.xdfName = encName;
         meState.xdfDef = parsed;
         meState.allItems = [];
         rebuildItemContextMap();
         meState.selectedItemId = null;
+        meState.openTabIds = [];
         meState.selectedCells.clear();
-        if (meState.editBytes && meState.editBytes.length) meState.rawHexView = true;
+        meState.rawHexView = false;
         renderParamTree();
         renderActiveItem();
-        const errMsg = parsed.error || `ไฟล์ "${meState.xdfName}" เป็น XDF แบบเข้ารหัส (Encrypted TunerPro) — โปรแกรมเปิดได้เฉพาะไฟล์ .xdf ที่เป็น XML มาตรฐาน (เปิดอ่านด้วย Notepad ได้)`;
         showXdfBanner(errMsg, false);
         showToastMsg(errMsg, 'bad');
         return false;
@@ -2073,7 +2333,7 @@
         meState.allItems = [];
         rebuildItemContextMap();
         meState.selectedItemId = null;
-        if (meState.editBytes && meState.editBytes.length) meState.rawHexView = true;
+        meState.rawHexView = false;
         renderParamTree();
         renderActiveItem();
         const msg = `ไฟล์ "${fileName || '.xdf'}" ไม่มีตาราง XDFTABLE / XDFCONSTANT / XDFFLAG ที่อ่านได้`;
@@ -2086,10 +2346,15 @@
       meState.xdfName = fileName || 'definition.xdf';
       meState.xdfDef = parsed;
       meState.allItems = items;
+      meState.autoScanFlashConfirmed = false;
       rebuildItemContextMap();
       meState.openTabIds = [];
       meState.rawHexView = false;
       meState.factoryQuickView = false;
+      meState.graphCollapsed = false;
+      meState.tableExpanded = false;
+      meState.rightDockTab = '3d';
+      meState.graphMode = '3d';
       meState.selectedCells.clear();
       // Prefer selecting a 2D map (Fuel/Ignition) first if available
       const firstMap = meState.allItems.find((it) => it.kind === 'table' && it.rows > 1 && it.cols > 1);
@@ -2098,7 +2363,9 @@
       renderParamTree();
       renderActiveItem();
       broadcastXdfFuelAxes();
-      showToastMsg(`โหลด .xdf สำเร็จ: พบ ${meState.allItems.length} ตาราง/พารามิเตอร์`, 'ok');
+      if (!opts.silent) {
+        showToastMsg(`โหลด .xdf แท้สำเร็จ: พบ ${meState.allItems.length} ตาราง/พารามิเตอร์`, 'ok');
+      }
       return true;
     } catch (err) {
       const msg = err.message || 'ไม่สามารถอ่านไฟล์ .xdf นี้ได้';
@@ -2188,10 +2455,8 @@
     showToastMsg(`บันทึกไฟล์ใหม่สำเร็จ: ${saveRes.fileName} (${smartRes.applied ? 'แก้ Checksum แล้ว' : 'คง Checksum เดิม'})`, 'ok');
   }
 
-  // ---------- ECM Library Modal (111 Models) ----------
+  // ---------- ECM Library (111 Models — Synced in BOTH #tab-tune Drawer & #tab-ecui Sub-Tab) ----------
   function renderEcmLibraryModalTable() {
-    const tbody = $('ecmLibTableBody');
-    if (!tbody) return;
     const q = meState.ecmLibSearch.trim().toLowerCase();
     const flt = meState.ecmLibFilter;
 
@@ -2204,43 +2469,43 @@
       return hay.includes(q);
     });
 
-    if ($('ecmLibSub')) {
-      const readyCount = (meState.ecmLibEntries || []).filter((e) => e.ready).length;
-      $('ecmLibSub').textContent = `พบ ${list.length} รุ่น (จากทั้งหมด ${meState.ecmLibEntries.length} รุ่น • มีไฟล์พร้อมโหลด ${readyCount} รุ่น)${meState.ecmLibIsAdmin ? ' • สิทธิ์ Admin: อัปโหลดคู่ .bin/.xdf ได้' : ''}`;
-    }
+    const readyCount = (meState.ecmLibEntries || []).filter((e) => e.ready).length;
+    const subText = `พบ ${list.length} รุ่น (จากทั้งหมด ${meState.ecmLibEntries.length} รุ่น • มีไฟล์พร้อมเปิด ${readyCount} รุ่น)${meState.ecmLibIsAdmin ? ' • สิทธิ์ Admin: อัปโหลดคู่ .bin/.xdf เก็บเข้าคลังได้ทันที' : ''}`;
+    if ($('ecmLibSub')) $('ecmLibSub').textContent = subText;
+    if ($('tuneLibSub')) $('tuneLibSub').textContent = subText;
 
-    if (!list.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="muted" style="text-align:center; padding:18px;">ไม่พบรุ่นกล่องที่ตรงกับคำค้นหา</td></tr>';
-      return;
-    }
+    const rowsHtml = !list.length
+      ? '<tr><td colspan="6" class="muted" style="text-align:center; padding:18px;">ไม่พบรุ่นกล่องที่ตรงกับคำค้นหา</td></tr>'
+      : list.map((e) => {
+          const filesHtml = e.ready
+            ? `<div class="mono" style="font-size:11px;">` +
+                `${e.hasXdf ? `<div>XDF: ${escapeHtml(e.xdfFile)}</div>` : ''}` +
+                `${e.hasBin ? `<div>BIN: ${escapeHtml(e.binFile)}</div>` : ''}` +
+              `</div>`
+            : `<span class="muted" style="font-size:11.5px;">ยังไม่มีไฟล์ในคลัง</span>`;
 
-    tbody.innerHTML = list.map((e) => {
-      const filesHtml = e.ready
-        ? `<div class="mono" style="font-size:11px;">` +
-            `${e.hasXdf ? `<div>XDF: ${escapeHtml(e.xdfFile)}</div>` : ''}` +
-            `${e.hasBin ? `<div>BIN: ${escapeHtml(e.binFile)}</div>` : ''}` +
-          `</div>`
-        : `<span class="muted" style="font-size:11.5px;">ยังไม่มีไฟล์ในคลัง (เปิดจากเครื่องได้)</span>`;
+          const loadBtn = e.ready
+            ? `<button type="button" class="btn sm me-btn-ecm-lib" data-ecmlib-load="${escapeHtml(e.key)}">เปิดจูนทันที</button>`
+            : '';
+          const adminBtns = meState.ecmLibIsAdmin
+            ? `<button type="button" class="btn sm" data-ecmlib-up="${escapeHtml(e.key)}">${e.ready ? 'อัปเดตไฟล์' : 'อัปโหลด .bin/.xdf'}</button>` +
+              (e.ready ? ` <button type="button" class="btn sm danger" data-ecmlib-del="${escapeHtml(e.key)}">ลบ</button>` : '')
+            : '';
 
-      const loadBtn = e.ready
-        ? `<button type="button" class="btn sm me-btn-ecm-lib" data-ecmlib-load="${escapeHtml(e.key)}">โหลดชุดนี้</button>`
-        : '';
-      const adminBtns = meState.ecmLibIsAdmin
-        ? `<button type="button" class="btn sm" data-ecmlib-up="${escapeHtml(e.key)}">${e.ready ? 'อัปเดตไฟล์' : 'อัปโหลด .bin/.xdf'}</button>` +
-          (e.ready ? ` <button type="button" class="btn sm danger" data-ecmlib-del="${escapeHtml(e.key)}">ลบ</button>` : '')
-        : '';
+          return `
+            <tr>
+              <td class="mono"><strong>${escapeHtml(e.ecmidCompact)}</strong></td>
+              <td><div><strong>${escapeHtml(e.partNumber)}</strong></div><div class="muted" style="font-size:11.5px;">${escapeHtml(e.model)} (${escapeHtml(e.year || '-')})</div></td>
+              <td>${escapeHtml(e.vendor)}</td>
+              <td class="mono">${escapeHtml(e.sizeKb)} KB</td>
+              <td>${filesHtml}</td>
+              <td><div class="row" style="gap:5px; flex-wrap:wrap;">${loadBtn}${adminBtns}</div></td>
+            </tr>
+          `;
+        }).join('');
 
-      return `
-        <tr>
-          <td class="mono"><strong>${escapeHtml(e.ecmidCompact)}</strong></td>
-          <td><div><strong>${escapeHtml(e.partNumber)}</strong></div><div class="muted" style="font-size:11.5px;">${escapeHtml(e.model)} (${escapeHtml(e.year || '-')})</div></td>
-          <td>${escapeHtml(e.vendor)}</td>
-          <td class="mono">${escapeHtml(e.sizeKb)} KB</td>
-          <td>${filesHtml}</td>
-          <td><div class="row" style="gap:5px; flex-wrap:wrap;">${loadBtn}${adminBtns}</div></td>
-        </tr>
-      `;
-    }).join('');
+    if ($('ecmLibTableBody')) $('ecmLibTableBody').innerHTML = rowsHtml;
+    if ($('tuneLibTableBody')) $('tuneLibTableBody').innerHTML = rowsHtml;
   }
 
   async function refreshEcmLibraryData() {
@@ -2254,30 +2519,29 @@
   }
 
   async function openEcmLibraryModal(prefillSearch = '') {
-    const modal = $('ecmLibraryModal');
-    if (!modal) return;
-    modal.classList.remove('hidden');
-    if ($('ecmLibUploadDrawer')) $('ecmLibUploadDrawer').classList.add('hidden');
+    window.dispatchEvent(new CustomEvent('app:switchTab', { detail: { tabId: 'tune' } }));
+    if ($('tuneEcmLibDrawer')) $('tuneEcmLibDrawer').classList.remove('hidden');
+    if ($('tuneLibUploadDrawer')) $('tuneLibUploadDrawer').classList.add('hidden');
     if (typeof prefillSearch === 'string' && prefillSearch.trim()) {
       meState.ecmLibSearch = prefillSearch.trim();
       meState.ecmLibFilter = 'all';
-      if ($('ecmLibSearchInput')) $('ecmLibSearchInput').value = meState.ecmLibSearch;
-      document.querySelectorAll('[data-ecmlib-filter]').forEach((b) => {
-        b.classList.toggle('active', b.dataset.ecmlibFilter === 'all');
+      if ($('tuneLibSearchInput')) $('tuneLibSearchInput').value = meState.ecmLibSearch;
+      document.querySelectorAll('[data-tunelib-filter]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.tunelibFilter === 'all');
       });
     }
     await refreshEcmLibraryData();
   }
 
   function closeEcmLibraryModal() {
-    const modal = $('ecmLibraryModal');
-    if (modal) modal.classList.add('hidden');
+    // ECM Library now lives inside the dedicated #tab-ecui tab
   }
 
   async function loadEcmLibraryEntry(key) {
     const entry = (meState.ecmLibEntries || []).find((e) => e.key === key);
     if (!entry) return;
     let loadedAny = false;
+    let xdfLoadedOk = false;
     if (entry.hasBin && entry.binFile) {
       const binRes = await window.ecuAPI.ecmLibraryReadFile({ fileName: entry.binFile, asText: false });
       if (binRes && binRes.ok) {
@@ -2290,16 +2554,87 @@
     if (entry.hasXdf && entry.xdfFile) {
       const xdfRes = await window.ecuAPI.ecmLibraryReadFile({ fileName: entry.xdfFile, asText: true });
       if (xdfRes && xdfRes.ok) {
-        loadXdfXml('', xdfRes.fileName, xdfRes.text);
+        xdfLoadedOk = loadXdfXml('', xdfRes.fileName, xdfRes.text);
         loadedAny = true;
       } else {
         showToastMsg((xdfRes && xdfRes.error) || 'โหลดไฟล์ .xdf ไม่สำเร็จ', 'bad');
       }
     }
     if (loadedAny) {
-      closeEcmLibraryModal();
-      showToastMsg(`โหลดชุด ${entry.partNumber} (${entry.model}) สำเร็จ`, 'ok');
+      if ($('tuneEcmLibDrawer')) $('tuneEcmLibDrawer').classList.add('hidden');
+      window.dispatchEvent(new CustomEvent('app:switchTab', { detail: { tabId: 'tune' } }));
+      showToastMsg(
+        xdfLoadedOk
+          ? `เปิดชุด ${entry.partNumber} (${entry.model}) ในหน้าเขียน/จูนไฟล์สำเร็จ`
+          : `โหลดไฟล์ .bin รุ่น ${entry.partNumber} (${entry.model}) แล้ว — เปิดไฟล์ .xdf มาตรฐานคู่กันเพื่อดูตาราง`,
+        xdfLoadedOk ? 'ok' : 'info'
+      );
     }
+  }
+
+  function closeFactoryFilesModal() {
+    const modal = $('factoryFilesModal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function renderFactoryFilesModalList() {
+    const listEl = $('factoryFilesList');
+    const cntEl = $('factoryFilesCount');
+    if (!listEl) return;
+    const q = String(($('factoryFilesSearch') && $('factoryFilesSearch').value) || '').trim().toLowerCase();
+    const allReady = (meState.ecmLibEntries || []).filter((e) => e && e.hasBin && e.binFile);
+    const filtered = allReady.filter((e) => {
+      if (!q) return true;
+      const hay = `${e.model || ''} ${e.partCode || ''} ${e.partNumber || ''} ${e.ecmidCompact || ''} ${e.vendor || ''} ${e.binFile || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+    if (cntEl) cntEl.textContent = String(allReady.length);
+
+    if (!allReady.length) {
+      listEl.innerHTML = `
+        <div class="factory-file-row">
+          <div>
+            <div class="factory-file-title">ยังไม่มีไฟล์โรงงาน (.bin) อัปโหลดไว้ในคลัง ECM Library</div>
+            <div class="factory-file-meta">กดปุ่ม "📂 เลือกไฟล์ .bin จากเครื่อง" ด้านบนเพื่อเปิดไฟล์โรงงานเป็นตาราง 2D/3D ได้ทันที หรือกด "เปิดคลัง ECM Library" เพื่ออัปโหลดไฟล์เข้าคลัง</div>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    if (!filtered.length) {
+      listEl.innerHTML = '<div class="muted" style="font-size:12.5px; padding:10px;">ไม่พบรุ่นที่ตรงกับคำค้นหา</div>';
+      return;
+    }
+
+    listEl.innerHTML = filtered.map((e) => {
+      const badge = e.hasXdf
+        ? '<span class="st-pill st-ok">มี .bin + .xdf คู่กัน</span>'
+        : '<span class="st-pill st-warn">มี .bin • สแกน 2D/3D อัตโนมัติ</span>';
+      return `
+        <div class="factory-file-row">
+          <div>
+            <div class="factory-file-title">${escapeHtml(e.model || '-')} <span class="mono" style="opacity:.8;">(${escapeHtml(e.partNumber || e.partCode || '-')})</span></div>
+            <div class="factory-file-meta mono">ECMID: ${escapeHtml(e.ecmidCompact || '-')} • ${escapeHtml(e.vendor || '-')} • ${escapeHtml(String(e.sizeKb || '-'))} KB • ${escapeHtml(e.binFile || '')}</div>
+          </div>
+          <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
+            ${badge}
+            <button type="button" class="btn p sm me-btn-factory" data-factory-open="${escapeHtml(e.key)}">เปิดตาราง 2D/3D เลย</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function openFactoryFilesModal() {
+    const modal = $('factoryFilesModal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    if ($('factoryFilesList')) {
+      $('factoryFilesList').innerHTML = '<div class="muted" style="font-size:12.5px; padding:12px;">กำลังโหลดรายการไฟล์โรงงานในคลัง...</div>';
+    }
+    await refreshEcmLibraryData();
+    renderFactoryFilesModalList();
   }
 
   function readFileAsBase64(file) {
@@ -2584,13 +2919,40 @@
       });
     }
 
-    if ($('meQfLoadDemoBtn')) {
-      $('meQfLoadDemoBtn').addEventListener('click', () => {
-        const demo = Rom.buildThaiMotoDemoRomAndXdf ? Rom.buildThaiMotoDemoRomAndXdf() : Rom.buildDemoHondaRomAndXdf();
-        loadBinAndMetadata('', demo.romFileName, '', demo.romBytes);
-        loadXdfXml('', demo.xdfFileName, demo.xdfXml);
-        meState.factoryQuickView = true;
-        renderActiveItem();
+    if ($('meCloseBinBtn')) $('meCloseBinBtn').addEventListener('click', () => closeBinFile(false));
+    if ($('meSlotCloseBinBtn')) $('meSlotCloseBinBtn').addEventListener('click', () => closeBinFile(false));
+    if ($('meCloseXdfBtn')) $('meCloseXdfBtn').addEventListener('click', () => closeXdfFile());
+    if ($('meSlotCloseXdfBtn')) $('meSlotCloseXdfBtn').addEventListener('click', () => closeXdfFile());
+    if ($('meCloseAllBtn')) $('meCloseAllBtn').addEventListener('click', () => closeAllFiles(false));
+
+    if ($('meEmptyOpenBinBtn')) {
+      $('meEmptyOpenBinBtn').addEventListener('click', () => {
+        if ($('meOpenBinBtn')) $('meOpenBinBtn').click();
+      });
+    }
+    if ($('meEmptyOpenXdfBtn')) {
+      $('meEmptyOpenXdfBtn').addEventListener('click', () => {
+        if ($('meOpenXdfBtn')) $('meOpenXdfBtn').click();
+      });
+    }
+    if ($('meEmptyGoEcuiBtn')) {
+      $('meEmptyGoEcuiBtn').addEventListener('click', () => {
+        window.dispatchEvent(new CustomEvent('app:switchTab', { detail: { tabId: 'ecui' } }));
+      });
+    }
+    if ($('meQfOpenBinBtn')) {
+      $('meQfOpenBinBtn').addEventListener('click', () => {
+        if ($('meOpenBinBtn')) $('meOpenBinBtn').click();
+      });
+    }
+    if ($('meQfOpenXdfBtn')) {
+      $('meQfOpenXdfBtn').addEventListener('click', () => {
+        if ($('meOpenXdfBtn')) $('meOpenXdfBtn').click();
+      });
+    }
+    if ($('ecuiGoTuneTabBtn')) {
+      $('ecuiGoTuneTabBtn').addEventListener('click', () => {
+        window.dispatchEvent(new CustomEvent('app:switchTab', { detail: { tabId: 'tune' } }));
       });
     }
 
@@ -2787,7 +3149,7 @@
     if ($('meLoadDemoBtn')) {
       $('meLoadDemoBtn').addEventListener('click', () => {
         const demo = Rom.buildThaiMotoDemoRomAndXdf ? Rom.buildThaiMotoDemoRomAndXdf() : Rom.buildDemoHondaRomAndXdf();
-        loadBinAndMetadata('', demo.romFileName, '', demo.romBytes);
+        loadBinAndMetadata('', demo.romFileName, '', demo.romBytes, { skipAutoScan: true });
         loadXdfXml('', demo.xdfFileName, demo.xdfXml);
         showToastMsg('โหลดไฟล์ตัวอย่าง Honda 256KB + ตารางไทย 3 ช่องสำเร็จ', 'ok');
       });
@@ -2882,6 +3244,25 @@
 
     if ($('meParamTree')) {
       $('meParamTree').addEventListener('click', (e) => {
+        const flagSw = e.target.closest('[data-me-flag-toggle]');
+        if (flagSw) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (flagSw.disabled || !meState.editBytes || !meState.editBytes.length) return;
+          const flagId = flagSw.dataset.meFlagToggle;
+          const item = meState.allItems.find((x) => x.id === flagId);
+          if (!item || item.kind !== 'flag') return;
+          if (!Number.isInteger(item.address) || item.address < 0 || item.address >= meState.editBytes.length) {
+            showToastMsg(`ที่อยู่ของ ${item.name} อยู่นอกขอบไฟล์ .bin`, 'err');
+            return;
+          }
+          const nextOn = !Boolean(Cuw.readFlag(meState.editBytes, item));
+          const res = commitMutation(`${nextOn ? 'เปิด' : 'ปิด'} ${item.name}`, (bytes) => ({ ok: Cuw.writeFlag(bytes, item, nextOn) }));
+          if (res && res.ok) {
+            showToastMsg(`${nextOn ? 'เปิด' : 'ปิด'} Flag "${item.name}" แล้ว (Ctrl+Z เพื่อยกเลิก)`, 'ok');
+          }
+          return;
+        }
         const btn = e.target.closest('[data-me-item]');
         if (!btn) return;
         meState.selectedItemId = btn.dataset.meItem;
@@ -3297,9 +3678,10 @@
     if ($('meToggleLiveRibbonBtn') && $('meLiveRibbonCard')) {
       $('meToggleLiveRibbonBtn').addEventListener('click', () => {
         const card = $('meLiveRibbonCard');
-        const willShow = card.classList.contains('hidden');
-        card.classList.toggle('hidden', !willShow);
-        $('meToggleLiveRibbonBtn').textContent = willShow ? 'ซ่อนแถบค่าสด ▴' : 'แถบค่าสด / Live Trace ▾';
+        const willShow = card.classList.contains('is-collapsed') || card.classList.contains('hidden');
+        card.classList.toggle('is-collapsed', !willShow);
+        card.classList.remove('hidden');
+        $('meToggleLiveRibbonBtn').textContent = willShow ? '📡 ซ่อนค่าสด ▴' : '📡 ค่าสด ▾';
       });
     }
 
@@ -4533,19 +4915,14 @@
 
     function updateFlashButtonsUI() {
       const btn = $('fwFlashStartBtn');
-      const chk = $('fwConfirmChk');
-      const wordInp = $('fwConfirmWordInput');
-      const wordOk = Boolean(wordInp && wordInp.value.trim() === 'ยืนยัน');
-      if (wordInp) wordInp.classList.toggle('is-valid', wordOk);
       if (btn) {
-        const confirmed = Boolean(chk && chk.checked);
-        const dry = Boolean($('fwDryRunChk') && $('fwDryRunChk').checked);
         const hasErr = Boolean(meState.tableErrorAudit && meState.tableErrorAudit.hasErrors);
-        const locked = !IS_DESKTOP || isDetectedShindengen() || hasErr || needsCandidateConfirmation();
-        btn.disabled = locked || !meState.fwPreFlightPassed || !confirmed || !wordOk || meState.fwFlashing;
+        const autoLocked = isAutoScanFlashLocked();
+        const locked = !IS_DESKTOP || isDetectedShindengen() || hasErr || autoLocked || needsCandidateConfirmation();
+        btn.disabled = locked || !meState.fwPreFlightPassed || meState.fwFlashing;
         btn.textContent = meState.fwFlashing
           ? 'กำลังอัดไฟล์ลงกล่อง ECU...'
-          : (dry ? 'เริ่มซ้อมอัด (Dry-Run)' : 'เริ่มอัดไฟล์ลงกล่อง ECU จริง!');
+          : '⚡ เริ่มอัดไฟล์ลงกล่อง ECU';
       }
     }
 
@@ -4604,22 +4981,32 @@
       const list = $('fwSafetyList');
       const ev = evalObj || null;
       const hasTableErrs = Boolean(meState.tableErrorAudit && meState.tableErrorAudit.hasErrors);
-      meState.fwPreFlightPassed = Boolean(ev && ev.canFlash && !hasTableErrs && IS_DESKTOP && !isDetectedShindengen());
+      const autoLocked = isAutoScanFlashLocked();
+      meState.fwPreFlightPassed = Boolean(ev && ev.canFlash && !hasTableErrs && !autoLocked && IS_DESKTOP && !isDetectedShindengen());
       meState.fwPreFlightResult = ev;
       if (banner) {
         if (meState.fwPreFlightPassed) {
           banner.className = 'wiz-banner is-ok';
-          banner.textContent = `✅ ผ่านครบทุกด่าน! กล่องตรงรุ่น (${ev.liveSummary.partNumber} • ${ev.liveSummary.model}) • แบต ${ev.liveSummary.voltage}V • พิมพ์คำว่า "ยืนยัน" เพื่อปลดล็อกปุ่มอัด`;
+          banner.textContent = `✅ ผ่านครบทุกด่าน! กล่องตรงรุ่น (${ev.liveSummary.partNumber} • ${ev.liveSummary.model}) • แบต ${ev.liveSummary.voltage}V • พร้อมกด "⚡ เริ่มอัดไฟล์ลงกล่อง ECU" ได้ทันที`;
         } else {
           banner.className = 'wiz-banner is-danger';
-          const reasons = (ev && ev.blockingReasons && ev.blockingReasons.length)
-            ? ev.blockingReasons.join(' | ')
-            : (errorMsg || 'ตรวจความปลอดภัยไม่ผ่าน — ห้ามอัดลงกล่องเพื่อกันกล่องหลับ');
-          banner.textContent = `⛔ บล็อกการอัด (ห้ามอัด): ${reasons}`;
+          const reasons = [];
+          if (autoLocked) reasons.push('กำลังใช้ตารางสแกนอัตโนมัติ (Auto-Scan) — กรุณาเปิด .xdf แท้ หรือติ๊กยืนยัน Address ในแถบสีเหลืองก่อนอัด');
+          if (ev && ev.blockingReasons && ev.blockingReasons.length) reasons.push(...ev.blockingReasons);
+          banner.textContent = `⛔ บล็อกการอัด (ห้ามอัด): ${reasons.length ? reasons.join(' | ') : (errorMsg || 'ตรวจความปลอดภัยไม่ผ่าน — ห้ามอัดลงกล่องเพื่อกันกล่องหลับ')}`;
         }
       }
       if (list) {
         const checks = (ev && Array.isArray(ev.checks)) ? ev.checks.slice() : [];
+        if (isAutoScannedMode()) {
+          checks.push({
+            title: 'ความถูกต้องของนิยามตาราง (.xdf / Address)',
+            status: autoLocked ? 'block' : 'warn',
+            detail: autoLocked
+              ? 'กำลังใช้ตารางสแกนอัตโนมัติ (ไม่มี .xdf แท้) — กรุณาเปิด .xdf แท้ หรือติ๊กยืนยัน Address ในแถบสีเหลืองหน้าจูนก่อนอัด'
+              : 'ผู้ใช้ยืนยัน Address ตารางสแกนอัตโนมัติด้วยตนเองแล้ว (แนะนำให้ใช้ .xdf แท้เสมอ)'
+          });
+        }
         // Append explicit laptop sleep/power guard + post-flash wake check indicators
         checks.push({
           title: 'กันคอมหลับ & สถานะสายชาร์จโน๊ตบุ๊ก',
@@ -4644,39 +5031,32 @@
     }
 
     function setEcuIoTab(tab) {
-      meState.ecuIoTab = tab === 'write' ? 'write' : 'read';
-      if ($('ecuIoReadTabBtn')) $('ecuIoReadTabBtn').classList.toggle('active', meState.ecuIoTab === 'read');
-      if ($('ecuIoWriteTabBtn')) $('ecuIoWriteTabBtn').classList.toggle('active', meState.ecuIoTab === 'write');
-      if ($('ecuIoReadPane')) $('ecuIoReadPane').classList.toggle('hidden', meState.ecuIoTab !== 'read');
-      if ($('ecuIoWritePane')) $('ecuIoWritePane').classList.toggle('hidden', meState.ecuIoTab !== 'write');
-      if (meState.ecuIoTab === 'write') {
+      const cleanTab = tab === 'write' ? 'write' : 'read';
+      meState.ecuIoTab = cleanTab;
+      if ($('ecuiSubTabReadBtn')) $('ecuiSubTabReadBtn').classList.toggle('active', cleanTab === 'read');
+      if ($('ecuiSubTabWriteBtn')) $('ecuiSubTabWriteBtn').classList.toggle('active', cleanTab === 'write');
+      if ($('ecuIoReadPane')) $('ecuIoReadPane').classList.toggle('hidden', cleanTab !== 'read');
+      if ($('ecuIoWritePane')) $('ecuIoWritePane').classList.toggle('hidden', cleanTab !== 'write');
+      if ($('ecuiProgressSection')) $('ecuiProgressSection').classList.remove('hidden');
+      if (cleanTab === 'write') {
         refreshWritePaneSummary();
         updateFlashButtonsUI();
       }
       refreshVendorLockUI();
     }
 
-    async function openReadWriteEcuModal(initialTab = 'read') {
-      if (!$('readRomModal')) return;
-      $('readRomModal').classList.remove('hidden');
+    async function refreshEcuiPageState(initialTab = null) {
       setRrMode(IS_DESKTOP ? 'ftdi' : 'webserial');
-      if ($('wizPostVerifyCard')) $('wizPostVerifyCard').classList.add('hidden');
-      if ($('wizAutoUploadLibStatus')) $('wizAutoUploadLibStatus').classList.add('hidden');
-      if ($('wizAutoXdfStatus')) $('wizAutoXdfStatus').classList.add('hidden');
-      if ($('wizStockCompareCard')) $('wizStockCompareCard').classList.add('hidden');
-      if ($('wizBackupPathLine')) $('wizBackupPathLine').classList.add('hidden');
-      if ($('wizVrMissingCard')) $('wizVrMissingCard').classList.add('hidden');
       if (IS_DESKTOP) {
         scanRrFtdiDevices();
       }
       detectHondaEcuInWizard();
       refreshLaptopPowerState();
       if (initialTab === 'write') resetWritePreFlightUI();
-      setEcuIoTab(initialTab);
+      if (initialTab) setEcuIoTab(initialTab);
+      else setEcuIoTab(meState.ecuIoTab || 'read');
 
-      // If unified topbar cable is already connected with valid ECU identity, skip straight to Step 2!
       const hub = window.UnifiedCableHub;
-      let startStep = 1;
       if (hub && hub.isConnected()) {
         if ($('rrWebSerStatus')) {
           $('rrWebSerStatus').className = 'st-pill st-ok';
@@ -4686,16 +5066,37 @@
         if (idInfo && idInfo.ecuIdDecoded && idInfo.ecuIdDecoded.valid) {
           const lastT = meState.lastTelemetry || {};
           applyDetectedEcuToReadRom(idInfo.ecuIdDecoded, idInfo.ecuLookup, lastT.voltage, lastT.rpm);
-          startStep = 2;
         } else {
-          clearDetectedEcuCards('เชื่อมต่อสายแล้ว — กด "อ่านกล่องใหม่อีกครั้ง" เพื่ออ่าน ECM ID', 'empty');
+          clearDetectedEcuCards('เชื่อมต่อสายแล้ว — กด "อ่านกล่องซ้ำ" เพื่ออ่าน ECM ID', 'empty');
         }
       } else {
         clearDetectedEcuCards('ยังไม่ได้เชื่อมต่อ', 'empty');
       }
-      setWizStep(startStep);
+      refreshWritePaneSummary();
       refreshVendorLockUI();
     }
+
+    async function openReadWriteEcuModal(initialTab = 'read') {
+      window.dispatchEvent(new CustomEvent('app:switchTab', { detail: { tabId: 'ecui' } }));
+      if ($('wizPostVerifyCard')) $('wizPostVerifyCard').classList.add('hidden');
+      if ($('wizAutoUploadLibStatus')) $('wizAutoUploadLibStatus').classList.add('hidden');
+      if ($('wizAutoXdfStatus')) $('wizAutoXdfStatus').classList.add('hidden');
+      if ($('wizStockCompareCard')) $('wizStockCompareCard').classList.add('hidden');
+      if ($('wizBackupPathLine')) $('wizBackupPathLine').classList.add('hidden');
+      if ($('wizVrMissingCard')) $('wizVrMissingCard').classList.add('hidden');
+      await refreshEcuiPageState(initialTab);
+    }
+
+    document.querySelectorAll('[data-ecui-subtab]').forEach((btn) => {
+      btn.addEventListener('click', () => setEcuIoTab(btn.dataset.ecuiSubtab));
+    });
+    window.addEventListener('ecui:activated', () => {
+      refreshEcuiPageState(null);
+    });
+    window.addEventListener('ecui:selectSubTab', (ev) => {
+      const st = ev && ev.detail && ev.detail.subtab;
+      if (st) setEcuIoTab(st);
+    });
 
     if ($('wizCandidateList')) {
       $('wizCandidateList').addEventListener('click', (e) => {
@@ -4959,15 +5360,10 @@
           return;
         }
         if (!meState.fwPreFlightPassed || meState.fwFlashing) return;
-        const wordInp = $('fwConfirmWordInput');
-        if (!wordInp || wordInp.value.trim() !== 'ยืนยัน') {
-          showToastMsg('กรุณาพิมพ์คำว่า "ยืนยัน" เพื่อปลดล็อกการอัด', 'warn');
-          return;
-        }
         const staged = getStagedWriteRom();
         if (!staged || !staged.bytes || !staged.bytes.length) return;
-        const dryRun = Boolean($('fwDryRunChk') && $('fwDryRunChk').checked);
-        const backupFirst = Boolean($('fwBackupFirstChk') && $('fwBackupFirstChk').checked);
+        const dryRun = false;
+        const backupFirst = true;
         const toolPath = ($('wizHondaEcuPathInput') && $('wizHondaEcuPathInput').value.trim()) || meState.hondaEcuPath || '';
         const devIdx = Number($('rrFtdiSelect') ? $('rrFtdiSelect').value : 0) || 0;
 
@@ -5278,8 +5674,8 @@
       $('rrLoadTuneBtn').addEventListener('click', () => {
         if (!meState.rrDumpBytes) return;
         loadBinAndMetadata('', meState.rrDumpName || 'ecu_read.bin', '', meState.rrDumpBytes);
-        if ($('readRomModal')) $('readRomModal').classList.add('hidden');
-        showToastMsg(`เปิดไฟล์ที่ดูดมา (${meState.rrDumpName}) เข้าสู่หน้าจูนแล้ว`, 'ok');
+        window.dispatchEvent(new CustomEvent('app:switchTab', { detail: { tabId: 'tune' } }));
+        showToastMsg(`ส่งไฟล์ ${meState.rrDumpName} ไปหน้าเขียน/จูนไฟล์แล้ว`, 'ok');
       });
     }
 
@@ -5498,7 +5894,128 @@
     if ($('meSerResetEcuBtn')) $('meSerResetEcuBtn').addEventListener('click', () => callHub('resetEcu'));
     if ($('meSerDiscBtn')) $('meSerDiscBtn').addEventListener('click', () => callHub('disconnect'));
 
-    // ECM Library Modal controls
+    // Inline 111-Model ECM Library Drawer inside Write/Tune Tab
+    async function toggleTuneLibDrawer(forceOpen) {
+      const dr = $('tuneEcmLibDrawer');
+      if (!dr) return;
+      const willOpen = typeof forceOpen === 'boolean' ? forceOpen : dr.classList.contains('hidden');
+      dr.classList.toggle('hidden', !willOpen);
+      if (willOpen) {
+        if ($('tuneLibUploadDrawer')) $('tuneLibUploadDrawer').classList.add('hidden');
+        await refreshEcmLibraryData();
+      }
+    }
+    if ($('meOpenLibDrawerBtn')) $('meOpenLibDrawerBtn').addEventListener('click', () => toggleTuneLibDrawer());
+    if ($('meEmptyOpenLibBtn')) $('meEmptyOpenLibBtn').addEventListener('click', () => toggleTuneLibDrawer(true));
+    if ($('tuneLibCloseBtn')) $('tuneLibCloseBtn').addEventListener('click', () => toggleTuneLibDrawer(false));
+    if ($('tuneLibRefreshBtn')) $('tuneLibRefreshBtn').addEventListener('click', refreshEcmLibraryData);
+    if ($('tuneLibSearchInput')) {
+      $('tuneLibSearchInput').addEventListener('input', (e) => {
+        meState.ecmLibSearch = e.target.value;
+        if ($('ecmLibSearchInput')) $('ecmLibSearchInput').value = meState.ecmLibSearch;
+        renderEcmLibraryModalTable();
+      });
+    }
+    document.querySelectorAll('[data-tunelib-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        meState.ecmLibFilter = btn.dataset.tunelibFilter || 'all';
+        document.querySelectorAll('[data-tunelib-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('[data-ecmlib-filter]').forEach((b) => b.classList.toggle('active', b.dataset.ecmlibFilter === meState.ecmLibFilter));
+        renderEcmLibraryModalTable();
+      });
+    });
+    if ($('tuneLibTableBody')) {
+      $('tuneLibTableBody').addEventListener('click', async (e) => {
+        const loadBtn = e.target.closest('[data-ecmlib-load]');
+        if (loadBtn) {
+          await loadEcmLibraryEntry(loadBtn.dataset.ecmlibLoad);
+          return;
+        }
+        const upBtn = e.target.closest('[data-ecmlib-up]');
+        if (upBtn) {
+          const entry = (meState.ecmLibEntries || []).find((x) => x.key === upBtn.dataset.ecmlibUp);
+          if (!entry) return;
+          meState.ecmLibUploadTarget = entry;
+          if ($('tuneLibUploadTargetTitle')) {
+            $('tuneLibUploadTargetTitle').textContent = `อัปโหลดไฟล์คู่เข้าคลัง: ${entry.partNumber} (${entry.model} • ECMID ${entry.ecmidCompact})`;
+          }
+          if ($('tuneLibUploadBinInput')) $('tuneLibUploadBinInput').value = '';
+          if ($('tuneLibUploadXdfInput')) $('tuneLibUploadXdfInput').value = '';
+          if ($('tuneLibUploadDrawer')) $('tuneLibUploadDrawer').classList.remove('hidden');
+          return;
+        }
+        const delBtn = e.target.closest('[data-ecmlib-del]');
+        if (delBtn) {
+          const entry = (meState.ecmLibEntries || []).find((x) => x.key === delBtn.dataset.ecmlibDel);
+          if (!entry || !window.confirm(`ยืนยันลบไฟล์คลังของรุ่น ${entry.partNumber} (${entry.model})?`)) return;
+          const res = await window.ecuAPI.ecmLibraryDelete({ key: entry.key, kind: 'both' });
+          if (res && res.ok) {
+            showToastMsg(`ลบไฟล์คลังรุ่น ${entry.partNumber} แล้ว`, 'ok');
+            await refreshEcmLibraryData();
+          }
+        }
+      });
+    }
+    if ($('tuneLibUploadCloseBtn')) {
+      $('tuneLibUploadCloseBtn').addEventListener('click', () => {
+        if ($('tuneLibUploadDrawer')) $('tuneLibUploadDrawer').classList.add('hidden');
+      });
+    }
+    if ($('tuneLibUploadSaveBtn')) {
+      $('tuneLibUploadSaveBtn').addEventListener('click', async () => {
+        const entry = meState.ecmLibUploadTarget;
+        if (!entry) return;
+        const binFile = $('tuneLibUploadBinInput') && $('tuneLibUploadBinInput').files && $('tuneLibUploadBinInput').files[0];
+        const xdfFile = $('tuneLibUploadXdfInput') && $('tuneLibUploadXdfInput').files && $('tuneLibUploadXdfInput').files[0];
+        if (!binFile && !xdfFile) {
+          showToastMsg('กรุณาเลือกไฟล์ .bin หรือ .xdf อย่างน้อย 1 ไฟล์', 'warn');
+          return;
+        }
+        if ((binFile && !hasFileExt(binFile.name, '.bin')) || (xdfFile && !hasFileExt(xdfFile.name, '.xdf'))) {
+          showToastMsg('อนุญาตเฉพาะไฟล์ .bin และ .xdf เท่านั้น', 'bad');
+          return;
+        }
+        try {
+          if (binFile) {
+            const b64 = await readFileAsBase64(binFile);
+            const r = await window.ecuAPI.ecmLibraryUpload({
+              key: entry.key,
+              ecmidCompact: entry.ecmidCompact,
+              partCode: entry.partCode,
+              kind: 'bin',
+              fileName: binFile.name,
+              base64Data: b64
+            });
+            if (!r || !r.ok) {
+              showToastMsg((r && r.error) || 'อัปโหลดไฟล์ .bin ไม่สำเร็จ', 'bad');
+              return;
+            }
+          }
+          if (xdfFile) {
+            const b64 = await readFileAsBase64(xdfFile);
+            const r = await window.ecuAPI.ecmLibraryUpload({
+              key: entry.key,
+              ecmidCompact: entry.ecmidCompact,
+              partCode: entry.partCode,
+              kind: 'xdf',
+              fileName: xdfFile.name,
+              base64Data: b64
+            });
+            if (!r || !r.ok) {
+              showToastMsg((r && r.error) || 'อัปโหลดไฟล์ .xdf ไม่สำเร็จ', 'bad');
+              return;
+            }
+          }
+          if ($('tuneLibUploadDrawer')) $('tuneLibUploadDrawer').classList.add('hidden');
+          showToastMsg(`อัปโหลดไฟล์รุ่น ${entry.partNumber} เข้าคลังสำเร็จ — กด "เปิดจูนทันที" ได้เลย`, 'ok');
+          await refreshEcmLibraryData();
+        } catch (err) {
+          showToastMsg(`อัปโหลดไม่สำเร็จ: ${err.message || err}`, 'bad');
+        }
+      });
+    }
+
+    // ECM Library controls inside #tab-ecui
     window.openEcmLibraryModal = openEcmLibraryModal;
     if ($('meOpenEcmLibBtn')) $('meOpenEcmLibBtn').addEventListener('click', () => openEcmLibraryModal(''));
     if ($('ecmLibCloseBtn')) $('ecmLibCloseBtn').addEventListener('click', closeEcmLibraryModal);
@@ -5922,6 +6439,24 @@
         populateLibraryDropdowns(res.binFiles || [], res.xdfFiles || []);
       }
     }
+
+    // Re-render crisp 3D canvas immediately whenever the Tuning tab becomes visible
+    const tunePane = $('tab-tune');
+    if (tunePane && typeof MutationObserver !== 'undefined') {
+      const obs = new MutationObserver(() => {
+        const isVisible = !tunePane.classList.contains('hidden') && tunePane.offsetParent !== null;
+        if (isVisible && meState.editBytes && meState.editBytes.length && meState.allItems.length) {
+          requestAnimationFrame(() => renderActiveItem());
+        }
+      });
+      obs.observe(tunePane, { attributes: true, attributeFilter: ['class', 'style'] });
+    }
+    window.addEventListener('tune:activated', () => {
+      if (meState.editBytes && meState.editBytes.length && meState.allItems.length) {
+        requestAnimationFrame(() => renderActiveItem());
+      }
+    });
+
     updateHeaderAndSaveBar();
     updateAutotuneButtonsUI();
   });

@@ -814,8 +814,8 @@ async function runTests() {
   }
 
   console.log('13. Testing ReleaseConfig & In-App Auto-Updater dev-mode safety...');
-  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.5.0');
-  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.5.0'), 'ProNaluedon-Moto-Setup-1.5.0.exe');
+  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.6.1');
+  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.6.1'), 'ProNaluedon-Moto-Setup-1.6.1.exe');
   assert.strictEqual(ReleaseConfig.isGithubConfigured('YOUR_GITHUB_USERNAME', 'ProNaluedon-Moto'), false);
   assert.strictEqual(ReleaseConfig.isGithubConfigured('somchai', 'ProNaluedon-Moto'), true);
   assert.strictEqual(
@@ -824,7 +824,9 @@ async function runTests() {
   );
   assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 5);
 
-  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.5.0' }, () => null);
+  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.6.1' }, () => null);
+  assert.ok(AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404')).includes('latest.yml'));
+  assert.ok(!AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404 Headers: { "server": "github" }')).includes('Headers:'));
   assert.strictEqual(mockDevState.phase, 'dev');
   assert.strictEqual(mockDevState.isPackaged, false);
   const devCheckRes = await AppUpdater.checkForUpdates();
@@ -2766,6 +2768,247 @@ async function runTests() {
     const srv34 = fs.readFileSync(path.resolve(__dirname, '../server.js'), 'utf8');
     assert.ok(srv34.includes('/api/presence/heartbeat'));
     assert.ok(srv34.includes('/api/admin/presence'));
+  }
+
+  console.log('35. Testing Factory BIN Auto-Map Scanner (2D/3D Real Bytes, XDF Round-Trip & Flash Lock)...');
+  {
+    const BinMapScanner = require('../src/core/binMapScanner');
+
+    // 35a) Sparse 48KB Honda-style ROM (exact layout: 8x10 u16be @ 0x4200, 8x10 u8 @ 0x4400, u16be const @ 0x5100)
+    const sparse = new Uint8Array(49152).fill(0xff);
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 10; c++) {
+        const v16 = 2200 + r * 150 + c * 80;
+        const off16 = 0x4200 + (r * 10 + c) * 2;
+        sparse[off16] = (v16 >> 8) & 0xff;
+        sparse[off16 + 1] = v16 & 0xff;
+        sparse[0x4400 + r * 10 + c] = 40 - r * 2 + c * 3;
+      }
+    }
+    sparse[0x5100] = (42000 >> 8) & 0xff;
+    sparse[0x5101] = 42000 & 0xff;
+
+    const scan1 = BinMapScanner.scanBinForTables(sparse, { fileName: 'K3MH-T71.bin' });
+    assert.strictEqual(scan1.isAutoScanned, true);
+    assert.strictEqual(scan1.scanStats.mode, 'sparse');
+    assert.strictEqual(scan1.scanStats.tableCount, 2);
+    assert.strictEqual(scan1.scanStats.constantCount, 1);
+
+    const tbl1 = scan1.tables.find((t) => t.address === 0x4200);
+    const tbl2 = scan1.tables.find((t) => t.address === 0x4400);
+    const cst1 = scan1.constants.find((c) => c.address === 0x5100);
+    assert.ok(tbl1 && tbl1.rows === 8 && tbl1.cols === 10 && tbl1.type === 'u16be');
+    assert.ok(tbl2 && tbl2.rows === 8 && tbl2.cols === 10 && tbl2.type === 'u8');
+    assert.ok(cst1 && cst1.type === 'u16be');
+
+    // Verify exact real bytes read via Cuw (zero fabricated values)
+    const read1 = Cuw.readTable(sparse, tbl1);
+    assert.strictEqual(read1.values[0][0], 2200);
+    assert.strictEqual(read1.values[7][9], 2200 + 7 * 150 + 9 * 80);
+    const readCst = Cuw.readTable(sparse, cst1);
+    assert.strictEqual(readCst.values[0][0], 42000);
+
+    // Verify XDF XML round-trip export works cleanly (parseXdf stores both table & constant in .tables)
+    const exportedXml = Xdf.buildXdfXml({ title: scan1.title }, scan1.tables);
+    const reparsed = Xdf.parseXdf(exportedXml);
+    assert.strictEqual(Boolean(reparsed.encrypted), false);
+    assert.strictEqual(reparsed.tables.length, 3);
+    assert.strictEqual(reparsed.tables.filter((t) => t.kind === 'table').length, 2);
+    assert.strictEqual(reparsed.tables.filter((t) => t.kind === 'constant').length, 1);
+
+    // 35b) 256KB Honda Moto ROM detection
+    const demo256 = HondaRom.buildThaiMotoDemoRomAndXdf();
+    const scan2 = BinMapScanner.scanBinForTables(demo256.romBytes, { fileName: 'Honda256K.bin' });
+    assert.ok(scan2.tables.some((t) => t.address === 0x10100 && t.rows === 25 && t.cols === 21));
+    assert.ok(scan2.tables.some((t) => t.address === 0x10000 && t.cols === 25));
+
+    // 35c) Blank all-0xFF ROM produces zero fabricated tables
+    const blankRom = new Uint8Array(4096).fill(0xff);
+    const scanBlank = BinMapScanner.scanBinForTables(blankRom, { fileName: 'blank.bin' });
+    assert.strictEqual(scanBlank.scanStats.mode, 'blank');
+    assert.strictEqual(scanBlank.tables.length, 0);
+    assert.strictEqual(scanBlank.constants.length, 0);
+
+    // 35d) Pure TunerPro BIN/XDF Close Controls & Dedicated Full-Page ECU Read/Flash Tab check
+    const idx35 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    const me35 = fs.readFileSync(path.resolve(__dirname, '../src/ui/mapEditor.js'), 'utf8');
+    const bw35 = fs.readFileSync(path.resolve(__dirname, '../scripts/build-web.js'), 'utf8');
+    assert.ok(idx35.includes('data-tab="ecui"'));
+    assert.ok(idx35.includes('id="tab-ecui"'));
+    assert.ok(idx35.includes('id="ecuiSubTabReadBtn"'));
+    assert.ok(idx35.includes('id="ecuiSubTabWriteBtn"'));
+    assert.ok(!idx35.includes('id="ecuiSubTabLibBtn"'));
+    assert.ok(idx35.includes('id="meOpenLibDrawerBtn"'));
+    assert.ok(idx35.includes('id="tuneEcmLibDrawer"'));
+    assert.ok(idx35.includes('id="meCloseBinBtn"'));
+    assert.ok(idx35.includes('id="meCloseXdfBtn"'));
+    assert.ok(idx35.includes('id="meCloseAllBtn"'));
+    assert.ok(!idx35.includes('id="meLoadDemoBtn"'));
+    assert.ok(me35.includes('function closeBinFile('));
+    assert.ok(me35.includes('function closeXdfFile()'));
+    assert.ok(me35.includes('function closeAllFiles('));
+    assert.ok(bw35.includes('binMapScanner.js'));
+  }
+
+  // Suite 36: Thai Windows-874 Mojibake Auto-Repair + Inline Flag Toggle Switches
+  console.log('36. Testing Thai Mojibake Auto-Repair & Inline Sidebar Flag Switches...');
+  {
+    const samples = [
+      ['ÅçÍ¤âËÁ´#1', 'ล็อคโหมด#1'],
+      ['Â¡àÅÔ¡¢ÒµÑé§', 'ยกเลิกขาตั้ง'],
+      ['»Å´ÁÑ´ÊµÒÃì· #1', 'ปลดมัดสตาร์ท #1'],
+      ['»Å´ÁÑ´ÊµÒÃì· #2', 'ปลดมัดสตาร์ท #2'],
+      ['¤ØÁAf', 'คุมAf'],
+      ['¤ØÁAF', 'คุมAF'],
+      ['Ingnition :ä¿-ËÅÑ¡', 'Ingnition :ไฟ-หลัก'],
+      ['Idle Control ÃÍºµÑ´', 'Idle Control รอบตัด'],
+      ['ÅçÍ¤âËÁ´ãÊè0·Ø¡ªèÍ§', 'ล็อคโหมดใส่0ทุกช่อง'],
+      ['Timing Low ª´àªÂ', 'Timing Low ชดเชย'],
+      ['ÅçÍ¤âËÁ´ 80°C', 'ล็อคโหมด 80°C'],
+      ['»ÃÑºµÑé§¤èÒ ±5% (µs)', 'ปรับตั้งค่า ±5% (µs)']
+    ];
+    for (const [bad, expected] of samples) {
+      assert.strictEqual(Xdf.repairThaiMojibake(bad), expected, `Failed to repair ${bad}`);
+    }
+    // Safety: must NOT corrupt valid ASCII, units, European diacritics, or already-valid UTF-8 Thai
+    const unchanged = [
+      'EVAP purge control',
+      'O2 SENSOR #1',
+      'TPS vs RPM Load',
+      '35×29',
+      '°C / °F',
+      '±5%',
+      'µs',
+      'café',
+      'naïve',
+      'résumé',
+      'ล็อคโหมด#1'
+    ];
+    for (const s of unchanged) {
+      assert.strictEqual(Xdf.repairThaiMojibake(s), s, `Must not alter ${s}`);
+    }
+
+    // End-to-end XDF XML parse + export UTF-8 cleanliness
+    const mojibakeXml = `
+      <XDFFORMAT version="1.60">
+        <XDFHEADER>
+          <DEFTITLE>µÒÃÒ§ä¿</DEFTITLE>
+          <CATEGORY index="0x0" name="¹éÓÁÑ¹àª×éÍà¾ÅÔ§" />
+        </XDFHEADER>
+        <XDFFLAG uniqueid="0x1">
+          <TITLE>Â¡àÅÔ¡¢ÒµÑé§</TITLE>
+          <CATEGORYMEM index="0" category="1" />
+          <EMBEDDEDDATA mmedaddress="0x10" mmedelementsizebits="8" />
+          <MASK>0x01</MASK>
+        </XDFFLAG>
+        <XDFTABLE uniqueid="0x2">
+          <TITLE>Ingnition :ä¿-ËÅÑ¡</TITLE>
+          <XDFAXIS id="x"><indexcount>1</indexcount><LABEL index="0" value="ËÅÑ¡" /></XDFAXIS>
+          <XDFAXIS id="y"><indexcount>1</indexcount></XDFAXIS>
+          <XDFAXIS id="z"><EMBEDDEDDATA mmedaddress="0x20" mmedelementsizebits="8" mmedrowcount="1" mmedcolcount="1" /></XDFAXIS>
+        </XDFTABLE>
+      </XDFFORMAT>
+    `;
+    const p36 = Xdf.parseXdf(mojibakeXml);
+    assert.strictEqual(p36.meta.deftitle, 'ตารางไฟ');
+    assert.strictEqual(p36.categories[0], 'น้ำมันเชื้อเพลิง');
+    assert.strictEqual(p36.flags[0].name, 'ยกเลิกขาตั้ง');
+    assert.strictEqual(p36.tables[0].name, 'Ingnition :ไฟ-หลัก');
+    assert.strictEqual(p36.tables[0].staticXAxis[0], 'หลัก');
+    const outXml = Xdf.buildXdfXml(p36.meta, p36.tables.concat(p36.flags));
+    assert.ok(outXml.includes('ยกเลิกขาตั้ง'));
+    assert.ok(outXml.includes('Ingnition :ไฟ-หลัก'));
+
+    // Inline sidebar Flag toggle switch wiring check
+    const me36 = fs.readFileSync(path.resolve(__dirname, '../src/ui/mapEditor.js'), 'utf8');
+    const css36 = fs.readFileSync(path.resolve(__dirname, '../src/ui/styles.css'), 'utf8');
+    assert.ok(me36.includes('data-me-flag-toggle='));
+    assert.ok(me36.includes('role="switch"'));
+    assert.ok(me36.includes('showToastMsg('));
+    assert.ok(!me36.includes('setStatus('));
+    assert.ok(css36.includes('.me-flag-sw.is-on'));
+    assert.ok(css36.includes('.me-flag-sw-track'));
+  }
+
+  // Suite 37: Strict XDF Axis Fidelity (embedinfo type="3" overrides stale 8-bit EMBEDDEDDATA, hex UID match, decimalpl, OOB ERR)
+  console.log('37. Testing Strict XDF Axis Fidelity (Linked u16le RPM axis vs stale u8, decimalpl & OOB ERR)...');
+  {
+    const xdf37 = `<?xml version="1.0" encoding="utf-8"?>
+    <XDFFORMAT version="1.60">
+      <XDFHEADER>
+        <deftitle>Strict Honda XDF Test</deftitle>
+        <DEFAULTS datasizeinbits="8" sigdigits="2" lsbfirst="1" signed="0" float="0" />
+      </XDFHEADER>
+      <XDFTABLE uniqueid="0x1a">
+        <title>RPM</title>
+        <XDFAXIS id="x"><indexcount>1</indexcount></XDFAXIS>
+        <XDFAXIS id="y"><indexcount>12</indexcount></XDFAXIS>
+        <XDFAXIS id="z">
+          <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x100" mmedelementsizebits="16" mmedrowcount="12" mmedcolcount="1" />
+          <decimalpl>0</decimalpl>
+          <units>RPM</units>
+          <MATH equation="X"><VAR id="X" /></MATH>
+        </XDFAXIS>
+      </XDFTABLE>
+      <XDFTABLE uniqueid="0x2b">
+        <title>Fuel Main</title>
+        <XDFAXIS id="x">
+          <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x140" mmedelementsizebits="16" />
+          <indexcount>3</indexcount>
+          <decimalpl>3</decimalpl>
+          <units>%</units>
+          <MATH equation="X*0.001"><VAR id="X" /></MATH>
+        </XDFAXIS>
+        <XDFAXIS id="y">
+          <EMBEDDEDDATA mmedaddress="0x100" mmedelementsizebits="8" />
+          <embedinfo type="3" linkobjid="0x001A" />
+          <indexcount>12</indexcount>
+        </XDFAXIS>
+        <XDFAXIS id="z">
+          <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x200" mmedelementsizebits="8" mmedrowcount="12" mmedcolcount="3" />
+          <decimalpl>2</decimalpl>
+          <MATH equation="X"><VAR id="X" /></MATH>
+        </XDFAXIS>
+      </XDFTABLE>
+      <XDFTABLE uniqueid="0x3c">
+        <title>OOB Axis Test</title>
+        <XDFAXIS id="x"><indexcount>1</indexcount></XDFAXIS>
+        <XDFAXIS id="y">
+          <EMBEDDEDDATA mmedtypeflags="0x02" mmedaddress="0x3FE" mmedelementsizebits="16" />
+          <indexcount>3</indexcount>
+        </XDFAXIS>
+        <XDFAXIS id="z">
+          <EMBEDDEDDATA mmedtypeflags="0x00" mmedaddress="0x300" mmedelementsizebits="8" mmedrowcount="3" mmedcolcount="1" />
+        </XDFAXIS>
+      </XDFTABLE>
+    </XDFFORMAT>`;
+
+    const def37 = Xdf.parseXdf(xdf37);
+    const fuel37 = def37.tables.find((t) => t.name === 'Fuel Main');
+    assert.strictEqual(fuel37.y_type, 'u16le', 'embedinfo type=3 must override stale 8-bit EMBEDDEDDATA');
+    assert.strictEqual(fuel37.y_stride, 2, 'Linked 12x1 u16le RPM table stride must be 2 bytes');
+    assert.strictEqual(fuel37.y_unit, 'RPM');
+    assert.strictEqual(fuel37.y_decimalpl, 0);
+
+    // Exact 24 bytes from user's screenshot (E8 03 FF 04 17 06 ... EA 0F)
+    const bin37 = new Uint8Array(0x400);
+    const rpmBytes = [0xE8, 0x03, 0xFF, 0x04, 0x17, 0x06, 0x2E, 0x07, 0x46, 0x08, 0x5D, 0x09, 0x74, 0x0A, 0x8C, 0x0B, 0xA3, 0x0C, 0xBB, 0x0D, 0xD2, 0x0E, 0xEA, 0x0F];
+    rpmBytes.forEach((b, i) => { bin37[0x100 + i] = b; });
+    // Decimal X axis: 4709, 4904, 5113 * 0.001 = 4.709, 4.904, 5.113
+    Cuw.writeTypedValue(bin37, 0x140, 'u16le', 4709);
+    Cuw.writeTypedValue(bin37, 0x142, 'u16le', 4904);
+    Cuw.writeTypedValue(bin37, 0x144, 'u16le', 5113);
+
+    const read37 = Cuw.readTable(bin37, fuel37);
+    assert.deepStrictEqual(read37.yAxis, [1000, 1279, 1559, 1838, 2118, 2397, 2676, 2956, 3235, 3515, 3794, 4074]);
+    assert.deepStrictEqual(read37.xAxis, [4.709, 4.904, 5.113]);
+
+    // Out-of-bounds axis element must report ERR instead of fake 0
+    const oob37 = def37.tables.find((t) => t.name === 'OOB Axis Test');
+    const readOob = Cuw.readTable(bin37, oob37);
+    assert.strictEqual(readOob.yAxis[1], 'ERR');
+    assert.strictEqual(readOob.yAxis[2], 'ERR');
+    assert.ok(readOob.axisErrors.length > 0);
   }
 
   console.log('ALL TESTS PASSED!');

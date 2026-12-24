@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="th" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TunerPro Web (Offline) – ยังไม่ได้เปิดไฟล์</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- App Window Title Bar -->
+  <header class="app-titlebar">
+    <div class="app-title-left">
+      <span class="app-logo-badge">TP</span>
+      <span class="app-title-text" id="appWindowTitle">ยังไม่ได้เปิดไฟล์ .bin | XDF File - ยังไม่ได้เปิดไฟล์ .xdf</span>
+    </div>
+    <div class="app-title-right">
+      <span class="offline-pill" title="ทำงานในเครื่อง 100% ไม่มีการอัปโหลดไฟล์ไปยังเซิร์ฟเวอร์ใดๆ">🔒 ออฟไลน์ 100%</span>
+      <button type="button" class="tb-btn" id="quickOpenBinBtn" title="เปิดไฟล์ .bin (Ctrl+O)">📂 เปิด .bin</button>
+      <button type="button" class="tb-btn" id="quickOpenXdfBtn" title="เลือกไฟล์ .xdf (Ctrl+E)">📐 เลือก .xdf</button>
+      <button type="button" class="tb-btn" id="themeToggleBtn" title="สลับธีม สว่าง / มืด">🌙 โหมดมืด</button>
+    </div>
+  </header>
+
+  <!-- Classic TunerPro Thai Menu Bar -->
+  <nav class="menubar" id="mainMenuBar" role="menubar" aria-label="แถบเมนูหลัก">
+    <div class="menu-item" data-menu="file">
+      <button type="button" class="menu-trigger">ไฟล์(F)</button>
+      <div class="menu-dropdown">
+        <button type="button" data-action="open-bin"><span>เปิดไฟล์ .bin…</span><kbd>Ctrl+O</kbd></button>
+        <button type="button" data-action="close-bin" id="menuCloseBin"><span>ปิดไฟล์ .bin</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="is-soon" disabled><span>บันทึก Bin</span><span class="soon-tag">เร็วๆ นี้ (เฟส 2)</span></button>
+        <button type="button" class="is-soon" disabled><span>บันทึก Bin เป็น…</span><span class="soon-tag">เร็วๆ นี้ (เฟส 2)</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" data-action="export-active-csv" id="menuExportCsv"><span>ส่งออกตารางที่เปิดอยู่เป็น CSV…</span></button>
+      </div>
+    </div>
+
+    <div class="menu-item" data-menu="xdf">
+      <button type="button" class="menu-trigger">XDF</button>
+      <div class="menu-dropdown">
+        <button type="button" data-action="open-xdf"><span>เลือก XDF…</span><kbd>Ctrl+E</kbd></button>
+        <button type="button" data-action="close-xdf" id="menuCloseXdf"><span>ปิดไฟล์ XDF</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="is-soon" disabled><span>บันทึก XDF</span><span class="soon-tag">Ctrl+T • เร็วๆ นี้</span></button>
+        <button type="button" class="is-soon" disabled><span>บันทึก XDF เป็น…</span><span class="soon-tag">เร็วๆ นี้</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" data-action="recent-xdf"><span>XDF ที่เปิดล่าสุด…</span></button>
+        <button type="button" data-action="xdf-header"><span>ดู/แก้ไขข้อมูลส่วนหัว XDF</span></button>
+        <button type="button" data-action="xdf-param-info"><span>ดู/แก้ไขข้อมูล XDF ของพารามิเตอร์</span><kbd>F2</kbd></button>
+        <div class="menu-sep"></div>
+        <button type="button" class="is-soon" disabled><span>สร้าง/ลบพารามิเตอร์ XDF</span><span class="soon-tag">เร็วๆ นี้</span></button>
+      </div>
+    </div>
+
+    <div class="menu-item" data-menu="view">
+      <button type="button" class="menu-trigger">มุมมอง(V)</button>
+      <div class="menu-dropdown">
+        <button type="button" data-action="toggle-sidebar"><span>แสดง/ซ่อน โครงสร้างพารามิเตอร์</span></button>
+        <button type="button" data-action="toggle-raw"><span>แสดงค่าดิบ (Raw) คู่ค่าจริงในตาราง</span><span id="menuRawState">ปิด</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" data-action="toggle-theme"><span>สลับธีม สว่าง / มืด</span></button>
+      </div>
+    </div>
+
+    <div class="menu-item" data-menu="compare">
+      <button type="button" class="menu-trigger">เปรียบเทียบ(C)</button>
+      <div class="menu-dropdown">
+        <button type="button" class="is-soon" disabled><span>เปิดไฟล์ .bin เปรียบเทียบ…</span><span class="soon-tag">เร็วๆ นี้ (เฟส 3)</span></button>
+        <button type="button" class="is-soon" disabled><span>แสดงความแตกต่าง (Diff)</span><span class="soon-tag">เร็วๆ นี้ (เฟส 3)</span></button>
+      </div>
+    </div>
+
+    <div class="menu-item" data-menu="tools">
+      <button type="button" class="menu-trigger">เครื่องมือ(T)</button>
+      <div class="menu-dropdown">
+        <button type="button" data-action="xdf-header"><span>ตรวจสอบโครงสร้างไฟล์ XDF &amp; คำเตือนแท็ก</span></button>
+        <button type="button" data-action="check-ecmid"><span>ตรวจเทียบ ECM ID กับแฟลกใน XDF</span></button>
+      </div>
+    </div>
+
+    <div class="menu-item" data-menu="window">
+      <button type="button" class="menu-trigger">หน้าต่าง(W)</button>
+      <div class="menu-dropdown">
+        <button type="button" data-action="win-cascade"><span>จัดเรียงซ้อน (Cascade)</span></button>
+        <button type="button" data-action="win-tile"><span>จัดเรียงกระเบื้อง (Tile)</span></button>
+        <div class="menu-sep"></div>
+        <button type="button" data-action="win-close-all"><span>ปิดหน้าต่างทั้งหมด</span></button>
+      </div>
+    </div>
+
+    <div class="menu-item" data-menu="help">
+      <button type="button" class="menu-trigger">ช่วยเหลือ(H)</button>
+      <div class="menu-dropdown">
+        <button type="button" data-action="show-help"><span>คู่มือการใช้งาน &amp; ข้อจำกัดความปลอดภัย</span></button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Global Alert Strip (Encrypted XDF / ECM ID Mismatch / Unsupported Tag Warnings) -->
+  <div class="alert-strip hidden" id="globalAlertStrip" role="alert">
+    <span id="globalAlertText"></span>
+    <div class="alert-actions">
+      <button type="button" class="tb-btn sm hidden" id="alertDetailsBtn">ดูรายละเอียด</button>
+      <button type="button" class="tb-btn sm" id="alertDismissBtn">ปิด</button>
+    </div>
+  </div>
+
+  <!-- Main Workspace: Left Parameter Tree + Right MDI Canvas -->
+  <div class="workspace" id="mainWorkspace">
+    <!-- Left Sidebar: โครงสร้างพารามิเตอร์ -->
+    <aside class="param-sidebar" id="paramSidebar">
+      <div class="sidebar-header">
+        <strong>โครงสร้างพารามิเตอร์</strong>
+        <span class="count-pill" id="paramTotalBadge">0</span>
+      </div>
+      <div class="sidebar-controls">
+        <label class="ctrl-row">
+          <span>ดูตาม:</span>
+          <select id="treeViewModeSelect">
+            <option value="type" selected>Parameter Type</option>
+            <option value="category" id="catModeOption" disabled>Category (ไม่มีใน XDF)</option>
+          </select>
+        </label>
+        <div class="ctrl-row">
+          <span>กรอง:</span>
+          <div class="filter-wrap">
+            <input type="text" id="treeFilterInput" placeholder="ค้นหา เช่น น้ำมัน, ไฟ, RPM..." autocomplete="off" />
+            <button type="button" class="filter-clear hidden" id="treeFilterClearBtn" title="ล้างคำค้นหา">✕</button>
+          </div>
+        </div>
+      </div>
+      <div class="param-tree" id="paramTreeContainer" role="tree">
+        <div class="tree-empty">เปิดไฟล์ <b>.xdf</b> (XML ปกติ) เพื่อแสดงโครงสร้างพารามิเตอร์</div>
+      </div>
+      <div class="sidebar-footer" id="sidebarStatusFooter">
+        <span>ดับเบิลคลิกที่รายการเพื่อเปิดหน้าต่าง</span>
+      </div>
+    </aside>
+
+    <!-- Sidebar Resizer -->
+    <div class="sidebar-resizer" id="sidebarResizer" title="ลากปรับความกว้างแผงซ้าย"></div>
+
+    <!-- Right MDI Multi-Window Area -->
+    <main class="mdi-stage" id="mdiStage">
+      <div class="mdi-canvas" id="mdiCanvas">
+        <!-- Clean Welcome / File Status Dropzone (shown when no windows open) -->
+        <div class="mdi-welcome" id="mdiWelcome">
+          <div class="welcome-card">
+            <h2>ECU Calibration Viewer (TunerPro Style • เฟส 1)</h2>
+            <p>ทำงานออฟไลน์ในเบราว์เซอร์ 100% ไม่อัปโหลดไฟล์ออกนอกเครื่อง และไม่มีฟังก์ชันเขียนลง ECU</p>
+            <div class="file-slots">
+              <div class="file-slot" id="slotBin">
+                <div class="slot-head"><strong>1. ไฟล์ข้อมูลกล่อง (.bin)</strong><span class="slot-badge" id="slotBinBadge">ยังไม่เปิด</span></div>
+                <div class="slot-meta mono" id="slotBinMeta">เลือกไฟล์ .bin หรือลากมาวางบนหน้านี้</div>
+                <button type="button" class="tb-btn primary" id="welcomeOpenBinBtn">📂 เปิดไฟล์ .bin…</button>
+              </div>
+              <div class="file-slot" id="slotXdf">
+                <div class="slot-head"><strong>2. ไฟล์นิยามพารามิเตอร์ (.xdf XML)</strong><span class="slot-badge" id="slotXdfBadge">ยังไม่เปิด</span></div>
+                <div class="slot-meta mono" id="slotXdfMeta">รองรับเฉพาะไฟล์ .xdf XML ปกติ (ไม่เข้ารหัส)</div>
+                <button type="button" class="tb-btn primary" id="welcomeOpenXdfBtn">📐 เลือกไฟล์ .xdf…</button>
+              </div>
+            </div>
+            <div class="welcome-note">
+              💡 <b>เฟส 1:</b> โหลด .bin + .xdf, แสดงต้นไม้พารามิเตอร์, เปิดหลายตารางพร้อมกันแบบ MDI (ลาก/ย่อ/ขยาย/ปิด), อ่านค่าจริงตามสมการ/stride/BASEOFFSET, คัดลอก Ctrl+C และส่งออก CSV เทียบกับ TunerPro
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom MDI Taskbar (Open / Minimized Windows) -->
+      <div class="mdi-taskbar" id="mdiTaskbar">
+        <div class="taskbar-tabs" id="mdiTaskbarTabs"></div>
+        <div class="taskbar-status mono" id="globalStatusText">พร้อมใช้งาน (ออฟไลน์)</div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Hidden Local File Inputs (100% In-Browser, Never Uploaded) -->
+  <input type="file" id="hiddenBinInput" accept=".bin,.BIN" class="hidden" />
+  <input type="file" id="hiddenXdfInput" accept=".xdf,.XDF,.xml,.XML" class="hidden" />
+
+  <!-- Info / Inspector Modal (XDF Header Report, F2 Parameter Info, Recent XDF, Help) -->
+  <div class="modal-backdrop hidden" id="infoModalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-head">
+        <strong id="infoModalTitle">ข้อมูล</strong>
+        <button type="button" class="tb-btn sm" id="infoModalCloseBtn">ปิด ✕</button>
+      </div>
+      <div class="modal-body" id="infoModalBody"></div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toastEl" role="status"></div>
+
+  <script src="core/mathEngine.js"></script>
+  <script src="core/xdfEngine.js"></script>
+  <script src="core/binEngine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

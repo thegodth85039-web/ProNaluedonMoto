@@ -10,7 +10,7 @@ const OUT_CORE_DIR = path.join(OUT_DIR, 'core');
 const UI_FILES = ['index.html', 'styles.css', 'app.js', 'charts.js', 'webBridge.js', 'mapEditor.js'];
 const CORE_FILES = [
   'thaiDictionary.js', 'obdProtocol.js', 'elmBleTransport.js', 'simulator.js', 'diagnosticsEngine.js',
-  'xdfParser.js', 'cuwParser.js', 'hondaRom.js', 'ecm_database.json', 'hondaEcuDb.js', 'releaseConfig.js', 'tuneEditorEngine.js', 'logGridEngine.js', 'webKlineFlasher.js'
+  'xdfParser.js', 'cuwParser.js', 'hondaRom.js', 'ecm_database.json', 'hondaEcuDb.js', 'releaseConfig.js', 'tuneEditorEngine.js', 'logGridEngine.js', 'binMapScanner.js', 'webKlineFlasher.js'
 ];
 
 const ASSET_FILES = ['logo.svg', 'icon.png', 'icon.ico'];

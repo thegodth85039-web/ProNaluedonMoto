@@ -90,6 +90,22 @@ function normalizeNotes(notes) {
   return '';
 }
 
+function formatUpdaterError(err) {
+  const raw = err && err.message ? String(err.message) : String(err || 'เกิดข้อผิดพลาดระหว่างอัปเดต');
+  if (/Cannot find latest\.yml|latest\.yml.*404/i.test(raw)) {
+    return 'ไม่พบไฟล์ latest.yml ใน GitHub Release ล่าสุด (ผู้พัฒนาอาจกำลังอัปโหลดไฟล์อัปเดต กรุณาลองใหม่อีกครั้งในภายหลัง)';
+  }
+  if (/ERR_INTERNET_DISCONNECTED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET/i.test(raw)) {
+    return 'ไม่สามารถเชื่อมต่ออินเทอร์เน็ตหรือเซิร์ฟเวอร์ GitHub ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่';
+  }
+  if (/HttpError:\s*403|rate limit/i.test(raw)) {
+    return 'เซิร์ฟเวอร์ GitHub จำกัดจำนวนคำขอชั่วคราว (HTTP 403) กรุณารอสักครู่แล้วลองใหม่';
+  }
+  // Strip verbose HTTP headers and stack traces from electron-updater HttpError strings
+  const firstLine = raw.split(/\r?\n/)[0].replace(/\s+Headers:\s*\{[\s\S]*$/i, '').trim();
+  return firstLine.length > 220 ? `${firstLine.slice(0, 217)}...` : firstLine;
+}
+
 function setState(patch) {
   Object.assign(state, patch || {});
   broadcastState();
@@ -194,7 +210,7 @@ function wireAutoUpdaterEvents() {
   });
 
   electronAutoUpdater.on('error', (err) => {
-    const msg = err && err.message ? err.message : String(err || 'เกิดข้อผิดพลาดระหว่างอัปเดต');
+    const msg = formatUpdaterError(err);
     setState({
       phase: 'error',
       error: msg,
@@ -369,7 +385,7 @@ async function checkForUpdates() {
     await electronAutoUpdater.checkForUpdates();
     return { ok: true, state: getUpdateState() };
   } catch (err) {
-    const msg = err && err.message ? err.message : String(err);
+    const msg = formatUpdaterError(err);
     setState({ phase: 'error', error: msg, message: `ตรวจหาอัปเดตไม่สำเร็จ: ${msg}` });
     return { ok: false, state: getUpdateState(), error: msg };
   }
@@ -389,7 +405,7 @@ async function downloadUpdate() {
     await electronAutoUpdater.downloadUpdate();
     return { ok: true, state: getUpdateState() };
   } catch (err) {
-    const msg = err && err.message ? err.message : String(err);
+    const msg = formatUpdaterError(err);
     setState({ phase: 'error', error: msg, message: `ดาวน์โหลดอัปเดตไม่สำเร็จ: ${msg}` });
     return { ok: false, state: getUpdateState(), error: msg };
   }
@@ -407,6 +423,7 @@ function quitAndInstall() {
 
 module.exports = {
   compareSemver,
+  formatUpdaterError,
   initAutoUpdater,
   getUpdateState,
   setUpdateServerUrl,

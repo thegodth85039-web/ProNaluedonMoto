@@ -7,7 +7,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const APP_VERSION = '1.6.2';
+  const APP_VERSION = '1.6.3';
   const PRODUCT_NAME = 'ProNaluedon Moto';
   const GITHUB_OWNER = 'thegodth85039-web';
   const GITHUB_REPO = 'ProNaluedonMoto';
@@ -39,6 +39,16 @@
   }
 
   const CHANGELOGS = [
+    {
+      version: '1.6.3',
+      date: '2026-12-24',
+      title: 'ระบบค้นหาโปรโตคอล ELM327 อัตโนมัติ (CAN 11/29-bit + KWP) + Log TX/RX สดบน iPhone + แก้แถบหัวซ้อนเวลา iOS',
+      items: [
+        'แก้ลำดับการตั้งค่า ELM327 Wi-Fi/BLE: ให้ค้นหาโปรโตคอล (ATSP0 → ATSP6 CAN 11-bit → ATSP7 CAN 29-bit → ATSP5/4 KWP → ATSP3 ISO9141) จนจับกล่อง ECU ติดก่อน แล้วค่อยเปิด ATAT2 + ATST10 เพื่อป้องกันหัว Wi-Fi v1.5 ค้นหาโปรโตคอลไม่ทัน',
+        'เพิ่มกล่องแสดง Log สัญญาณ Wi-Fi TX/RX สดในหน้าเชื่อมต่อสาย เพื่อให้เห็นคำตอบจริงจากหัว ELM327 และกล่องรถทุกบรรทัด',
+        'แก้แถบหัวด้านบนของแอป iOS (padding-top: env(safe-area-inset-top)) ไม่ให้ชื่อโปรแกรมซ้อนทับนาฬิกาบนหน้าจอ iPhone'
+      ]
+    },
     {
       version: '1.6.2',
       date: '2026-12-24',

@@ -1,6 +1,6 @@
 {
   "name": "pronaluedon-ecu-studio",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "description": "ProNaluedon Moto – โปรแกรมดูค่าสดมอเตอร์ไซค์และอัดไฟล์จูน Honda ECU ผ่านสาย FTDI พร้อมระบบล็อกอิน HWID Key และอัปเดตอัตโนมัติ",
   "main": "main.js",
   "scripts": {

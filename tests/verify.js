@@ -814,8 +814,8 @@ async function runTests() {
   }
 
   console.log('13. Testing ReleaseConfig & In-App Auto-Updater dev-mode safety...');
-  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.6.2');
-  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.6.2'), 'ProNaluedon-Moto-Setup-1.6.2.exe');
+  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.6.3');
+  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.6.3'), 'ProNaluedon-Moto-Setup-1.6.3.exe');
   assert.strictEqual(ReleaseConfig.isGithubConfigured('YOUR_GITHUB_USERNAME', 'ProNaluedon-Moto'), false);
   assert.strictEqual(ReleaseConfig.isGithubConfigured('somchai', 'ProNaluedon-Moto'), true);
   assert.strictEqual(
@@ -824,7 +824,7 @@ async function runTests() {
   );
   assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 5);
 
-  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.6.2' }, () => null);
+  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.6.3' }, () => null);
   assert.ok(AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404')).includes('latest.yml'));
   assert.ok(!AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404 Headers: { "server": "github" }')).includes('Headers:'));
   assert.strictEqual(mockDevState.phase, 'dev');
@@ -3051,6 +3051,9 @@ async function runTests() {
     assert.ok(mainSrc38.includes('settleWifiPending'));
     assert.ok(html38.includes('id="elmSpeedModeSelect"'));
     assert.ok(html38.includes('id="elmWifiDiagNote"'));
+    assert.ok(html38.includes('id="wifiDiagLog"'));
+    assert.ok(Array.isArray(Obd.ELM_PROTOCOL_HUNT_LIST) && Obd.ELM_PROTOCOL_HUNT_LIST.some((x) => x.cmd === 'ATSP6') && Obd.ELM_PROTOCOL_HUNT_LIST.some((x) => x.cmd === 'ATSP7'));
+    assert.ok(Array.isArray(Obd.ELM_TURBO_BOOST_COMMANDS) && Obd.ELM_TURBO_BOOST_COMMANDS.includes('ATST10'));
 
     // Verify iOS Native Swift Wi-Fi plugin + BLE transport zero-poll optimizations
     const iosSwift38 = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/ElmWifiPlugin.swift'), 'utf8');

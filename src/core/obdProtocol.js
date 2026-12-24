@@ -28,6 +28,20 @@
     'ATSP0'
   ];
 
+  // Apply aggressive timing ONLY AFTER protocol handshake succeeds (prevents ATST10 from cutting off ATSP0/CAN/KWP search)
+  const ELM_TURBO_BOOST_COMMANDS = [
+    'ATAT2',
+    'ATST10'
+  ];
+
+  const ELM_PROTOCOL_HUNT_LIST = [
+    { cmd: 'ATSP6', label: 'ISO 15765-4 CAN 11-bit 500k (Euro 5)' },
+    { cmd: 'ATSP7', label: 'ISO 15765-4 CAN 29-bit 500k (Honda Euro 5)' },
+    { cmd: 'ATSP5', label: 'ISO 14230-4 KWP Fast Init (10400)' },
+    { cmd: 'ATSP4', label: 'ISO 14230-4 KWP 5-Baud Init' },
+    { cmd: 'ATSP3', label: 'ISO 9141-2' }
+  ];
+
   const POLL_PIDS = [
     { key: 'rpm', cmd: '010C' },
     { key: 'speed', cmd: '010D' },
@@ -1171,6 +1185,8 @@
   return {
     ELM_INIT_COMMANDS,
     ELM_TURBO_INIT_COMMANDS,
+    ELM_TURBO_BOOST_COMMANDS,
+    ELM_PROTOCOL_HUNT_LIST,
     POLL_PIDS,
     MOTORCYCLE_POLL_PIDS,
     MOTO_FAST_PIDS,

@@ -2300,6 +2300,20 @@
     el.style.color = tone === 'ok' ? 'var(--ok)' : (tone === 'warn' ? 'var(--amber)' : (tone === 'err' ? 'var(--bad)' : ''));
   }
 
+  let wifiLogLines = [];
+  function appendWifiLog(msg, reset = false) {
+    if (reset) wifiLogLines = [];
+    const now = new Date();
+    const ts = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+    wifiLogLines.push(`[${ts}] ${msg}`);
+    if (wifiLogLines.length > 40) wifiLogLines.shift();
+    const el = $('wifiDiagLog');
+    if (el) {
+      el.textContent = wifiLogLines.join('\n');
+      el.scrollTop = el.scrollHeight;
+    }
+  }
+
   async function probeElmAdapterCapabilities({ isHondaKline = false } = {}) {
     state.elmSupportedPids = null;
     state.elmIsCan = false;
@@ -2309,41 +2323,67 @@
     state.elmEmptyRounds = 0;
     state.elmNoEcuWarned = false;
 
-    const ati = (await sendRealObdCommand('ATI', 1200)).replace(/[\r\n>]/g, ' ').trim();
-    const atdp = (await sendRealObdCommand('ATDP', 1000)).replace(/[\r\n>]/g, ' ').trim();
-    state.elmIsCan = /CAN|15765/i.test(atdp);
+    const cleanRx = (s) => String(s || '').replace(/[\r\n>]+/g, ' ').trim() || 'EMPTY';
+    const ati = cleanRx(await sendRealObdCommand('ATI', 1200));
+    const atrv = cleanRx(await sendRealObdCommand('ATRV', 800));
+    appendWifiLog(`ATI -> ${ati} | ATRV -> ${atrv}`);
 
     if (isHondaKline) {
       // Send Honda K-Line wakeup & init frames before polling Table 11
       const wakeCmds = Obd.HONDA_KLINE_ELM_WAKEUP_COMMANDS || ['FE 04 72 8C', '72 05 00 F0 99'];
       for (const wk of wakeCmds) {
-        await sendRealObdCommand(wk, 700);
+        const wr = cleanRx(await sendRealObdCommand(wk, 900));
+        appendWifiLog(`TX [${wk}] -> RX [${wr}]`);
       }
-      const probeK = await sendRealObdCommand(Obd.HONDA_KLINE_POLL_CMD, 900);
+      const probeK = await sendRealObdCommand(Obd.HONDA_KLINE_POLL_CMD, 1000);
+      appendWifiLog(`TX [${Obd.HONDA_KLINE_POLL_CMD}] -> RX [${cleanRx(probeK)}]`);
       const parsedK = Obd.decodeHondaKlineTable11(probeK);
       if (parsedK) {
-        setElmWifiDiagNote(`✅ ${ati || 'ELM327'} • Honda 4-Pin K-Line ตอบกลับปกติ (โหมด Turbo Continuous)`, 'ok');
+        setElmWifiDiagNote(`✅ ${ati} • Honda K-Line ตอบกลับปกติ (โหมด Turbo Continuous)`, 'ok');
       } else {
-        const isV21 = /v2\.1/i.test(ati);
-        const msg = isV21
-          ? `⚠️ ชิป ${ati} (โคลน v2.1) มักไม่รองรับ Honda 4-Pin K-Line (ATIB10/71 11) — แนะนำใช้สาย FTDI/KKL สำหรับ 4 พิน หรือเสียบปลั๊ก 6 พิน Euro 5 แทน`
-          : `⚠️ Honda 4-Pin K-Line ไม่ตอบกลับ (${String(probeK || 'NO DATA').replace(/[\r\n>]+/g, ' ').trim()}) — ตรวจสวิตช์กุญแจ ON หรือสลับโปรโตคอลเป็น Euro 5 (6 พิน)`;
+        const msg = `⚠️ ${ati} ไม่สามารถอ่าน Honda K-Line ได้ (RX: ${cleanRx(probeK)}) — หัว ELM327 ทั่วไปไม่สามารถสร้าง Checksum แบบ Honda K-Line ได้ สำหรับรถ Honda K-Line (เช่น PCX 160 โฉมไทย) ต้องใช้สายจูนตรง FTDI/KKL ครับ`;
         setElmWifiDiagNote(msg, 'warn');
         showToast(msg, 'err');
       }
       return;
     }
 
-    // Probe supported OBD-II Mode 01 PIDs (0100 & 0120) so unsupported PIDs are skipped automatically
-    const raw00 = await sendRealObdCommand('01001', 1600);
+    // Step 1: Probe 0100 on ATSP0 with generous timeout BEFORE enabling ATST10!
+    setElmWifiDiagNote(`กำลังค้นหาโปรโตคอล ECU (${ati})...`);
+    const raw00 = await sendRealObdCommand('0100', 2600);
+    appendWifiLog(`ATSP0 -> TX [0100] -> RX [${cleanRx(raw00)}]`);
     let sup = Obd.parseSupportedPidBitmap(raw00, 0x00);
+    let matchedProtoLabel = '';
+
+    // Step 2: If ATSP0 failed, actively hunt Euro 5 CAN 11-bit/29-bit & KWP2000/ISO9141 protocols
     if (!sup) {
-      // Retry once without trailing '1' in case adapter doesn't support expected-frame suffix during initial search
-      const raw00b = await sendRealObdCommand('0100', 1800);
-      sup = Obd.parseSupportedPidBitmap(raw00b, 0x00);
+      const huntList = Obd.ELM_PROTOCOL_HUNT_LIST || [
+        { cmd: 'ATSP6', label: 'CAN 11-bit 500k' },
+        { cmd: 'ATSP7', label: 'CAN 29-bit 500k' },
+        { cmd: 'ATSP5', label: 'KWP Fast Init' },
+        { cmd: 'ATSP4', label: 'KWP 5-Baud' },
+        { cmd: 'ATSP3', label: 'ISO 9141-2' }
+      ];
+      for (const h of huntList) {
+        await sendRealObdCommand(h.cmd, 700);
+        const hRaw = await sendRealObdCommand('0100', 2200);
+        appendWifiLog(`${h.cmd} (${h.label}) -> TX [0100] -> RX [${cleanRx(hRaw)}]`);
+        const hSup = Obd.parseSupportedPidBitmap(hRaw, 0x00);
+        if (hSup && hSup.size > 0) {
+          sup = hSup;
+          matchedProtoLabel = h.label;
+          break;
+        }
+      }
     }
 
     if (sup && sup.size > 0) {
+      // Protocol locked! Now apply ATAT2 + ATST10 for High-Hz Turbo polling
+      const boostSeq = Obd.ELM_TURBO_BOOST_COMMANDS || ['ATAT2', 'ATST10'];
+      for (const bc of boostSeq) {
+        await sendRealObdCommand(bc, 500);
+      }
+
       if (sup.has('0120')) {
         const raw20 = await sendRealObdCommand('01201', 900);
         const sup20 = Obd.parseSupportedPidBitmap(raw20, 0x20);
@@ -2351,9 +2391,9 @@
       }
       state.elmSupportedPids = sup;
 
-      // Re-read active protocol now that 0100 completed protocol auto-search
-      const atdpNow = (await sendRealObdCommand('ATDP', 800)).replace(/[\r\n>]/g, ' ').trim();
-      if (/CAN|15765/i.test(atdpNow)) state.elmIsCan = true;
+      const atdpNow = cleanRx(await sendRealObdCommand('ATDP', 800));
+      state.elmIsCan = /CAN|15765/i.test(atdpNow) || /CAN/i.test(matchedProtoLabel);
+      appendWifiLog(`LOCKED: ${atdpNow} | PIDs=${sup.size} | CAN=${state.elmIsCan}`);
 
       // Test CAN Multi-PID batching once (up to 4 fast PIDs in a single CAN frame!)
       const fastPool = (Obd.MOTO_RACE_PIDS || Obd.MOTO_FAST_PIDS || [])
@@ -2362,6 +2402,7 @@
       if (state.elmIsCan && fastPool.length >= 2) {
         const batchCmd = Obd.buildMultiPidCmd(fastPool.slice(0, 4), true);
         const batchRaw = await sendRealObdCommand(batchCmd, 700);
+        appendWifiLog(`MULTI-PID TEST [${batchCmd}] -> RX [${cleanRx(batchRaw)}]`);
         const batchDec = Obd.decodeMultiPidResponse(batchRaw, fastPool.slice(0, 4));
         if (batchDec && batchDec.count >= 2) {
           state.elmMultiPidOk = true;
@@ -2369,10 +2410,11 @@
       }
 
       const modeTag = state.elmMultiPidOk ? 'CAN Multi-PID (เร็วสูงสุด)' : (state.elmIsCan ? 'CAN Fast-1' : 'OBD-II Fast-1');
-      setElmWifiDiagNote(`✅ ${ati || 'ELM327'} • ${atdpNow || atdp || 'OBD-II'} • รองรับ ${sup.size} PIDs • ${modeTag}`, 'ok');
+      setElmWifiDiagNote(`✅ ${ati} • ${matchedProtoLabel || atdpNow} • รองรับ ${sup.size} PIDs • ${modeTag}`, 'ok');
     } else {
+      appendWifiLog('RESULT: กล่องรถไม่ตอบ OBD-II Mode 01 ทุกโปรโตคอล (ATSP0/6/7/5/4/3)');
       setElmWifiDiagNote(
-        `⚠️ ${ati || 'ELM327'} เชื่อมต่อ Wi-Fi แล้ว แต่กล่องรถไม่ตอบ OBD-II (0100 = NO DATA) — ตรวจสวิตช์กุญแจ ON หรือถ้าเป็นรถปลั๊ก 4 พิน ให้เลือกโปรโตคอล Honda 4-Pin K-Line`,
+        `⚠️ ${ati} ลองครบทั้ง CAN 11/29-bit และ KWP แล้วแต่กล่องรถไม่ตอบ OBD-II — ถ้าเป็น PCX 160 โฉมไทยที่ใช้ Honda K-Line (ไม่เปิด OBD-II มาตรฐาน) หัว ELM327 ทั่วไปจะอ่านไม่ได้ ต้องใช้สาย FTDI K-Line ครับ`,
         'warn'
       );
     }
@@ -3015,9 +3057,10 @@
       }
       const initSeq = isHondaKline
         ? (Obd.HONDA_KLINE_TURBO_INIT_COMMANDS || Obd.HONDA_KLINE_INIT_COMMANDS)
-        : (Obd.ELM_TURBO_INIT_COMMANDS || Obd.ELM_INIT_COMMANDS);
+        : Obd.ELM_INIT_COMMANDS;
+      appendWifiLog(`เชื่อมต่อ BLE (${res.deviceName}) — เริ่ม Init...`, true);
       for (const initCmd of initSeq) {
-        await elmBleInstance.sendCommand(initCmd, initCmd === 'ATZ' ? 2200 : 800);
+        await elmBleInstance.sendCommand(initCmd, initCmd === 'ATZ' ? 2200 : 900);
       }
       const label = isHondaKline ? 'Honda K-Line BLE' : 'ELM327 BLE';
       setConnStatus('elm-ble', `${label} (${res.deviceName})`, 'live');
@@ -3044,18 +3087,22 @@
     const host = $('wifiHostInput').value.trim() || '192.168.0.10';
     const port = Number($('wifiPortInput').value) || 35000;
     setElmWifiDiagNote(`กำลังเชื่อมต่อ ELM327 Wi-Fi (${host}:${port})...`);
+    appendWifiLog(`เชื่อมต่อ TCP ${host}:${port}...`, true);
     const res = await window.ecuAPI.elmWifiConnect({ host, port });
     if (!res.ok) {
       setElmWifiDiagNote(`❌ ${res.error}`, 'err');
+      appendWifiLog(`CONNECT FAIL: ${res.error}`);
       showToast(res.error, 'err');
       await disconnectHardware(true);
       return;
     }
+    appendWifiLog(`CONNECT OK — เริ่มตั้งค่า ELM327...`);
     const initSeq = isHondaKline
       ? (Obd.HONDA_KLINE_TURBO_INIT_COMMANDS || Obd.HONDA_KLINE_INIT_COMMANDS)
-      : (Obd.ELM_TURBO_INIT_COMMANDS || Obd.ELM_INIT_COMMANDS);
+      : Obd.ELM_INIT_COMMANDS;
     for (const initCmd of initSeq) {
-      await window.ecuAPI.elmWifiCommand(initCmd, initCmd === 'ATZ' ? 2200 : 800);
+      const ir = await window.ecuAPI.elmWifiCommand(initCmd, initCmd === 'ATZ' ? 2200 : 900);
+      appendWifiLog(`INIT [${initCmd}] -> [${ir && ir.ok ? String(ir.response || '').replace(/[\r\n>]+/g, ' ').trim() : (ir && ir.error) || 'ERR'}]`);
     }
     const label = isHondaKline ? 'Honda K-Line Wi-Fi' : 'ELM327 Euro 5 Wi-Fi';
     setConnStatus('elm-wifi', `${label} (${host}:${port})`, 'live');
@@ -5555,7 +5602,7 @@
       ecuStatus: isReal ? 'connected' : (isSim ? 'sim' : 'idle'),
       ecuModel: String(ecuModel || '').slice(0, 80),
       ecuPartCode: String(ecuPartCode || '').slice(0, 40),
-      appVersion: (window.ReleaseConfig && window.ReleaseConfig.APP_VERSION) || '1.6.2'
+      appVersion: (window.ReleaseConfig && window.ReleaseConfig.APP_VERSION) || '1.6.3'
     };
   }
 

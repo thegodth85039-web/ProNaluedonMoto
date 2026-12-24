@@ -210,21 +210,25 @@
       }
     },
 
-    elmWifiCommand: async (cmd) => {
+    elmWifiCommand: async (cmd, timeoutMs) => {
       const nativeElmWifi = root.Capacitor &&
         ((typeof root.Capacitor.isNativePlatform === 'function' && root.Capacitor.isNativePlatform()) || root.Capacitor.isNative) &&
         root.Capacitor.Plugins && root.Capacitor.Plugins.ElmWifi;
       if (nativeElmWifi) {
         try {
-          return await nativeElmWifi.command({ cmd: String(cmd || '') });
+          const payload = { cmd: String(cmd || '') };
+          if (Number.isFinite(Number(timeoutMs))) payload.timeoutMs = Number(timeoutMs);
+          return await nativeElmWifi.command(payload);
         } catch (err) {
           return { ok: false, error: err && err.message ? err.message : String(err) };
         }
       }
       try {
+        const bodyObj = { cmd };
+        if (Number.isFinite(Number(timeoutMs))) bodyObj.timeoutMs = Number(timeoutMs);
         return await apiJson('/api/elm-wifi/command', {
           method: 'POST',
-          body: JSON.stringify({ cmd })
+          body: JSON.stringify(bodyObj)
         });
       } catch (err) {
         return { ok: false, error: err.message };
@@ -359,7 +363,7 @@
     licenseActivate: async () => ({ ok: true, status: { activated: true, mode: 'web' } }),
     licenseDeactivate: async () => ({ ok: true, status: { activated: true, mode: 'web' } }),
     updaterGetState: async () => ({
-      currentVersion: (root.ReleaseConfig && root.ReleaseConfig.APP_VERSION) || '1.6.1',
+      currentVersion: (root.ReleaseConfig && root.ReleaseConfig.APP_VERSION) || '1.6.2',
       isPackaged: false,
       phase: 'web',
       recommendUpdate: false,

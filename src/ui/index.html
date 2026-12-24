@@ -56,7 +56,7 @@
         <button type="button" class="btn sm web-only hidden" id="webLogoutBtn">ออกจากระบบ</button>
         <button type="button" class="btn sm update-top-btn" id="topbarUpdateBtn" title="ดูเวอร์ชันปัจจุบัน แนะนำการอัปเดต และเช็กอัปเดตโปรแกรม">
           <span class="upd-dot hidden" id="topbarUpdateDot"></span>
-          <span id="topbarUpdateLabel">v1.6.1 • อัปเดต</span>
+          <span id="topbarUpdateLabel">v1.6.2 • อัปเดต</span>
         </button>
         <button type="button" class="btn sm" id="themeToggleBtn">โหมดมืด</button>
         <button type="button" class="btn p sm" id="quickConnectBtn">เชื่อมต่อสาย</button>
@@ -739,6 +739,17 @@
                 <input type="number" id="wifiPortInput" value="35000" placeholder="Port" />
               </div>
               <button type="button" class="btn p" id="connectElmWifiBtn">เชื่อมต่อ Wi-Fi</button>
+            </div>
+            <div class="field" style="margin-top:8px;">
+              <label for="elmSpeedModeSelect" style="font-size:12px;">โหมดความเร็วการอ่านค่า ELM327 (เพิ่ม Hz)</label>
+              <select id="elmSpeedModeSelect">
+                <option value="turbo" selected>⚡ โหมด Turbo อัตโนมัติ (แนะนำ • ค่าเร็วทุกรอบ + ข้าม PID ไม่รองรับ + CAN Multi-PID)</option>
+                <option value="race">🏁 โหมดเร็วสุด (เฉพาะ RPM / TPS / องศาไฟ / O2 — ดัน Hz สูงสุดสำหรับจูน/Log)</option>
+                <option value="standard">📋 โหมดมาตรฐาน (อ่านครบทุกเซนเซอร์ทุกรอบ)</option>
+              </select>
+            </div>
+            <div id="elmWifiDiagNote" class="muted" style="font-size:11.5px; margin-top:6px;">
+              รองรับทั้งปลั๊ก 6 พิน Euro 5 (CAN OBD-II) และ 4 พิน Honda K-Line • เปิด TCP_NODELAY + โหมด Turbo อัตโนมัติ
             </div>
           </div>
         </div>
@@ -1505,7 +1516,7 @@
               <div class="ecui-brand-copy">
                 <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
                   <span class="wiz-kicker">PRONALUEDON MOTO • HONDA K-LINE FLASH STUDIO</span>
-                  <span class="ecui-ver-chip mono">v1.6.1 PRO</span>
+                  <span class="ecui-ver-chip mono">v1.6.2 PRO</span>
                 </div>
                 <h2 id="rrModalTitle" class="ecui-hero-title">ดูด / อัดไฟล์กล่อง ECU</h2>
                 <div class="wiz-sub" id="rrModalSub">เชื่อมต่อสาย FTDI K-Line อ่านรหัสกล่องจริง ดูดไฟล์ .bin และอัดไฟล์พร้อมระบบกันกล่องหลับอัตโนมัติ</div>
@@ -2110,7 +2121,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="lockTitle">ProNaluedon Moto — ล็อกอินด้วยรหัสเครื่อง (HWID)</h2>
-            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.6.1</span>
+            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.6.2</span>
           </div>
           <p>คัดลอกรหัส HWID เครื่องของคุณส่งให้แอดมินเพื่อขอรับ License Key (รายเดือน หรือ ถาวร)</p>
         </div>
@@ -2203,7 +2214,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="updModalTitle">ศูนย์อัปเดตและเวอร์ชันโปรแกรม</h2>
-            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.6.1</span>
+            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.6.2</span>
           </div>
           <p id="updModalSubtitle">ตรวจสอบเวอร์ชันล่าสุด แนะนำการอัปเดต และอัปเกรดภายในโปรแกรมอัตโนมัติ</p>
         </div>
@@ -2213,7 +2224,7 @@
         <div class="upd-ver-compare">
           <div class="lic-info-cell">
             <span>เวอร์ชันที่ติดตั้งอยู่</span>
-            <strong class="mono" id="updModalCurVer">v1.6.1</strong>
+            <strong class="mono" id="updModalCurVer">v1.6.2</strong>
           </div>
           <div class="lic-info-cell">
             <span>เวอร์ชันล่าสุดที่พบ</span>
@@ -2310,22 +2321,22 @@
   <div class="toast" id="toastBox" role="status" aria-live="polite"></div>
 
   <script src="../core/thaiDictionary.js?v=53"></script>
-  <script src="../core/obdProtocol.js?v=53"></script>
-  <script src="../core/elmBleTransport.js?v=53"></script>
+  <script src="../core/obdProtocol.js?v=70"></script>
+  <script src="../core/elmBleTransport.js?v=71"></script>
   <script src="../core/simulator.js?v=53"></script>
   <script src="../core/diagnosticsEngine.js?v=53"></script>
   <script src="../core/xdfParser.js?v=68"></script>
   <script src="../core/cuwParser.js?v=68"></script>
   <script src="../core/hondaRom.js?v=53"></script>
   <script src="../core/hondaEcuDb.js?v=53"></script>
-  <script src="../core/releaseConfig.js?v=69"></script>
+  <script src="../core/releaseConfig.js?v=72"></script>
   <script src="../core/tuneEditorEngine.js?v=54"></script>
   <script src="../core/logGridEngine.js?v=64"></script>
   <script src="../core/binMapScanner.js?v=64"></script>
   <script src="../core/webKlineFlasher.js?v=64"></script>
   <script src="charts.js?v=66"></script>
-  <script src="webBridge.js?v=69"></script>
-  <script src="app.js?v=69"></script>
+  <script src="webBridge.js?v=71"></script>
+  <script src="app.js?v=71"></script>
   <script src="mapEditor.js?v=67"></script>
 </body>
 </html>

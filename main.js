@@ -54,6 +54,7 @@ let mainWindow = null;
 let preferredSerialCom = null;
 let wifiSocket = null;
 let wifiRxBuffer = '';
+let wifiPending = null;
 let j2534State = {
   connected: false,
   lib: null,
@@ -351,12 +352,21 @@ ipcMain.handle('ports:list', () => {
   });
 });
 
-// ---------- ELM327 Wi-Fi TCP ----------
+// ---------- ELM327 Wi-Fi TCP (Ultra-Low-Latency Event-Driven + TCP_NODELAY) ----------
+function settleWifiPending(result) {
+  if (!wifiPending) return;
+  const p = wifiPending;
+  wifiPending = null;
+  clearTimeout(p.timer);
+  p.resolve(result);
+}
+
 ipcMain.handle('elmWifi:connect', (_event, { host = '192.168.0.10', port = 35000 } = {}) => {
   if (!licenseManager.isActivated()) {
     return { ok: false, locked: true, error: 'กรุณาล็อกอินด้วย License Key (HWID) ก่อนเชื่อมต่อสาย' };
   }
   return new Promise((resolve) => {
+    settleWifiPending({ ok: false, error: 'กำลังเชื่อมต่อใหม่' });
     if (wifiSocket) {
       try { wifiSocket.destroy(); } catch (_) {}
       wifiSocket = null;
@@ -370,6 +380,9 @@ ipcMain.handle('elmWifi:connect', (_event, { host = '192.168.0.10', port = 35000
       if (!settled) {
         settled = true;
         socket.setTimeout(0);
+        // Disable Nagle's algorithm so every short OBD command flushes immediately (saves 40-200ms/packet)
+        try { socket.setNoDelay(true); } catch (_) {}
+        try { socket.setKeepAlive(true, 10000); } catch (_) {}
         wifiSocket = socket;
         resolve({ ok: true, message: `เชื่อมต่อ Wi-Fi ELM327 (${host}:${port}) สำเร็จ` });
       }
@@ -377,6 +390,11 @@ ipcMain.handle('elmWifi:connect', (_event, { host = '192.168.0.10', port = 35000
 
     socket.on('data', (chunk) => {
       wifiRxBuffer += chunk.toString('ascii');
+      if (wifiPending && wifiRxBuffer.includes('>')) {
+        const out = wifiRxBuffer;
+        wifiRxBuffer = '';
+        settleWifiPending({ ok: true, response: out });
+      }
     });
 
     socket.on('timeout', () => {
@@ -388,6 +406,7 @@ ipcMain.handle('elmWifi:connect', (_event, { host = '192.168.0.10', port = 35000
     });
 
     socket.on('error', (err) => {
+      settleWifiPending({ ok: false, error: err.message });
       if (!settled) {
         settled = true;
         resolve({ ok: false, error: `ไม่สามารถเชื่อมต่อ Wi-Fi ELM327: ${err.message}` });
@@ -395,40 +414,49 @@ ipcMain.handle('elmWifi:connect', (_event, { host = '192.168.0.10', port = 35000
     });
 
     socket.on('close', () => {
+      settleWifiPending({ ok: false, error: 'การเชื่อมต่อ Wi-Fi ELM327 หลุด' });
       if (wifiSocket === socket) wifiSocket = null;
     });
   });
 });
 
-ipcMain.handle('elmWifi:command', (_event, cmd) => {
+ipcMain.handle('elmWifi:command', (_event, cmdArg, timeoutArg) => {
   return new Promise((resolve) => {
     if (!wifiSocket || wifiSocket.destroyed) {
       resolve({ ok: false, error: 'ไม่ได้เชื่อมต่อ ELM327 Wi-Fi' });
       return;
     }
-    wifiRxBuffer = '';
-    const start = Date.now();
-    const timeoutMs = 2200;
+    const isObj = cmdArg && typeof cmdArg === 'object';
+    const cmdStr = isObj ? String(cmdArg.cmd || '') : String(cmdArg || '');
+    const rawTimeout = isObj ? cmdArg.timeoutMs : timeoutArg;
+    const timeoutMs = Number.isFinite(Number(rawTimeout)) && Number(rawTimeout) >= 80
+      ? Number(rawTimeout)
+      : (/^ATZ$/i.test(cmdStr.trim()) ? 2200 : 1200);
 
-    const timer = setInterval(() => {
-      if (wifiRxBuffer.includes('>') || Date.now() - start > timeoutMs) {
-        clearInterval(timer);
-        const out = wifiRxBuffer;
-        wifiRxBuffer = '';
-        resolve({ ok: true, response: out });
-      }
-    }, 25);
+    // Flush any stale pending waiter before sending next command
+    if (wifiPending) {
+      settleWifiPending({ ok: false, error: 'คำสั่งก่อนหน้าถูกยกเลิก' });
+    }
+    wifiRxBuffer = '';
+
+    const timer = setTimeout(() => {
+      const out = wifiRxBuffer;
+      wifiRxBuffer = '';
+      settleWifiPending({ ok: true, response: out, timedOut: true });
+    }, timeoutMs);
+
+    wifiPending = { resolve, timer };
 
     try {
-      wifiSocket.write(String(cmd).trim() + '\r');
+      wifiSocket.write(cmdStr.trim() + '\r');
     } catch (err) {
-      clearInterval(timer);
-      resolve({ ok: false, error: err.message });
+      settleWifiPending({ ok: false, error: err.message });
     }
   });
 });
 
 ipcMain.handle('elmWifi:disconnect', () => {
+  settleWifiPending({ ok: false, error: 'ตัดการเชื่อมต่อแล้ว' });
   if (wifiSocket) {
     try { wifiSocket.destroy(); } catch (_) {}
     wifiSocket = null;

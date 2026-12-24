@@ -202,8 +202,18 @@ function listSerialPorts() {
   });
 }
 
+let serverWifiPending = null;
+function settleServerWifiPending(result) {
+  if (!serverWifiPending) return;
+  const p = serverWifiPending;
+  serverWifiPending = null;
+  clearTimeout(p.timer);
+  p.resolve(result);
+}
+
 function elmWifiConnect({ host = '192.168.0.10', port = 35000 } = {}) {
   return new Promise((resolve) => {
+    settleServerWifiPending({ ok: false, error: 'กำลังเชื่อมต่อใหม่' });
     if (wifiSocket) {
       try { wifiSocket.destroy(); } catch (_) {}
       wifiSocket = null;
@@ -217,11 +227,20 @@ function elmWifiConnect({ host = '192.168.0.10', port = 35000 } = {}) {
       if (!settled) {
         settled = true;
         socket.setTimeout(0);
+        try { socket.setNoDelay(true); } catch (_) {}
+        try { socket.setKeepAlive(true, 10000); } catch (_) {}
         wifiSocket = socket;
         resolve({ ok: true, message: `เชื่อมต่อ Wi-Fi ELM327 (${host}:${port}) สำเร็จ` });
       }
     });
-    socket.on('data', (chunk) => { wifiRxBuffer += chunk.toString('ascii'); });
+    socket.on('data', (chunk) => {
+      wifiRxBuffer += chunk.toString('ascii');
+      if (serverWifiPending && wifiRxBuffer.includes('>')) {
+        const out = wifiRxBuffer;
+        wifiRxBuffer = '';
+        settleServerWifiPending({ ok: true, response: out });
+      }
+    });
     socket.on('timeout', () => {
       if (!settled) {
         settled = true;
@@ -230,37 +249,42 @@ function elmWifiConnect({ host = '192.168.0.10', port = 35000 } = {}) {
       }
     });
     socket.on('error', (err) => {
+      settleServerWifiPending({ ok: false, error: err.message });
       if (!settled) {
         settled = true;
         resolve({ ok: false, error: `ไม่สามารถเชื่อมต่อ Wi-Fi ELM327: ${err.message}` });
       }
     });
     socket.on('close', () => {
+      settleServerWifiPending({ ok: false, error: 'การเชื่อมต่อ Wi-Fi ELM327 หลุด' });
       if (wifiSocket === socket) wifiSocket = null;
     });
   });
 }
 
-function elmWifiCommand(cmd) {
+function elmWifiCommand(cmd, timeoutMs) {
   return new Promise((resolve) => {
     if (!wifiSocket || wifiSocket.destroyed) {
       return resolve({ ok: false, error: 'ไม่ได้เชื่อมต่อ ELM327 Wi-Fi' });
     }
+    const cmdStr = String(cmd || '').trim();
+    const limit = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) >= 80
+      ? Number(timeoutMs)
+      : (/^ATZ$/i.test(cmdStr) ? 2200 : 1200);
+    if (serverWifiPending) {
+      settleServerWifiPending({ ok: false, error: 'คำสั่งก่อนหน้าถูกยกเลิก' });
+    }
     wifiRxBuffer = '';
-    const start = Date.now();
-    const timer = setInterval(() => {
-      if (wifiRxBuffer.includes('>') || Date.now() - start > 2200) {
-        clearInterval(timer);
-        const out = wifiRxBuffer;
-        wifiRxBuffer = '';
-        resolve({ ok: true, response: out });
-      }
-    }, 25);
+    const timer = setTimeout(() => {
+      const out = wifiRxBuffer;
+      wifiRxBuffer = '';
+      settleServerWifiPending({ ok: true, response: out, timedOut: true });
+    }, limit);
+    serverWifiPending = { resolve, timer };
     try {
-      wifiSocket.write(String(cmd).trim() + '\r');
+      wifiSocket.write(cmdStr + '\r');
     } catch (err) {
-      clearInterval(timer);
-      resolve({ ok: false, error: err.message });
+      settleServerWifiPending({ ok: false, error: err.message });
     }
   });
 }
@@ -942,7 +966,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (pathname === '/api/elm-wifi/command' && req.method === 'POST') {
     const body = await readJsonBody(req);
-    return sendJson(res, 200, await elmWifiCommand(body.cmd));
+    return sendJson(res, 200, await elmWifiCommand(body.cmd, body.timeoutMs));
   }
   if (pathname === '/api/elm-wifi/disconnect' && req.method === 'POST') {
     if (wifiSocket) { try { wifiSocket.destroy(); } catch (_) {} wifiSocket = null; }

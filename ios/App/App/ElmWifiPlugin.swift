@@ -12,7 +12,7 @@ public class ElmWifiPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "disconnect", returnType: CAPPluginReturnPromise)
     ]
 
-    private let queue = DispatchQueue(label: "com.pronaluedon.moto.elmwifi")
+    private let queue = DispatchQueue(label: "com.pronaluedon.moto.elmwifi", qos: .userInteractive)
     private var connection: NWConnection?
     private var rxBuffer = Data()
     private var isReceiving = false
@@ -40,7 +40,11 @@ public class ElmWifiPlugin: CAPPlugin, CAPBridgedPlugin {
             self.cleanupConnection(errorMessage: "ยกเลิกการเชื่อมต่อเดิม")
 
             let host = NWEndpoint.Host(hostStr)
-            let params = NWParameters.tcp
+            let tcpOptions = NWProtocolTCP.Options()
+            tcpOptions.noDelay = true
+            tcpOptions.enableKeepalive = true
+            tcpOptions.keepaliveIdle = 10
+            let params = NWParameters(tls: nil, tcp: tcpOptions)
             params.allowLocalEndpointReuse = true
             let conn = NWConnection(host: host, port: port, using: params)
             self.connection = conn
@@ -104,6 +108,9 @@ public class ElmWifiPlugin: CAPPlugin, CAPBridgedPlugin {
             call.resolve(["ok": false, "error": "คำสั่งว่างเปล่า"])
             return
         }
+        let defaultMs = rawCmd.uppercased() == "ATZ" ? 2200 : 1200
+        let reqTimeoutMs = call.getInt("timeoutMs") ?? defaultMs
+        let timeoutSec = Double(max(120, min(6000, reqTimeoutMs))) / 1000.0
 
         queue.async { [weak self] in
             guard let self = self else { return }
@@ -135,7 +142,7 @@ public class ElmWifiPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
             }
             self.pendingCommandTimer = timer
-            self.queue.asyncAfter(deadline: .now() + 3.0, execute: timer)
+            self.queue.asyncAfter(deadline: .now() + timeoutSec, execute: timer)
 
             let payload = (rawCmd + "\r").data(using: .ascii) ?? Data()
             conn.send(content: payload, completion: .contentProcessed { [weak self] error in

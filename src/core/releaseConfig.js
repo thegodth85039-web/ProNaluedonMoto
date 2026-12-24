@@ -7,7 +7,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const APP_VERSION = '1.6.1';
+  const APP_VERSION = '1.6.2';
   const PRODUCT_NAME = 'ProNaluedon Moto';
   const GITHUB_OWNER = 'thegodth85039-web';
   const GITHUB_REPO = 'ProNaluedonMoto';
@@ -39,6 +39,16 @@
   }
 
   const CHANGELOGS = [
+    {
+      version: '1.6.2',
+      date: '2026-12-24',
+      title: 'อัปเกรด ELM327 Wi-Fi & iOS BLE High-Hz Turbo Engine (ปลดล็อกเพดาน 2.0 Hz → สูงสุด 15–40+ Hz)',
+      items: [
+        'เปิด TCP_NODELAY + Event-Driven RX ทั้งใน Desktop (main.js), Web Server (server.js) และปลั๊กอิน iOS Native Swift (ElmWifiPlugin.swift) พร้อมตัดลูปหน่วง 20ms ใน Bluetooth BLE',
+        'เปลี่ยนลูปอ่านค่าจาก 250ms (ตัน 4 Hz) เป็น Continuous Turbo Loop ไม่ติดเพดาน พร้อมสแกน 0100/0120 ข้าม PID ที่รถไม่รองรับอัตโนมัติ และรองรับ CAN Multi-PID Batch (อ่าน 4 ค่าใน 1 เฟรม)',
+        'เพิ่มตัวเลือกโหมดความเร็ว ELM327 (⚡ Turbo อัตโนมัติ / 🏁 โหมดเร็วสุด RPM-TPS-ไฟ-O2 / 📋 มาตรฐาน) และเพิ่มเฟรมปลุกกล่อง 4 พิน Honda K-Line + ระบบแจ้งเตือนชัดเจนเมื่อกล่อง ECU ไม่ตอบ (เลิกนับไฟแบต ATRV อย่างเดียวเป็น Hz หลอก)'
+      ]
+    },
     {
       version: '1.6.1',
       date: '2026-12-24',

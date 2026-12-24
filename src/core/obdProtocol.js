@@ -16,6 +16,18 @@
     'ATSP0'
   ];
 
+  // Aggressive low-latency ELM327 init (ATAT2 adaptive timing + ATST10 ~64ms max wait)
+  const ELM_TURBO_INIT_COMMANDS = [
+    'ATZ',
+    'ATE0',
+    'ATL0',
+    'ATS0',
+    'ATH0',
+    'ATAT2',
+    'ATST10',
+    'ATSP0'
+  ];
+
   const POLL_PIDS = [
     { key: 'rpm', cmd: '010C' },
     { key: 'speed', cmd: '010D' },
@@ -51,6 +63,40 @@
     { key: 'voltage', cmd: 'ATRV' }
   ];
 
+  const MOTO_FAST_PIDS = [
+    { key: 'rpm', cmd: '010C' },
+    { key: 'throttle', cmd: '0111' },
+    { key: 'timing', cmd: '010E' },
+    { key: 'o2Voltage', cmd: '0114' },
+    { key: 'map', cmd: '010B' },
+    { key: 'speed', cmd: '010D' }
+  ];
+
+  // Ultra-fast 4-PID race/tuning set for maximum Hz during dyno/logging
+  const MOTO_RACE_PIDS = [
+    { key: 'rpm', cmd: '010C' },
+    { key: 'throttle', cmd: '0111' },
+    { key: 'timing', cmd: '010E' },
+    { key: 'o2Voltage', cmd: '0114' }
+  ];
+
+  // Slow-changing sensors polled every ~10 fast cycles
+  const MOTO_SLOW_PIDS = [
+    { key: 'coolant', cmd: '0105' },
+    { key: 'iat', cmd: '010F' },
+    { key: 'stft', cmd: '0106' },
+    { key: 'ltft', cmd: '0107' },
+    { key: 'load', cmd: '0104' },
+    { key: 'baro', cmd: '0133' },
+    { key: 'voltage', cmd: 'ATRV' }
+  ];
+
+  const PID_DATA_BYTES = {
+    0x04: 1, 0x05: 1, 0x06: 1, 0x07: 1, 0x0B: 1, 0x0C: 2, 0x0D: 1,
+    0x0E: 1, 0x0F: 1, 0x10: 2, 0x11: 1, 0x14: 2, 0x23: 2, 0x2C: 1,
+    0x33: 1, 0x42: 2
+  };
+
   const HONDA_KLINE_INIT_COMMANDS = [
     'ATZ',
     'ATE0',
@@ -60,6 +106,24 @@
     'ATSP5',
     'ATIB10',
     'ATKW0'
+  ];
+
+  const HONDA_KLINE_TURBO_INIT_COMMANDS = [
+    'ATZ',
+    'ATE0',
+    'ATL0',
+    'ATS0',
+    'ATH0',
+    'ATAT2',
+    'ATST19',
+    'ATSP5',
+    'ATIB10',
+    'ATKW0'
+  ];
+
+  const HONDA_KLINE_ELM_WAKEUP_COMMANDS = [
+    'FE 04 72 8C',
+    '72 05 00 F0 99'
   ];
 
   function hondaChecksum(bytes) {
@@ -176,6 +240,137 @@
       default:
         return null;
     }
+  }
+
+  function decodeSinglePidBytes(pidByte, A, B = 0) {
+    switch (pidByte) {
+      case 0x0C: return { key: 'rpm', value: Math.round(((A * 256) + B) / 4) };
+      case 0x0D: return { key: 'speed', value: A };
+      case 0x05: return { key: 'coolant', value: A - 40 };
+      case 0x04: return { key: 'load', value: Math.round((A * 100 / 255) * 10) / 10 };
+      case 0x0E: return { key: 'timing', value: Math.round(((A / 2) - 64) * 10) / 10 };
+      case 0x06: return { key: 'stft', value: Math.round(((A - 128) * 100 / 128) * 10) / 10 };
+      case 0x07: return { key: 'ltft', value: Math.round(((A - 128) * 100 / 128) * 10) / 10 };
+      case 0x11: return { key: 'throttle', value: Math.round((A * 100 / 255) * 10) / 10 };
+      case 0x10: return { key: 'maf', value: Math.round((((A * 256) + B) / 100) * 100) / 100 };
+      case 0x0B: return { key: 'map', value: A };
+      case 0x0F: return { key: 'iat', value: A - 40 };
+      case 0x14: return { key: 'o2Voltage', value: Math.round((A / 200) * 1000) / 1000 };
+      case 0x23: return { key: 'railPressure', value: Math.round((((A * 256) + B) * 0.01) * 10) / 10 };
+      case 0x2C: return { key: 'egr', value: Math.round((A * 100 / 255) * 10) / 10 };
+      case 0x33: return { key: 'baro', value: A };
+      case 0x42: return { key: 'voltage', value: Math.round((((A * 256) + B) / 1000) * 100) / 100 };
+      default: return null;
+    }
+  }
+
+  function isElmAdapterError(rawResponse) {
+    const s = String(rawResponse || '').replace(/[\r\n>]/g, ' ').trim();
+    if (!s) return true;
+    return /\b(NO DATA|UNABLE TO CONNECT|BUS INIT|CAN ERROR|STOPPED|BUFFER FULL|DATA ERROR|FB ERROR|ERROR)\b|^\?$/i.test(s);
+  }
+
+  /**
+   * Append '1' (expected response frame count) to standard 4-char Mode 01 PIDs (e.g. '010C' -> '010C1')
+   * so ELM327 returns immediately upon receiving 1 ECU frame instead of waiting for ATST timeout.
+   */
+  function formatFastElmCmd(cmd, expectOneFrame = true) {
+    const c = String(cmd || '').trim().toUpperCase();
+    if (!expectOneFrame) return c;
+    if (/^01[0-9A-F]{2}$/.test(c)) return `${c}1`;
+    return c;
+  }
+
+  /**
+   * Build ISO 15765 CAN multi-PID request (e.g. ['010C', '0111', '010E'] -> '010C110E1').
+   */
+  function buildMultiPidCmd(pidCmds, expectOneFrame = true) {
+    const list = (Array.isArray(pidCmds) ? pidCmds : [])
+      .map((c) => String(c || '').trim().toUpperCase())
+      .filter((c) => /^01[0-9A-F]{2}$/.test(c))
+      .slice(0, 6);
+    if (!list.length) return '';
+    return `01${list.map((c) => c.slice(2, 4)).join('')}${expectOneFrame ? '1' : ''}`;
+  }
+
+  /**
+   * Parse OBD-II supported PID bitmask response from '0100' (base 0x00) or '0120' (base 0x20).
+   * Returns a Set of supported '01XX' uppercase PID command strings (or null if invalid/NO DATA).
+   */
+  function parseSupportedPidBitmap(rawResponse, basePid = 0x00) {
+    const bytes = extractHexBytes(rawResponse);
+    if (!bytes || bytes.length < 6) return null;
+    let idx = -1;
+    for (let i = 0; i <= bytes.length - 6; i++) {
+      if (bytes[i] === 0x41 && bytes[i + 1] === (basePid & 0xFF)) {
+        idx = i;
+        break;
+      }
+    }
+    if (idx === -1) return null;
+    const supported = new Set();
+    for (let byteOffset = 0; byteOffset < 4; byteOffset++) {
+      const b = bytes[idx + 2 + byteOffset];
+      for (let bit = 0; bit < 8; bit++) {
+        if (b & (0x80 >> bit)) {
+          const pidNum = basePid + byteOffset * 8 + bit + 1;
+          supported.add(`01${pidNum.toString(16).toUpperCase().padStart(2, '0')}`);
+        }
+      }
+    }
+    return supported;
+  }
+
+  /**
+   * Decode a CAN ISO 15765 multi-PID Mode 01 response (e.g. 41 0C 0F A0 11 40 0E 88).
+   * Handles optional ISO-TP multi-frame line prefixes (0: / 1: / 00A) automatically.
+   */
+  function decodeMultiPidResponse(rawResponse, expectedPidCmds = []) {
+    if (isElmAdapterError(rawResponse)) return null;
+    // Strip ISO-TP frame headers like "00A", "0:", "1:", "2:" if present
+    const lines = String(rawResponse || '')
+      .replace(/\r/g, '\n')
+      .split('\n')
+      .map((l) => l.replace(/>/g, '').trim())
+      .filter((l) => l && !/^SEARCHING/i.test(l));
+    const cleanedHex = lines
+      .map((l) => l.replace(/^[0-9A-Fa-f]:\s*/, '').replace(/[^0-9A-Fa-f]/g, ''))
+      .filter((h) => h.length >= 4 && !(h.length === 3 && /^0[0-9A-Fa-f]{2}$/.test(h)))
+      .join('');
+    const bytes = extractHexBytes(cleanedHex);
+    if (!bytes || bytes.length < 3) return null;
+
+    let pos = -1;
+    for (let i = 0; i < bytes.length - 2; i++) {
+      if (bytes[i] === 0x41) {
+        pos = i + 1;
+        break;
+      }
+    }
+    if (pos === -1) return null;
+
+    const allowed = new Set(
+      (Array.isArray(expectedPidCmds) ? expectedPidCmds : [])
+        .map((c) => parseInt(String(c || '').slice(2, 4), 16))
+        .filter((n) => Number.isFinite(n))
+    );
+    const out = {};
+    let decodedCount = 0;
+    while (pos < bytes.length) {
+      const pidByte = bytes[pos];
+      const len = PID_DATA_BYTES[pidByte];
+      if (!len || (allowed.size && !allowed.has(pidByte))) break;
+      if (pos + 1 + len > bytes.length) break;
+      const A = bytes[pos + 1];
+      const B = len >= 2 ? bytes[pos + 2] : 0;
+      const dec = decodeSinglePidBytes(pidByte, A, B);
+      if (dec) {
+        out[dec.key] = dec.value;
+        decodedCount += 1;
+      }
+      pos += 1 + len;
+    }
+    return decodedCount > 0 ? { data: out, count: decodedCount } : null;
   }
 
   function computeBoostPsi(mapKpa, baroKpa) {
@@ -975,14 +1170,25 @@
 
   return {
     ELM_INIT_COMMANDS,
+    ELM_TURBO_INIT_COMMANDS,
     POLL_PIDS,
     MOTORCYCLE_POLL_PIDS,
+    MOTO_FAST_PIDS,
+    MOTO_RACE_PIDS,
+    MOTO_SLOW_PIDS,
     HONDA_KLINE_INIT_COMMANDS,
+    HONDA_KLINE_TURBO_INIT_COMMANDS,
+    HONDA_KLINE_ELM_WAKEUP_COMMANDS,
     HONDA_KLINE_POLL_CMD,
     HONDA_KLINE_FRAMES,
     hondaChecksum,
     extractHexBytes,
+    isElmAdapterError,
+    formatFastElmCmd,
+    buildMultiPidCmd,
+    parseSupportedPidBitmap,
     decodePidResponse,
+    decodeMultiPidResponse,
     computeBoostPsi,
     computeInjectorDutyCycle,
     classifyO2Mixture,

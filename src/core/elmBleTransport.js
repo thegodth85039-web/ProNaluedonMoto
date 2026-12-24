@@ -212,6 +212,7 @@
       this.deviceName = '';
       this.gatt = null;
       this._rxBuffer = '';
+      this._rxWaiter = null;
       this._cmdQueue = Promise.resolve();
       this._nativeNotifListener = null;
       this._nativeDiscListener = null;
@@ -316,7 +317,14 @@
         const notifKey = `notification|${targetId}|${gatt.serviceUuid}|${gatt.notifyUuid}`;
         this._nativeNotifListener = await plugin.addListener(notifKey, (ev) => {
           const text = bleHexToAscii(ev && ev.value);
-          if (text) this._rxBuffer += text;
+          if (text) {
+            this._rxBuffer += text;
+            if (this._rxWaiter && this._rxBuffer.includes('>')) {
+              const w = this._rxWaiter;
+              this._rxWaiter = null;
+              w();
+            }
+          }
         });
         await plugin.startNotifications({
           deviceId: targetId,
@@ -391,7 +399,14 @@
         this._webNotifHandler = (ev) => {
           const val = ev && ev.target && ev.target.value;
           const text = bleHexToAscii(val);
-          if (text) this._rxBuffer += text;
+          if (text) {
+            this._rxBuffer += text;
+            if (this._rxWaiter && this._rxBuffer.includes('>')) {
+              const w = this._rxWaiter;
+              this._rxWaiter = null;
+              w();
+            }
+          }
         };
         notifyChObj.addEventListener('characteristicvaluechanged', this._webNotifHandler);
 
@@ -475,11 +490,21 @@
         return 'ERROR: BLE NOT READY';
       }
 
-      const start = Date.now();
-      const limit = Math.max(300, Number(timeoutMs) || 1500);
-      while (Date.now() - start < limit) {
-        if (this._rxBuffer.includes('>')) break;
-        await new Promise((r) => setTimeout(r, 20));
+      const limit = Math.max(150, Number(timeoutMs) || 1200);
+      if (!this._rxBuffer.includes('>')) {
+        await new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            if (this._rxWaiter === finish) this._rxWaiter = null;
+            resolve();
+          };
+          const timer = setTimeout(finish, limit);
+          this._rxWaiter = finish;
+          if (this._rxBuffer.includes('>')) finish();
+        });
       }
       return this._rxBuffer;
     }

@@ -24,7 +24,7 @@ contextBridge.exposeInMainWorld('ecuAPI', {
   setPreferredSerialPort: (comName) => ipcRenderer.invoke('serial:setPreferredPort', comName),
 
   elmWifiConnect: (opts) => ipcRenderer.invoke('elmWifi:connect', opts),
-  elmWifiCommand: (cmd) => ipcRenderer.invoke('elmWifi:command', cmd),
+  elmWifiCommand: (cmd, timeoutMs) => ipcRenderer.invoke('elmWifi:command', cmd, timeoutMs),
   elmWifiDisconnect: () => ipcRenderer.invoke('elmWifi:disconnect'),
 
   j2534Discover: () => ipcRenderer.invoke('j2534:discover'),

@@ -272,6 +272,14 @@
     pollLogBudget: 0,
     j2534Info: null,
     pollingBusy: false,
+    elmSpeedMode: 'turbo', // 'turbo' | 'race' | 'standard'
+    elmSupportedPids: null,
+    elmIsCan: false,
+    elmMultiPidOk: false,
+    elmPollRound: 0,
+    elmSlowCursor: 0,
+    elmEmptyRounds: 0,
+    elmNoEcuWarned: false,
 
     // Alerts (Motorcycle defaults)
     alertsEnabledSound: true,
@@ -2267,22 +2275,107 @@
     return copy;
   }
 
-  async function sendRealObdCommand(cmd) {
+  async function sendRealObdCommand(cmd, timeoutMs = 1000) {
     if (state.connMode === 'elm-serial') {
-      return sendElmSerialCommand(cmd);
+      return sendElmSerialCommand(cmd, timeoutMs);
     }
     if (state.connMode === 'elm-wifi') {
-      const r = await window.ecuAPI.elmWifiCommand(cmd);
+      const r = await window.ecuAPI.elmWifiCommand(cmd, timeoutMs);
       return r.ok ? r.response : `ERROR: ${r.error || 'NO RESPONSE'}`;
     }
     if (state.connMode === 'elm-ble' && elmBleInstance) {
-      return elmBleInstance.sendCommand(cmd);
+      return elmBleInstance.sendCommand(cmd, timeoutMs);
     }
     if (state.connMode === 'j2534') {
       const r = await window.ecuAPI.j2534ObdRequest(cmd);
       return r.ok ? r.response : (r.error || 'NO DATA');
     }
     return '';
+  }
+
+  function setElmWifiDiagNote(text, tone = '') {
+    const el = $('elmWifiDiagNote');
+    if (!el) return;
+    el.textContent = text;
+    el.style.color = tone === 'ok' ? 'var(--ok)' : (tone === 'warn' ? 'var(--amber)' : (tone === 'err' ? 'var(--bad)' : ''));
+  }
+
+  async function probeElmAdapterCapabilities({ isHondaKline = false } = {}) {
+    state.elmSupportedPids = null;
+    state.elmIsCan = false;
+    state.elmMultiPidOk = false;
+    state.elmPollRound = 0;
+    state.elmSlowCursor = 0;
+    state.elmEmptyRounds = 0;
+    state.elmNoEcuWarned = false;
+
+    const ati = (await sendRealObdCommand('ATI', 1200)).replace(/[\r\n>]/g, ' ').trim();
+    const atdp = (await sendRealObdCommand('ATDP', 1000)).replace(/[\r\n>]/g, ' ').trim();
+    state.elmIsCan = /CAN|15765/i.test(atdp);
+
+    if (isHondaKline) {
+      // Send Honda K-Line wakeup & init frames before polling Table 11
+      const wakeCmds = Obd.HONDA_KLINE_ELM_WAKEUP_COMMANDS || ['FE 04 72 8C', '72 05 00 F0 99'];
+      for (const wk of wakeCmds) {
+        await sendRealObdCommand(wk, 700);
+      }
+      const probeK = await sendRealObdCommand(Obd.HONDA_KLINE_POLL_CMD, 900);
+      const parsedK = Obd.decodeHondaKlineTable11(probeK);
+      if (parsedK) {
+        setElmWifiDiagNote(`✅ ${ati || 'ELM327'} • Honda 4-Pin K-Line ตอบกลับปกติ (โหมด Turbo Continuous)`, 'ok');
+      } else {
+        const isV21 = /v2\.1/i.test(ati);
+        const msg = isV21
+          ? `⚠️ ชิป ${ati} (โคลน v2.1) มักไม่รองรับ Honda 4-Pin K-Line (ATIB10/71 11) — แนะนำใช้สาย FTDI/KKL สำหรับ 4 พิน หรือเสียบปลั๊ก 6 พิน Euro 5 แทน`
+          : `⚠️ Honda 4-Pin K-Line ไม่ตอบกลับ (${String(probeK || 'NO DATA').replace(/[\r\n>]+/g, ' ').trim()}) — ตรวจสวิตช์กุญแจ ON หรือสลับโปรโตคอลเป็น Euro 5 (6 พิน)`;
+        setElmWifiDiagNote(msg, 'warn');
+        showToast(msg, 'err');
+      }
+      return;
+    }
+
+    // Probe supported OBD-II Mode 01 PIDs (0100 & 0120) so unsupported PIDs are skipped automatically
+    const raw00 = await sendRealObdCommand('01001', 1600);
+    let sup = Obd.parseSupportedPidBitmap(raw00, 0x00);
+    if (!sup) {
+      // Retry once without trailing '1' in case adapter doesn't support expected-frame suffix during initial search
+      const raw00b = await sendRealObdCommand('0100', 1800);
+      sup = Obd.parseSupportedPidBitmap(raw00b, 0x00);
+    }
+
+    if (sup && sup.size > 0) {
+      if (sup.has('0120')) {
+        const raw20 = await sendRealObdCommand('01201', 900);
+        const sup20 = Obd.parseSupportedPidBitmap(raw20, 0x20);
+        if (sup20) sup20.forEach((p) => sup.add(p));
+      }
+      state.elmSupportedPids = sup;
+
+      // Re-read active protocol now that 0100 completed protocol auto-search
+      const atdpNow = (await sendRealObdCommand('ATDP', 800)).replace(/[\r\n>]/g, ' ').trim();
+      if (/CAN|15765/i.test(atdpNow)) state.elmIsCan = true;
+
+      // Test CAN Multi-PID batching once (up to 4 fast PIDs in a single CAN frame!)
+      const fastPool = (Obd.MOTO_RACE_PIDS || Obd.MOTO_FAST_PIDS || [])
+        .map((p) => p.cmd)
+        .filter((c) => sup.has(c));
+      if (state.elmIsCan && fastPool.length >= 2) {
+        const batchCmd = Obd.buildMultiPidCmd(fastPool.slice(0, 4), true);
+        const batchRaw = await sendRealObdCommand(batchCmd, 700);
+        const batchDec = Obd.decodeMultiPidResponse(batchRaw, fastPool.slice(0, 4));
+        if (batchDec && batchDec.count >= 2) {
+          state.elmMultiPidOk = true;
+        }
+      }
+
+      const modeTag = state.elmMultiPidOk ? 'CAN Multi-PID (เร็วสูงสุด)' : (state.elmIsCan ? 'CAN Fast-1' : 'OBD-II Fast-1');
+      setElmWifiDiagNote(`✅ ${ati || 'ELM327'} • ${atdpNow || atdp || 'OBD-II'} • รองรับ ${sup.size} PIDs • ${modeTag}`, 'ok');
+    } else {
+      setElmWifiDiagNote(
+        `⚠️ ${ati || 'ELM327'} เชื่อมต่อ Wi-Fi แล้ว แต่กล่องรถไม่ตอบ OBD-II (0100 = NO DATA) — ตรวจสวิตช์กุญแจ ON หรือถ้าเป็นรถปลั๊ก 4 พิน ให้เลือกโปรโตคอล Honda 4-Pin K-Line`,
+        'warn'
+      );
+    }
   }
 
   async function readRealVehicleIdentity() {
@@ -2425,6 +2518,14 @@
         autoReconnectTimer = null;
       }
     }
+    stopHardwarePollLoop();
+    state.elmSupportedPids = null;
+    state.elmIsCan = false;
+    state.elmMultiPidOk = false;
+    state.elmPollRound = 0;
+    state.elmSlowCursor = 0;
+    state.elmEmptyRounds = 0;
+    state.elmNoEcuWarned = false;
     if (window.ecuAPI && typeof window.ecuAPI.ftdiLiveStop === 'function') {
       try { await window.ecuAPI.ftdiLiveStop(); } catch (_) {}
     }
@@ -2909,15 +3010,22 @@
         deviceId: selectedId,
         name: pickedDev ? pickedDev.name : ''
       });
-      const initSeq = isHondaKline ? Obd.HONDA_KLINE_INIT_COMMANDS : Obd.ELM_INIT_COMMANDS;
+      if ($('elmSpeedModeSelect')) {
+        state.elmSpeedMode = $('elmSpeedModeSelect').value || 'turbo';
+      }
+      const initSeq = isHondaKline
+        ? (Obd.HONDA_KLINE_TURBO_INIT_COMMANDS || Obd.HONDA_KLINE_INIT_COMMANDS)
+        : (Obd.ELM_TURBO_INIT_COMMANDS || Obd.ELM_INIT_COMMANDS);
       for (const initCmd of initSeq) {
-        await elmBleInstance.sendCommand(initCmd, 1500);
+        await elmBleInstance.sendCommand(initCmd, initCmd === 'ATZ' ? 2200 : 800);
       }
       const label = isHondaKline ? 'Honda K-Line BLE' : 'ELM327 BLE';
       setConnStatus('elm-ble', `${label} (${res.deviceName})`, 'live');
       updateBleButtonsUI(true, `เชื่อมต่ออยู่: ${res.deviceName} • โปรไฟล์ ${res.profileName || 'BLE UART'}`);
-      showToast(`เชื่อมต่อ ${res.deviceName} สำเร็จ — กำลังอ่านข้อมูล ECU...`);
+      showToast(`เชื่อมต่อ ${res.deviceName} สำเร็จ — กำลังสแกน PID และเปิดโหมด Turbo...`);
+      await probeElmAdapterCapabilities({ isHondaKline });
       await readRealVehicleIdentity();
+      kickHardwarePollLoop();
     } catch (err) {
       showToast(`เชื่อมต่อ ELM327 BLE ไม่สำเร็จ: ${err.message}`, 'err');
       await disconnectHardware(true);
@@ -2929,23 +3037,32 @@
   async function connectElmWifi() {
     await disconnectHardware(false);
     state.obdProtocol = $('obdProtocolSelect') ? $('obdProtocolSelect').value : 'obd2-auto';
+    if ($('elmSpeedModeSelect')) {
+      state.elmSpeedMode = $('elmSpeedModeSelect').value || 'turbo';
+    }
     const isHondaKline = state.obdProtocol === 'honda-kline';
     const host = $('wifiHostInput').value.trim() || '192.168.0.10';
     const port = Number($('wifiPortInput').value) || 35000;
+    setElmWifiDiagNote(`กำลังเชื่อมต่อ ELM327 Wi-Fi (${host}:${port})...`);
     const res = await window.ecuAPI.elmWifiConnect({ host, port });
     if (!res.ok) {
+      setElmWifiDiagNote(`❌ ${res.error}`, 'err');
       showToast(res.error, 'err');
       await disconnectHardware(true);
       return;
     }
-    const initSeq = isHondaKline ? Obd.HONDA_KLINE_INIT_COMMANDS : Obd.ELM_INIT_COMMANDS;
+    const initSeq = isHondaKline
+      ? (Obd.HONDA_KLINE_TURBO_INIT_COMMANDS || Obd.HONDA_KLINE_INIT_COMMANDS)
+      : (Obd.ELM_TURBO_INIT_COMMANDS || Obd.ELM_INIT_COMMANDS);
     for (const initCmd of initSeq) {
-      await window.ecuAPI.elmWifiCommand(initCmd);
+      await window.ecuAPI.elmWifiCommand(initCmd, initCmd === 'ATZ' ? 2200 : 800);
     }
     const label = isHondaKline ? 'Honda K-Line Wi-Fi' : 'ELM327 Euro 5 Wi-Fi';
     setConnStatus('elm-wifi', `${label} (${host}:${port})`, 'live');
-    showToast(`${res.message} — กำลังอ่านข้อมูล...`);
+    showToast(`${res.message} — กำลังสแกน PID และเปิดโหมด Turbo...`);
+    await probeElmAdapterCapabilities({ isHondaKline });
     await readRealVehicleIdentity();
+    kickHardwarePollLoop();
   }
 
   async function refreshComPorts() {
@@ -3033,7 +3150,186 @@
     `).join('');
   }
 
-  // ---------- Real Polling Loop (No fake fallback) ----------
+  // ---------- Real Polling Loop (Continuous Turbo Loop — No 4Hz Cap, No Fake Fallback) ----------
+  let hwPollTimer = null;
+
+  function stopHardwarePollLoop() {
+    if (hwPollTimer) {
+      clearTimeout(hwPollTimer);
+      hwPollTimer = null;
+    }
+  }
+
+  function kickHardwarePollLoop() {
+    stopHardwarePollLoop();
+    if (state.connMode === 'elm-serial' || state.connMode === 'elm-wifi' || state.connMode === 'elm-ble' || state.connMode === 'j2534') {
+      hwPollTimer = setTimeout(runHardwarePollLoop, 4);
+    }
+  }
+
+  async function runHardwarePollLoop() {
+    hwPollTimer = null;
+    if (state.connMode !== 'elm-serial' && state.connMode !== 'elm-wifi' && state.connMode !== 'elm-ble' && state.connMode !== 'j2534') {
+      return;
+    }
+    if (state.liveRunning && !state.exclusiveSerialBusy) {
+      await pollHardwareOnce();
+    }
+    if (state.connMode === 'elm-serial' || state.connMode === 'elm-wifi' || state.connMode === 'elm-ble' || state.connMode === 'j2534') {
+      const gapMs = state.liveRunning && !state.exclusiveSerialBusy ? 4 : 150;
+      hwPollTimer = setTimeout(runHardwarePollLoop, gapMs);
+    }
+  }
+
+  async function pollHardwareOnce() {
+    if (state.pollingBusy || !state.liveRunning || state.exclusiveSerialBusy) return;
+    if (state.connMode !== 'elm-serial' && state.connMode !== 'elm-wifi' && state.connMode !== 'elm-ble' && state.connMode !== 'j2534') return;
+
+    state.pollingBusy = true;
+    const logRound = state.pollLogBudget > 0;
+    if (logRound) state.pollLogBudget -= 1;
+    try {
+      const sample = Object.assign({ timestamp: Date.now() }, state.telemetry);
+      let ecuDecodedCount = 0;
+      let adapterOnlyVoltage = null;
+
+      if (state.connMode === 'elm-serial' && state.serialMode === 'honda-kline-raw') {
+        const tblKey = state.hondaActiveTable || 'TABLE_11';
+        const rxBytes = await sendRawBytesAndRead(Obd.HONDA_KLINE_FRAMES[tblKey], 260, tblKey, logRound);
+        const klineData = Obd.decodeHondaKlineTable11(rxBytes);
+        if (klineData) {
+          Object.assign(sample, klineData);
+          ecuDecodedCount += Object.keys(klineData).length;
+        }
+      } else if ((state.connMode === 'elm-serial' || state.connMode === 'elm-wifi' || state.connMode === 'elm-ble') && state.obdProtocol === 'honda-kline') {
+        const rawK = state.connMode === 'elm-serial'
+          ? await sendElmSerialCommand(Obd.HONDA_KLINE_POLL_CMD, 900, logRound)
+          : await sendRealObdCommand(Obd.HONDA_KLINE_POLL_CMD, 600);
+        const klineData = Obd.decodeHondaKlineTable11(rawK);
+        if (klineData) {
+          Object.assign(sample, klineData);
+          ecuDecodedCount += Object.keys(klineData).length;
+        }
+      } else {
+        const isElm = state.connMode === 'elm-wifi' || state.connMode === 'elm-serial' || state.connMode === 'elm-ble';
+        const speedMode = isElm ? (state.elmSpeedMode || 'turbo') : 'standard';
+        const sup = state.elmSupportedPids;
+        const filterSup = (list) => {
+          if (!sup || !sup.size) return list;
+          const filtered = list.filter((p) => p.cmd === 'ATRV' || sup.has(p.cmd));
+          return filtered.length ? filtered : list;
+        };
+
+        const fastBase = speedMode === 'race'
+          ? (Obd.MOTO_RACE_PIDS || Obd.MOTO_FAST_PIDS || Obd.MOTORCYCLE_POLL_PIDS)
+          : (speedMode === 'turbo' ? (Obd.MOTO_FAST_PIDS || Obd.MOTORCYCLE_POLL_PIDS) : Obd.MOTORCYCLE_POLL_PIDS);
+        const fastList = filterSup(fastBase);
+
+        const round = state.elmPollRound++;
+        let usedMultiPid = false;
+
+        // Fast path: CAN Multi-PID batch (up to 4 fast PIDs in 1 request!)
+        if (isElm && speedMode !== 'standard' && state.elmMultiPidOk && fastList.length >= 2) {
+          const fastCmds = fastList.filter((p) => p.cmd !== 'ATRV').map((p) => p.cmd);
+          for (let i = 0; i < fastCmds.length; i += 4) {
+            const chunk = fastCmds.slice(i, i + 4);
+            const batchCmd = Obd.buildMultiPidCmd(chunk, true);
+            const rawBatch = state.connMode === 'elm-serial'
+              ? await sendElmSerialCommand(batchCmd, 550, logRound)
+              : await sendRealObdCommand(batchCmd, 450);
+            const decBatch = Obd.decodeMultiPidResponse(rawBatch, chunk);
+            if (decBatch && decBatch.count > 0) {
+              Object.assign(sample, decBatch.data);
+              ecuDecodedCount += decBatch.count;
+              usedMultiPid = true;
+            } else {
+              // Adapter/ECU stopped accepting multi-PID -> fall back cleanly to single fast PIDs
+              state.elmMultiPidOk = false;
+              usedMultiPid = false;
+              break;
+            }
+          }
+        }
+
+        if (!usedMultiPid) {
+          for (const p of fastList) {
+            const baseCmd = (state.connMode === 'j2534' && p.cmd === 'ATRV') ? '0142' : p.cmd;
+            const txCmd = (isElm && speedMode !== 'standard') ? Obd.formatFastElmCmd(baseCmd, true) : baseCmd;
+            const raw = state.connMode === 'elm-serial'
+              ? await sendElmSerialCommand(txCmd, 550, logRound)
+              : await sendRealObdCommand(txCmd, 450);
+            const decoded = Obd.decodePidResponse(baseCmd, raw);
+            if (decoded) {
+              if (baseCmd === 'ATRV') {
+                adapterOnlyVoltage = decoded.value;
+              } else {
+                sample[decoded.key] = decoded.value;
+                ecuDecodedCount += 1;
+              }
+            }
+          }
+        }
+
+        // Slow sensors: poll 1 slow PID every 8 fast cycles in Turbo (or battery voltage every 20 cycles in Race)
+        if (isElm && speedMode === 'turbo' && (round === 0 || round % 8 === 0)) {
+          const slowList = filterSup(Obd.MOTO_SLOW_PIDS || []);
+          if (slowList.length) {
+            const sp = slowList[state.elmSlowCursor % slowList.length];
+            state.elmSlowCursor += 1;
+            const txSlow = Obd.formatFastElmCmd(sp.cmd, true);
+            const rawSlow = state.connMode === 'elm-serial'
+              ? await sendElmSerialCommand(txSlow, 550, logRound)
+              : await sendRealObdCommand(txSlow, 450);
+            const decSlow = Obd.decodePidResponse(sp.cmd, rawSlow);
+            if (decSlow) {
+              if (sp.cmd === 'ATRV') {
+                adapterOnlyVoltage = decSlow.value;
+              } else {
+                sample[decSlow.key] = decSlow.value;
+                ecuDecodedCount += 1;
+              }
+            }
+          }
+        } else if (isElm && speedMode === 'race' && (round === 0 || round % 20 === 0)) {
+          const rawV = await sendRealObdCommand('ATRV', 350);
+          const decV = Obd.decodePidResponse('ATRV', rawV);
+          if (decV) adapterOnlyVoltage = decV.value;
+        }
+      }
+
+      if (adapterOnlyVoltage !== null) {
+        sample.voltage = adapterOnlyVoltage;
+      }
+
+      if (ecuDecodedCount > 0) {
+        state.elmEmptyRounds = 0;
+        applyTelemetrySample(sample);
+      } else {
+        // Never fake live ECU Hz when only ATRV (adapter battery voltage) answered!
+        if (adapterOnlyVoltage !== null) {
+          state.telemetry.voltage = adapterOnlyVoltage;
+          if (typeof updateSparkTile === 'function') updateSparkTile('voltage', adapterOnlyVoltage);
+        }
+        state.elmEmptyRounds += 1;
+        if (state.elmEmptyRounds === 5 && !state.elmNoEcuWarned) {
+          state.elmNoEcuWarned = true;
+          const warnMsg = 'กล่อง ECU ไม่ส่งข้อมูล (0 Hz — ได้เฉพาะไฟแบตจากตัว ELM327) กรุณาตรวจสวิตช์กุญแจ ON หรือเช็กโปรโตคอล 4 พิน / 6 พิน';
+          setElmWifiDiagNote(`⚠️ ${warnMsg}`, 'warn');
+          showToast(warnMsg, 'err');
+        }
+      }
+    } catch (err) {
+      appendSerialLog(`ERR Poll: ${err.message}`);
+      if (state.connMode === 'elm-serial' && /lost|disconnect|closed|framing|break|device/i.test(String(err.message || ''))) {
+        handleUnexpectedSerialDrop(err.message);
+      } else {
+        showToast(`การอ่านค่าจากสายจูนขัดข้อง: ${err.message}`, 'err');
+      }
+    } finally {
+      state.pollingBusy = false;
+    }
+  }
+
   async function telemetryTick() {
     if (!state.liveRunning || state.connMode === 'disconnected' || state.exclusiveSerialBusy) return;
 
@@ -3047,58 +3343,9 @@
       return;
     }
 
-    if ((state.connMode === 'elm-serial' || state.connMode === 'elm-wifi' || state.connMode === 'elm-ble' || state.connMode === 'j2534') && !state.pollingBusy) {
-      state.pollingBusy = true;
-      const logRound = state.pollLogBudget > 0;
-      if (logRound) state.pollLogBudget -= 1;
-      try {
-        const sample = Object.assign({ timestamp: Date.now() }, state.telemetry);
-        let decodedCount = 0;
-
-        if (state.connMode === 'elm-serial' && state.serialMode === 'honda-kline-raw') {
-          const tblKey = state.hondaActiveTable || 'TABLE_11';
-          const rxBytes = await sendRawBytesAndRead(Obd.HONDA_KLINE_FRAMES[tblKey], 260, tblKey, logRound);
-          const klineData = Obd.decodeHondaKlineTable11(rxBytes);
-          if (klineData) {
-            Object.assign(sample, klineData);
-            decodedCount += Object.keys(klineData).length;
-          }
-        } else if ((state.connMode === 'elm-serial' || state.connMode === 'elm-wifi' || state.connMode === 'elm-ble') && state.obdProtocol === 'honda-kline') {
-          const rawK = state.connMode === 'elm-serial'
-            ? await sendElmSerialCommand(Obd.HONDA_KLINE_POLL_CMD, 1200, logRound)
-            : await sendRealObdCommand(Obd.HONDA_KLINE_POLL_CMD);
-          const klineData = Obd.decodeHondaKlineTable11(rawK);
-          if (klineData) {
-            Object.assign(sample, klineData);
-            decodedCount += Object.keys(klineData).length;
-          }
-        } else {
-          for (const p of Obd.MOTORCYCLE_POLL_PIDS) {
-            const cmd = (state.connMode === 'j2534' && p.cmd === 'ATRV') ? '0142' : p.cmd;
-            const raw = state.connMode === 'elm-serial'
-              ? await sendElmSerialCommand(cmd, 900, logRound)
-              : await sendRealObdCommand(cmd);
-            const decoded = Obd.decodePidResponse(cmd, raw);
-            if (decoded) {
-              sample[decoded.key] = decoded.value;
-              decodedCount += 1;
-            }
-          }
-        }
-
-        if (decodedCount > 0) {
-          applyTelemetrySample(sample);
-        }
-      } catch (err) {
-        appendSerialLog(`ERR Poll: ${err.message}`);
-        if (state.connMode === 'elm-serial' && /lost|disconnect|closed|framing|break|device/i.test(String(err.message || ''))) {
-          handleUnexpectedSerialDrop(err.message);
-        } else {
-          showToast(`การอ่านค่าจากสายจูนขัดข้อง: ${err.message}`, 'err');
-        }
-      } finally {
-        state.pollingBusy = false;
-      }
+    // Ensure continuous hardware poll loop is running whenever a real transport is connected
+    if ((state.connMode === 'elm-serial' || state.connMode === 'elm-wifi' || state.connMode === 'elm-ble' || state.connMode === 'j2534') && !hwPollTimer && !state.pollingBusy) {
+      kickHardwarePollLoop();
     }
   }
 
@@ -3107,6 +3354,25 @@
     if ($('obdProtocolSelect')) {
       $('obdProtocolSelect').addEventListener('change', (e) => {
         state.obdProtocol = e.target.value;
+      });
+    }
+
+    if ($('elmSpeedModeSelect')) {
+      try {
+        const savedSpeed = localStorage.getItem('pronaluedon_elm_speed_mode');
+        if (savedSpeed && ['turbo', 'race', 'standard'].includes(savedSpeed)) {
+          state.elmSpeedMode = savedSpeed;
+          $('elmSpeedModeSelect').value = savedSpeed;
+        }
+      } catch (_) {}
+      $('elmSpeedModeSelect').addEventListener('change', (e) => {
+        state.elmSpeedMode = e.target.value || 'turbo';
+        state.elmPollRound = 0;
+        try { localStorage.setItem('pronaluedon_elm_speed_mode', state.elmSpeedMode); } catch (_) {}
+        const lbl = state.elmSpeedMode === 'race'
+          ? 'โหมดเร็วสุด (เฉพาะ RPM/TPS/ไฟ/O2)'
+          : (state.elmSpeedMode === 'turbo' ? 'โหมด Turbo อัตโนมัติ' : 'โหมดมาตรฐานครบทุกค่า');
+        showToast(`เปลี่ยนโหมด ELM327 เป็น: ${lbl}`);
       });
     }
 
@@ -5289,7 +5555,7 @@
       ecuStatus: isReal ? 'connected' : (isSim ? 'sim' : 'idle'),
       ecuModel: String(ecuModel || '').slice(0, 80),
       ecuPartCode: String(ecuPartCode || '').slice(0, 40),
-      appVersion: (window.ReleaseConfig && window.ReleaseConfig.APP_VERSION) || '1.6.1'
+      appVersion: (window.ReleaseConfig && window.ReleaseConfig.APP_VERSION) || '1.6.2'
     };
   }
 

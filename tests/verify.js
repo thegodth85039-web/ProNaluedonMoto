@@ -814,8 +814,8 @@ async function runTests() {
   }
 
   console.log('13. Testing ReleaseConfig & In-App Auto-Updater dev-mode safety...');
-  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.6.1');
-  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.6.1'), 'ProNaluedon-Moto-Setup-1.6.1.exe');
+  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.6.2');
+  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.6.2'), 'ProNaluedon-Moto-Setup-1.6.2.exe');
   assert.strictEqual(ReleaseConfig.isGithubConfigured('YOUR_GITHUB_USERNAME', 'ProNaluedon-Moto'), false);
   assert.strictEqual(ReleaseConfig.isGithubConfigured('somchai', 'ProNaluedon-Moto'), true);
   assert.strictEqual(
@@ -824,7 +824,7 @@ async function runTests() {
   );
   assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 5);
 
-  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.6.1' }, () => null);
+  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.6.2' }, () => null);
   assert.ok(AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404')).includes('latest.yml'));
   assert.ok(!AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404 Headers: { "server": "github" }')).includes('Headers:'));
   assert.strictEqual(mockDevState.phase, 'dev');
@@ -3009,6 +3009,55 @@ async function runTests() {
     assert.strictEqual(readOob.yAxis[1], 'ERR');
     assert.strictEqual(readOob.yAxis[2], 'ERR');
     assert.ok(readOob.axisErrors.length > 0);
+  }
+
+  // Suite 38: High-Hz ELM327 Wi-Fi Turbo Engine (TCP_NODELAY, Event-Driven RX, Supported PID Bitmap, CAN Multi-PID & Fast-1)
+  console.log('38. Testing High-Hz ELM327 Wi-Fi Turbo Engine (PID Bitmap, CAN Multi-PID, Fast-1 & TCP_NODELAY)...');
+  {
+    assert.ok(Array.isArray(Obd.ELM_TURBO_INIT_COMMANDS) && Obd.ELM_TURBO_INIT_COMMANDS.includes('ATAT2'));
+    assert.ok(Obd.ELM_TURBO_INIT_COMMANDS.includes('ATST10'));
+    assert.strictEqual(Obd.formatFastElmCmd('010C', true), '010C1');
+    assert.strictEqual(Obd.formatFastElmCmd('ATRV', true), 'ATRV');
+    assert.strictEqual(Obd.formatFastElmCmd('010C', false), '010C');
+    assert.strictEqual(Obd.buildMultiPidCmd(['010C', '0111', '010E', '0114'], true), '010C110E141');
+
+    // Supported PID bitmap (0100 -> 41 00 BE 1F A8 13 -> includes 010C, 010D, 0105, 0111, 010E, 010B, 010F, 0120)
+    const sup = Obd.parseSupportedPidBitmap('41 00 BE 1F A8 13\r>', 0x00);
+    assert.ok(sup instanceof Set);
+    assert.strictEqual(sup.has('010C'), true);
+    assert.strictEqual(sup.has('010D'), true);
+    assert.strictEqual(sup.has('0105'), true);
+    assert.strictEqual(sup.has('0111'), true);
+    assert.strictEqual(sup.has('0120'), true);
+    assert.strictEqual(sup.has('0102'), false);
+    assert.strictEqual(Obd.parseSupportedPidBitmap('NO DATA\r>', 0x00), null);
+
+    // CAN Multi-PID response decoding: RPM=1000 (0F A0), TPS=50.2% (80), Timing=16.0 deg (A0), O2=0.600V (78 FF)
+    const multi = Obd.decodeMultiPidResponse('00A\r0: 41 0C 0F A0 11 80\r1: 0E A0 14 78 FF\r>', ['010C', '0111', '010E', '0114']);
+    assert.ok(multi && multi.count === 4);
+    assert.strictEqual(multi.data.rpm, 1000);
+    assert.strictEqual(multi.data.throttle, 50.2);
+    assert.strictEqual(multi.data.timing, 16);
+    assert.strictEqual(multi.data.o2Voltage, 0.6);
+
+    assert.strictEqual(Obd.isElmAdapterError('NO DATA\r>'), true);
+    assert.strictEqual(Obd.isElmAdapterError('UNABLE TO CONNECT\r>'), true);
+    assert.strictEqual(Obd.isElmAdapterError('41 0C 0F A0\r>'), false);
+
+    // Verify main.js TCP_NODELAY + event-driven resolver (no 25ms setInterval polling) & UI speed selector
+    const mainSrc38 = fs.readFileSync(path.resolve(__dirname, '../main.js'), 'utf8');
+    const html38 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(mainSrc38.includes('socket.setNoDelay(true)'));
+    assert.ok(mainSrc38.includes('settleWifiPending'));
+    assert.ok(html38.includes('id="elmSpeedModeSelect"'));
+    assert.ok(html38.includes('id="elmWifiDiagNote"'));
+
+    // Verify iOS Native Swift Wi-Fi plugin + BLE transport zero-poll optimizations
+    const iosSwift38 = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/ElmWifiPlugin.swift'), 'utf8');
+    const bleSrc38 = fs.readFileSync(path.resolve(__dirname, '../src/core/elmBleTransport.js'), 'utf8');
+    assert.ok(iosSwift38.includes('tcpOptions.noDelay = true'));
+    assert.ok(iosSwift38.includes('call.getInt("timeoutMs")'));
+    assert.ok(bleSrc38.includes('this._rxWaiter'));
   }
 
   console.log('ALL TESTS PASSED!');

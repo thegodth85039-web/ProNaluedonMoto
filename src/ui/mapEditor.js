@@ -902,16 +902,16 @@
     }
 
     const corner = `${escapeHtml(tblDef.y_unit || 'Y')} \\ ${escapeHtml(tblDef.x_unit || 'X')}`;
-    let thead = `<thead><tr><th>${corner}</th>`;
+    let thead = `<thead><tr><th class="me-axis-corner" data-select-all="1" title="คลิกเพื่อเลือกทั้งตาราง">${corner}</th>`;
     for (let c = 0; c < tblDef.cols; c++) {
-      thead += `<th>${escapeHtml(tblData.xAxis[c] !== undefined ? tblData.xAxis[c] : c + 1)}</th>`;
+      thead += `<th class="me-axis-x" data-axis-col="${c}" title="คลิกเพื่อเลือกทั้งคอลัมน์นี้">${escapeHtml(tblData.xAxis[c] !== undefined ? tblData.xAxis[c] : c + 1)}</th>`;
     }
     thead += '</tr></thead>';
 
     let tbody = '<tbody>';
     for (let r = 0; r < tblDef.rows; r++) {
       const yLbl = tblData.yAxis[r] !== undefined ? tblData.yAxis[r] : r + 1;
-      tbody += `<tr><th>${escapeHtml(yLbl)}</th>`;
+      tbody += `<tr data-tr-r="${r}"><th class="me-axis-y" data-axis-row="${r}" title="คลิกเพื่อเลือกทั้งแถวนี้">${escapeHtml(yLbl)}</th>`;
       for (let c = 0; c < tblDef.cols; c++) {
         const key = `${r},${c}`;
         const cellErr = tblData.errors && tblData.errors[r] && tblData.errors[r][c];
@@ -951,15 +951,57 @@
         }
 
         const baseVal = Number(diffData.baseValues[r][c]);
-        const aiTip = aiMark ? ` | AI: ${aiMark.reason}` : '';
-        const title = `R${r + 1} C${c + 1} | เดิม: ${Number.isFinite(baseVal) ? baseVal.toFixed(dec) : '—'} | ปัจจุบัน: ${val.toFixed(dec)} | ต่าง: ${delta >= 0 ? '+' : ''}${delta.toFixed(dec)}${aiTip}`;
-        tbody += `<td class="${cls.join(' ')}" data-r="${r}" data-c="${c}" title="${escapeHtml(title)}" style="background:${css.bg}; color:${css.fg};">${escapeHtml(dispText)}</td>`;
+        const aiTip = aiMark ? ` | คำแนะนำ: ${aiMark.reason}` : '';
+        let title = `R${r + 1} C${c + 1} | เดิม: ${Number.isFinite(baseVal) ? baseVal.toFixed(dec) : '—'} | ปัจจุบัน: ${val.toFixed(dec)} | ต่าง: ${delta >= 0 ? '+' : ''}${delta.toFixed(dec)}${aiTip}`;
+        let cellStyle = `background:${css.bg}; color:${css.fg};`;
+
+        if (mode === 'afr' || mode === 'hits') {
+          const sess = meState.autotuneSession;
+          const afrCell = (sess && sess.tableId === tblDef.id && sess.cells) ? sess.cells[key] : null;
+          const targetAfr = (sess && Number.isFinite(Number(sess.targetAfr)))
+            ? Number(sess.targetAfr)
+            : (Number($('meAfrTargetBarInput') ? $('meAfrTargetBarInput').value : 13.2) || 13.2);
+          if (afrCell && afrCell.hits > 0 && Number.isFinite(Number(afrCell.avgAfr))) {
+            if (mode === 'afr') {
+              const avg = Number(afrCell.avgAfr);
+              const diffAfr = avg - targetAfr;
+              dispText = avg.toFixed(1);
+              if (diffAfr > 0.35) {
+                const intensity = Math.min(1, (diffAfr - 0.35) / 2.0);
+                cellStyle = `background:rgba(2, 132, 199, ${(0.28 + intensity * 0.55).toFixed(2)}); color:${isDark || intensity > 0.45 ? '#ffffff' : '#0c4a6e'};`;
+              } else if (diffAfr < -0.35) {
+                const intensity = Math.min(1, (-diffAfr - 0.35) / 2.0);
+                cellStyle = `background:rgba(220, 38, 38, ${(0.28 + intensity * 0.55).toFixed(2)}); color:${isDark || intensity > 0.45 ? '#ffffff' : '#7f1d1d'};`;
+              } else {
+                cellStyle = `background:rgba(16, 185, 129, ${isDark ? '0.42' : '0.32'}); color:${isDark ? '#ecfdf5' : '#064e3b'};`;
+              }
+            } else {
+              const h = afrCell.hits;
+              const hAlpha = Math.min(0.85, 0.2 + Math.log10(h + 1) * 0.45);
+              dispText = String(h);
+              cellStyle = `background:rgba(16, 185, 129, ${hAlpha.toFixed(2)}); color:${isDark || hAlpha > 0.48 ? '#ffffff' : '#064e3b'};`;
+            }
+            const sugTxt = Number.isFinite(Number(afrCell.suggestedPct))
+              ? `${afrCell.suggestedPct >= 0 ? '+' : ''}${Number(afrCell.suggestedPct).toFixed(1)}%`
+              : '0%';
+            title = `R${r + 1} C${c + 1} | AFR เฉลี่ย: ${Number(afrCell.avgAfr).toFixed(2)} (เป้า ${targetAfr.toFixed(1)}) | Hits: ${afrCell.hits} | แนะนำ: ${sugTxt} | ค่าตาราง: ${val.toFixed(dec)}`;
+          } else {
+            dispText = '—';
+            cellStyle = isDark
+              ? 'background:rgba(30, 41, 59, 0.45); color:#64748b;'
+              : 'background:rgba(241, 245, 249, 0.85); color:#94a3b8;';
+            title = `R${r + 1} C${c + 1} | ยังไม่มีข้อมูล AFR (กด "● เก็บ AFR" แล้ววิ่ง/เร่งเครื่องผ่านจุดนี้) | ค่าตาราง: ${val.toFixed(dec)}`;
+          }
+        }
+
+        tbody += `<td class="${cls.join(' ')}" data-r="${r}" data-c="${c}" title="${escapeHtml(title)}" style="${cellStyle}">${escapeHtml(dispText)}</td>`;
       }
       tbody += '</tr>';
     }
     tbody += '</tbody>';
 
     wrap.innerHTML = `<table class="heatmap-table is-compact">${thead}${tbody}</table>`;
+    meState.lastRendered2d = { def: tblDef, data: tblData, diff: diffData, dec };
     refreshSelectionStats(tblData);
   }
 
@@ -2653,18 +2695,75 @@
   function updateAutotuneButtonsUI() {
     const tBtn = $('meAutotuneToggleBtn');
     const aBtn = $('meApplyAutotuneBtn');
+    const recBtn = $('meAfrRecBtn');
+    const applyBarBtn = $('meAfrApplyBarBtn');
+    const csvBtn = $('meAfrExportCsvBtn');
+    const clearBtn = $('meAfrClearBtn');
+    const pill = $('meAfrSourcePill');
     const s = meState.autotuneSession;
     const isOn = Boolean(s && s.active);
+    const cellCount = s && s.cells ? Object.keys(s.cells).length : 0;
+    const sampleCount = s ? (s.totalSamples || 0) : 0;
+    const readyCells = s && s.cells ? Object.values(s.cells).filter((c) => c && c.hits >= 3).length : 0;
+
     if (tBtn) {
       tBtn.textContent = isOn ? 'หยุดเก็บ Autotune' : 'เริ่มเก็บ Autotune';
       tBtn.classList.toggle('danger', isOn);
     }
     if (aBtn) {
-      const cellCount = s ? Object.keys(s.cells).length : 0;
-      const sampleCount = s ? s.totalSamples : 0;
       aBtn.textContent = `ปรับกราฟอัตโนมัติ (${cellCount} จุด | ${sampleCount})`;
       aBtn.disabled = !s || cellCount === 0;
     }
+    if (recBtn) {
+      recBtn.textContent = isOn ? '⏹ หยุดเก็บ AFR' : '● เก็บ AFR';
+      recBtn.classList.toggle('is-rec', isOn);
+    }
+    if (applyBarBtn) {
+      applyBarBtn.disabled = !s || cellCount === 0;
+      applyBarBtn.textContent = readyCells > 0
+        ? `⚡ ปรับน้ำมันตาม AFR (${readyCells} ช่อง • ±5%)`
+        : '⚡ ปรับน้ำมันตาม AFR (±5%)';
+    }
+    if (csvBtn) csvBtn.disabled = !s || cellCount === 0;
+    if (clearBtn) clearBtn.disabled = !s || cellCount === 0;
+    if (pill) {
+      const wbSt = window.__PND_WIDEBAND_STATE__ || null;
+      const wbReady = Boolean(wbSt && wbSt.connected && wbSt.status === 'ready' && Number.isFinite(wbSt.afr));
+      const isWb = wbReady || meState.lastAfrSource === 'wideband';
+      const protoTag = wbSt && wbSt.connected && wbSt.protocol ? ` (${String(wbSt.protocol).toUpperCase()})` : '';
+      const srcLbl = isWb
+        ? `🎯 Wideband AFR แท้${protoTag}`
+        : (meState.lastAfrSource === 'narrowband' ? 'O2 เดิม (ประมาณ)' : (isOn ? 'กำลังรอสัญญาณ AFR/O2' : 'รอสัญญาณ'));
+      pill.textContent = `${srcLbl} • ${cellCount} ช่อง (${sampleCount} Hit)`;
+      pill.classList.toggle('is-wideband', isWb);
+    }
+  }
+
+  function syncWidebandQuickUi(wbSt) {
+    const btn = $('meWbQuickConnectBtn');
+    const livePill = $('meWbLivePill');
+    const st = wbSt || window.__PND_WIDEBAND_STATE__ || null;
+    const connected = Boolean(st && st.connected);
+    if (btn) {
+      btn.classList.toggle('is-connected', connected);
+      btn.textContent = connected
+        ? `🔌 ตัด Wideband (${String(st.protocol || 'WB').toUpperCase()})`
+        : '🎯 เชื่อม Wideband';
+    }
+    if (livePill) {
+      if (!connected) {
+        livePill.classList.add('hidden');
+        livePill.textContent = 'WB: —';
+      } else {
+        livePill.classList.remove('hidden');
+        if (st.status === 'ready' && Number.isFinite(st.afr)) {
+          livePill.textContent = `WB: ${st.afr.toFixed(2)} (λ${Number(st.lambda || 0).toFixed(3)})`;
+        } else {
+          livePill.textContent = `WB: ${st.statusText || 'รอสัญญาณ...'}`;
+        }
+      }
+    }
+    updateAutotuneButtonsUI();
   }
 
   function setLiveBar(id, pct) {
@@ -3530,9 +3629,119 @@
       });
     }
 
-    // 2D Heatmap table mouse selection & inline edit
+    // 2D Heatmap table mouse selection, Axis-Click Select, Crosshair, Live Hover Pill & Zoom
     const wrap = $('meTableWrap');
+    const ZOOM_STEPS = [0.7, 0.85, 1.0, 1.15, 1.3, 1.45];
+    let currentZoom = 1.0;
+
+    function applyTableZoom(z) {
+      const clamped = Math.max(0.6, Math.min(1.6, Math.round(z * 100) / 100));
+      currentZoom = clamped;
+      if (wrap) wrap.style.setProperty('--me-tbl-zoom', String(clamped));
+      if ($('meZoomLabel')) $('meZoomLabel').textContent = `${Math.round(clamped * 100)}%`;
+    }
+
+    if ($('meZoomOutBtn')) {
+      $('meZoomOutBtn').addEventListener('click', () => {
+        const lower = ZOOM_STEPS.slice().reverse().find((s) => s < currentZoom - 0.02);
+        applyTableZoom(lower !== undefined ? lower : ZOOM_STEPS[0]);
+      });
+    }
+    if ($('meZoomInBtn')) {
+      $('meZoomInBtn').addEventListener('click', () => {
+        const higher = ZOOM_STEPS.find((s) => s > currentZoom + 0.02);
+        applyTableZoom(higher !== undefined ? higher : ZOOM_STEPS[ZOOM_STEPS.length - 1]);
+      });
+    }
+    if ($('meZoomFitBtn')) {
+      $('meZoomFitBtn').addEventListener('click', () => {
+        const item = getActiveItem();
+        if (!wrap || !item || item.kind !== 'table') {
+          applyTableZoom(1.0);
+          return;
+        }
+        const availW = Math.max(300, wrap.clientWidth - 24);
+        const totalCols = Math.max(1, (item.cols || 1) + 1);
+        const idealZoom = availW / (totalCols * 50);
+        applyTableZoom(Math.max(0.65, Math.min(1.25, idealZoom)));
+      });
+    }
+
     if (wrap) {
+      let lastCrossEls = [];
+      let lastCrossKey = '';
+
+      const clearCrosshair = () => {
+        for (let i = 0; i < lastCrossEls.length; i++) {
+          lastCrossEls[i].classList.remove('me-row-hover', 'me-col-hover', 'me-cross-head', 'me-cross-active');
+        }
+        lastCrossEls = [];
+        lastCrossKey = '';
+      };
+
+      const updateHoverInspector = (r, c) => {
+        const pill = $('meHoverCellPill');
+        if (!pill) return;
+        const snap = meState.lastRendered2d;
+        if (!snap || !snap.def || !snap.data) {
+          pill.textContent = '📍 ชี้ช่องเพื่อดูพิกัด';
+          pill.classList.remove('is-changed');
+          return;
+        }
+        const yUnit = snap.def.y_unit || 'Y';
+        const xUnit = snap.def.x_unit || 'X';
+        const yLbl = snap.data.yAxis && snap.data.yAxis[r] !== undefined ? snap.data.yAxis[r] : (r + 1);
+        const xLbl = snap.data.xAxis && snap.data.xAxis[c] !== undefined ? snap.data.xAxis[c] : (c + 1);
+        const val = snap.data.values && snap.data.values[r] ? Number(snap.data.values[r][c]) : NaN;
+        const base = snap.diff && snap.diff.baseValues && snap.diff.baseValues[r] ? Number(snap.diff.baseValues[r][c]) : val;
+        const pct = snap.diff && snap.diff.pctValues && snap.diff.pctValues[r] ? Number(snap.diff.pctValues[r][c]) : 0;
+        const dec = Number.isInteger(snap.dec) ? snap.dec : 2;
+        const changed = Boolean(snap.diff && snap.diff.changedCells && snap.diff.changedCells.has(`${r},${c}`));
+
+        if (!Number.isFinite(val)) {
+          pill.textContent = `📍 ${yUnit} ${yLbl} • ${xUnit} ${xLbl} | ERR`;
+          pill.classList.remove('is-changed');
+          return;
+        }
+        const valPart = changed && Number.isFinite(base)
+          ? `เดิม ${base.toFixed(dec)} → ${val.toFixed(dec)} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)`
+          : `ค่า ${val.toFixed(dec)}${snap.def.unit ? ` ${snap.def.unit}` : ''}`;
+        pill.textContent = `📍 ${yUnit} ${yLbl} • ${xUnit} ${xLbl} | ${valPart}`;
+        pill.classList.toggle('is-changed', changed);
+      };
+
+      const applyCrosshair = (td) => {
+        const r = Number(td.dataset.r);
+        const c = Number(td.dataset.c);
+        const key = `${r},${c}`;
+        if (key === lastCrossKey) return;
+        clearCrosshair();
+        lastCrossKey = key;
+
+        const tr = td.parentElement;
+        if (tr) {
+          tr.classList.add('me-row-hover');
+          lastCrossEls.push(tr);
+          const rowTh = tr.querySelector('th[data-axis-row]');
+          if (rowTh) {
+            rowTh.classList.add('me-cross-head');
+            lastCrossEls.push(rowTh);
+          }
+        }
+        const colTh = wrap.querySelector(`th[data-axis-col="${c}"]`);
+        if (colTh) {
+          colTh.classList.add('me-cross-head');
+          lastCrossEls.push(colTh);
+        }
+        wrap.querySelectorAll(`td[data-c="${c}"]`).forEach((cell) => {
+          cell.classList.add('me-col-hover');
+          lastCrossEls.push(cell);
+        });
+        td.classList.add('me-cross-active');
+        lastCrossEls.push(td);
+        updateHoverInspector(r, c);
+      };
+
       const selectRange = (r1, c1, r2, c2) => {
         meState.selectedCells.clear();
         const rMin = Math.min(r1, r2);
@@ -3563,8 +3772,36 @@
       };
 
       wrap.addEventListener('mousedown', (e) => {
+        if (meState.editingCell) return;
+        const item = getActiveItem();
+        if (item && item.kind === 'table') {
+          const cornerTh = e.target.closest('th[data-select-all]');
+          if (cornerTh) {
+            e.preventDefault();
+            meState.anchorCell = [0, 0];
+            selectRange(0, 0, item.rows - 1, item.cols - 1);
+            return;
+          }
+          const rowTh = e.target.closest('th[data-axis-row]');
+          if (rowTh) {
+            e.preventDefault();
+            const r = Number(rowTh.dataset.axisRow);
+            meState.anchorCell = [r, 0];
+            selectRange(r, 0, r, item.cols - 1);
+            return;
+          }
+          const colTh = e.target.closest('th[data-axis-col]');
+          if (colTh) {
+            e.preventDefault();
+            const c = Number(colTh.dataset.axisCol);
+            meState.anchorCell = [0, c];
+            selectRange(0, c, item.rows - 1, c);
+            return;
+          }
+        }
+
         const td = e.target.closest('td[data-r]');
-        if (!td || meState.editingCell) return;
+        if (!td) return;
         const r = Number(td.dataset.r);
         const c = Number(td.dataset.c);
         if (e.shiftKey && meState.anchorCell) {
@@ -3577,10 +3814,21 @@
       });
 
       wrap.addEventListener('mouseover', (e) => {
-        if (!meState.draggingSelection || !meState.anchorCell) return;
         const td = e.target.closest('td[data-r]');
         if (!td) return;
-        selectRange(meState.anchorCell[0], meState.anchorCell[1], Number(td.dataset.r), Number(td.dataset.c));
+        applyCrosshair(td);
+        if (meState.draggingSelection && meState.anchorCell) {
+          selectRange(meState.anchorCell[0], meState.anchorCell[1], Number(td.dataset.r), Number(td.dataset.c));
+        }
+      });
+
+      wrap.addEventListener('mouseleave', () => {
+        clearCrosshair();
+        const pill = $('meHoverCellPill');
+        if (pill) {
+          pill.textContent = '📍 ชี้ช่องเพื่อดูพิกัด';
+          pill.classList.remove('is-changed');
+        }
       });
 
       wrap.addEventListener('dblclick', (e) => {
@@ -4904,6 +5152,9 @@
       window.ecuAPI.onFlashProgress((p) => {
         if (!p || (!meState.rrReading && !meState.fwFlashing)) return;
         if (typeof p.pct === 'number') {
+          if (meState.fwRecoverySession && meState.fwFlashing) {
+            meState.fwRecoverySession.lastPct = p.pct;
+          }
           const speedStr = p.readBytes !== undefined
             ? `${((p.readBytes || 0) / 1024).toFixed(1)} / ${((p.totalBytes || 0) / 1024).toFixed(1)} KB • ${p.kbps || 0} KB/s • ETA ${p.etaSec || 0}s`
             : (p.message || '');
@@ -4913,16 +5164,139 @@
       });
     }
 
+    function setFwLiveGuidePhase(phase = 'pre') {
+      const box = $('fwLiveGuideBox');
+      const title = $('fwGuideTitle');
+      const badge = $('fwGuideBadge');
+      const steps = $('fwGuideSteps');
+      if (!box) return;
+      const p = (phase === 'flashing' || phase === 'done') ? phase : 'pre';
+      box.dataset.phase = p;
+      if (p === 'flashing') {
+        if (title) title.textContent = '🚨 กำลังเขียนข้อมูลลงกล่อง ECU — ห้ามทำ 4 อย่างนี้เด็ดขาด!';
+        if (badge) badge.textContent = 'ระยะที่ 2/3 • กำลังอัดไฟล์ (ห้ามแตะสาย)';
+        if (steps) {
+          steps.innerHTML = `
+            <li><span class="fw-guide-num mono">!</span><span><b>ห้ามถอดสาย USB หรือปลั๊ก 4-Pin เด็ดขาด</b> จนกว่าแถบสถานะจะขึ้นสำเร็จครบ 100%</span></li>
+            <li><span class="fw-guide-num mono">!</span><span><b>ห้ามปิดสวิตช์กุญแจ OFF และห้ามกดสตาร์ทเครื่อง</b> ขณะกำลังลบและเขียนหน่วยความจำกล่อง</span></li>
+            <li><span class="fw-guide-num mono">!</span><span><b>ห้ามปิดโปรแกรมหรือพับหน้าจอโน้ตบุ๊ก</b> ปล่อยให้โปรแกรมทำงานจนจบขั้นตอนตรวจซ้ำ</span></li>
+            <li><span class="fw-guide-num mono">💡</span><span><b>หากสายหลุดกลางคัน:</b> อย่าเพิ่งตกใจ ให้เสียบสายกลับเข้าที่แล้วกดปุ่ม <b>สายหลุด / อัดต่อ (Recovery)</b></span></li>
+          `;
+        }
+      } else if (p === 'done') {
+        if (title) title.textContent = '✅ อัดไฟล์ลงกล่อง ECU สำเร็จครบ 100%! ทำตาม 4 ขั้นตอนนี้ก่อนสตาร์ทรถ';
+        if (badge) badge.textContent = 'ระยะที่ 3/3 • อัดเสร็จสมบูรณ์';
+        if (steps) {
+          steps.innerHTML = `
+            <li><span class="fw-guide-num mono">1</span><span><b>บิดสวิตช์กุญแจเป็น OFF รอ 5–10 วินาที</b> เพื่อให้กล่อง ECU บันทึกค่าและรีเซ็ตหน่วยความจำเรียบร้อย</span></li>
+            <li><span class="fw-guide-num mono">2</span><span><b>บิดสวิตช์กุญแจกลับมาเป็น ON</b> สังเกตไฟรูปเครื่องยนต์ (MIL) ติดแล้วดับปกติ และเสียงปั๊มติ๊กทำงาน</span></li>
+            <li><span class="fw-guide-num mono">3</span><span><b>เช็กโค้ด DTC และรีเซ็ตลิ้นเร่ง (TPS)</b> หากมีการเปลี่ยนแมพใหญ่หรือเปลี่ยนเรือนลิ้นเร่ง</span></li>
+            <li><span class="fw-guide-num mono">4</span><span><b>สตาร์ทเครื่องเดินเบาเช็กค่าสดและ AFR</b> ในหน้าค่าสดหรือตาราง 2D ก่อนนำไปทดลองขี่จริง</span></li>
+          `;
+        }
+      } else {
+        if (title) title.textContent = '📋 คำแนะนำก่อนอัดไฟล์ลงกล่อง ECU (ตรวจครบ 4 ข้อเพื่อกันกล่องหลับ)';
+        if (badge) badge.textContent = 'ระยะที่ 1/3 • เตรียมก่อนอัด';
+        if (steps) {
+          steps.innerHTML = `
+            <li><span class="fw-guide-num mono">1</span><span><b>บิดสวิตช์กุญแจเป็น ON แต่ห้ามสตาร์ทเครื่อง</b> — รอบเครื่องต้องเป็น 0 RPM และปิดไฟหน้า/โหลดไฟที่ไม่จำเป็น</span></li>
+            <li><span class="fw-guide-num mono">2</span><span><b>เช็กแรงดันแบตเตอรี่ ≥ 12.2V</b> — แนะนำคีบเครื่องชาร์จไฟเลี้ยง 13.5V ไว้ตลอดการอัดเพื่อกันไฟตกกลางคัน</span></li>
+            <li><span class="fw-guide-num mono">3</span><span><b>ตรวจไฟล์ .bin ให้ตรงรุ่นและขนาดกล่อง 100%</b> — เสียบสาย FTDI 4-Pin ให้แน่น และปิดโปรแกรมจูนอื่นที่แย่งพอร์ต COM</span></li>
+            <li><span class="fw-guide-num mono">4</span><span><b>เสียบสายชาร์จโน้ตบุ๊ก</b> — ห้ามปล่อยให้คอมพิวเตอร์พักหน้าจอหรือแบตหมดระหว่างกำลังเขียนข้อมูล</span></li>
+          `;
+        }
+      }
+    }
+
+    function askFwSafetyConfirmation(meta = {}) {
+      const modal = $('fwConfirmModal');
+      const goBtn = $('fwConfirmGoBtn');
+      const cancelBtn = $('fwConfirmCancelBtn');
+      if (!modal || !goBtn || !cancelBtn) {
+        return Promise.resolve(window.confirm(`ยืนยันเริ่มอัดไฟล์ ${meta.fileName || ''} ลงกล่อง ECU?`));
+      }
+      if ($('fwConfModel')) $('fwConfModel').textContent = meta.model || 'ตามรุ่นที่ตรวจพบจากกล่อง';
+      if ($('fwConfEcmid')) $('fwConfEcmid').textContent = meta.ecmidHex || '—';
+      if ($('fwConfFile')) $('fwConfFile').textContent = meta.fileName || '—';
+      if ($('fwConfMode')) $('fwConfMode').textContent = meta.modeLabel || 'อัดมาตรฐาน';
+      modal.classList.remove('hidden');
+
+      return new Promise((resolve) => {
+        const cleanup = (ok) => {
+          modal.classList.add('hidden');
+          goBtn.removeEventListener('click', onGo);
+          cancelBtn.removeEventListener('click', onCancel);
+          modal.removeEventListener('click', onBackdrop);
+          resolve(ok);
+        };
+        const onGo = () => cleanup(true);
+        const onCancel = () => cleanup(false);
+        const onBackdrop = (ev) => {
+          if (ev.target === modal) cleanup(false);
+        };
+        goBtn.addEventListener('click', onGo);
+        cancelBtn.addEventListener('click', onCancel);
+        modal.addEventListener('click', onBackdrop);
+      });
+    }
+
+    function setFwStageTracker(stageMap = {}) {
+      const wrap = $('fwStageTracker');
+      if (!wrap) return;
+      wrap.querySelectorAll('[data-fw-stage]').forEach((el) => {
+        const k = el.dataset.fwStage;
+        const st = stageMap[k] || 'idle';
+        el.classList.toggle('is-active', st === 'active');
+        el.classList.toggle('is-done', st === 'done');
+        el.classList.toggle('is-error', st === 'error');
+      });
+    }
+
+    function setFwTrafficState(mode, titleTxt, hintTxt) {
+      const m = mode === 'pass' ? 'pass' : (mode === 'block' ? 'block' : 'wait');
+      const applyCls = (el) => {
+        if (!el) return;
+        el.classList.remove('is-wait', 'is-pass', 'is-block');
+        el.classList.add(`is-${m}`);
+      };
+      applyCls($('fwMasterLed'));
+      applyCls($('fwDockLed'));
+      const pill = $('fwTrafficPill');
+      if (pill) {
+        applyCls(pill);
+        pill.textContent = m === 'pass' ? '🟢 ผ่านครบ 7 ข้อ' : (m === 'block' ? '🔴 บล็อก • ห้ามอัด' : '🟡 รอตรวจ');
+      }
+      const dock = $('fwActionDock');
+      if (dock) dock.classList.toggle('is-armed', m === 'pass');
+      if ($('fwReadyTitle') && titleTxt) $('fwReadyTitle').textContent = titleTxt;
+      if ($('fwReadyHint') && hintTxt) $('fwReadyHint').textContent = hintTxt;
+    }
+
     function updateFlashButtonsUI() {
       const btn = $('fwFlashStartBtn');
+      const hasErr = Boolean(meState.tableErrorAudit && meState.tableErrorAudit.hasErrors);
+      const autoLocked = isAutoScanFlashLocked();
+      const shindengenLocked = isDetectedShindengen();
+      const locked = !IS_DESKTOP || shindengenLocked || hasErr || autoLocked || needsCandidateConfirmation();
+      const armed = !locked && meState.fwPreFlightPassed && !meState.fwFlashing;
       if (btn) {
-        const hasErr = Boolean(meState.tableErrorAudit && meState.tableErrorAudit.hasErrors);
-        const autoLocked = isAutoScanFlashLocked();
-        const locked = !IS_DESKTOP || isDetectedShindengen() || hasErr || autoLocked || needsCandidateConfirmation();
-        btn.disabled = locked || !meState.fwPreFlightPassed || meState.fwFlashing;
+        btn.disabled = !armed;
         btn.textContent = meState.fwFlashing
-          ? 'กำลังอัดไฟล์ลงกล่อง ECU...'
-          : '⚡ เริ่มอัดไฟล์ลงกล่อง ECU';
+          ? (meState.fwFastMode ? '⚡ กำลังอัดไว (Fast Flash)...' : '⚡ กำลังอัดไฟล์ลงกล่อง ECU...')
+          : (meState.fwFastMode ? '⚡ เริ่มอัดไว (Fast Flash)' : '⚡ เริ่มอัดไฟล์ลงกล่อง ECU');
+      }
+      if (meState.fwFlashing) {
+        setFwTrafficState('pass', 'กำลังอัดไฟล์ลงกล่อง ECU...', 'ห้ามปิดสวิตช์กุญแจหรือถอดสาย USB จนกว่าจะเสร็จ 100%');
+      } else if (armed) {
+        setFwTrafficState('pass', 'พร้อมอัดไฟล์ลงกล่อง ECU แล้ว', 'ผ่านเช็กลิสต์ทั้ง 7 ข้อ — ระบบจะสำรองไฟล์เดิมและตรวจกล่องตื่นให้อัตโนมัติ');
+      } else if (!IS_DESKTOP) {
+        setFwTrafficState('block', 'โหมดเว็บไม่สามารถอัดไฟล์ลงกล่องได้', 'กรุณาใช้โปรแกรม Desktop (.exe) + HondaECU เพื่อความปลอดภัยสูงสุด');
+      } else if (shindengenLocked) {
+        setFwTrafficState('block', 'ล็อกการอัดสำหรับกล่อง Shindengen', 'รุ่นนี้ยังไม่ปลดล็อกการอัดไฟล์ (สามารถแก้ตารางและดูค่าสดได้ตามปกติ)');
+      } else if (meState.fwPreFlightResult && !meState.fwPreFlightPassed) {
+        setFwTrafficState('block', 'บล็อกการอัดไฟล์ (ไม่ผ่านเช็กลิสต์)', 'แก้ไขรายการไฟแดงด้านขวาให้ผ่านครบก่อนเพื่อป้องกันกล่องหลับ');
+      } else {
+        setFwTrafficState('wait', 'ยังไม่พร้อมอัดไฟล์ลงกล่อง', 'เลือกไฟล์ .bin และกดตรวจเช็กลิสต์ทั้ง 7 ข้อให้ผ่านก่อนเพื่อปลดล็อกปุ่มอัด');
       }
     }
 
@@ -4949,15 +5323,41 @@
 
     function refreshWritePaneSummary() {
       const el = $('fwRomSummary');
-      if (!el) return;
+      const dz = $('fwDropZone');
+      const fnEl = $('fwRomFileName');
+      const srcChip = $('fwRomSourceChip');
+      const sizeEl = $('fwMetaSize');
+      const crcEl = $('fwMetaCrc');
+      const modelEl = $('fwMetaModel');
+      const chkEl = $('fwMetaChk');
       const staged = getStagedWriteRom();
       if (!staged) {
-        el.textContent = 'ยังไม่ได้เปิดไฟล์ .bin — กรุณาเปิดไฟล์ในหน้าจูนหรือเลือกไฟล์จากเครื่อง';
+        if (el) el.textContent = 'ยังไม่ได้เปิดไฟล์ .bin — กรุณาเปิดไฟล์ในหน้าจูนหรือลากวางไฟล์ .bin ที่นี่';
+        if (fnEl) fnEl.textContent = 'ลากวางไฟล์ .bin ที่นี่ หรือกดเลือกไฟล์';
+        if (dz) dz.classList.remove('has-file');
+        if (srcChip) {
+          srcChip.textContent = 'ยังไม่ได้เลือก';
+          srcChip.classList.remove('is-ready');
+        }
+        if (sizeEl) sizeEl.textContent = '—';
+        if (crcEl) crcEl.textContent = '—';
+        if (modelEl) modelEl.textContent = '—';
+        if (chkEl) chkEl.textContent = '—';
         return;
       }
       const analysis = EcuDb ? EcuDb.identifyRomFile(staged.bytes, staged.name, '') : {};
       const modelTxt = analysis.model ? `${analysis.partNumber || analysis.ecuCode} (${analysis.model})` : (analysis.ecuCode || '—');
-      el.textContent = `${staged.name} • ${staged.info.sizeKb} KB • CRC32 ${staged.info.crc32Hex} • ${modelTxt} • ${staged.chkMsg}`;
+      if (el) el.textContent = `${staged.name} • ${staged.info.sizeKb} KB • CRC32 ${staged.info.crc32Hex} • ${modelTxt} • ${staged.chkMsg}`;
+      if (fnEl) fnEl.textContent = staged.name;
+      if (dz) dz.classList.add('has-file');
+      if (srcChip) {
+        srcChip.textContent = (meState.fwOverrideBytes && meState.fwOverrideBytes.length) ? 'ไฟล์จากเครื่อง' : 'จากหน้าจูน (.bin)';
+        srcChip.classList.add('is-ready');
+      }
+      if (sizeEl) sizeEl.textContent = `${staged.info.sizeKb} KB`;
+      if (crcEl) crcEl.textContent = staged.info.crc32Hex || '—';
+      if (modelEl) modelEl.textContent = modelTxt;
+      if (chkEl) chkEl.textContent = staged.chkMsg || 'แก้ไขอัตโนมัติ';
       if ($('fwTypeSelect') && analysis.vendor) {
         $('fwTypeSelect').value = String(analysis.vendor).toLowerCase().includes('shindengen') ? 'shindengen' : 'keihin';
       }
@@ -4966,11 +5366,14 @@
     function resetWritePreFlightUI(msg) {
       meState.fwPreFlightPassed = false;
       meState.fwPreFlightResult = null;
+      setFwStageTracker({ backup: 'idle', write: 'idle', verify: 'idle' });
       if ($('fwSafetyBanner')) {
         $('fwSafetyBanner').className = 'wiz-banner is-info';
         $('fwSafetyBanner').textContent = msg || 'กด "ตรวจเช็กลิสต์ทั้ง 7 ข้อเดี๋ยวนี้" เพื่อตรวจ ECM ID จริง, ขนาดไฟล์, Checksum, แบตเตอรี่ และสถานะไฟคอม';
       }
-      if ($('fwSafetyList')) $('fwSafetyList').innerHTML = '';
+      if ($('fwSafetyList')) {
+        $('fwSafetyList').innerHTML = '<div class="fw-led-placeholder">กดปุ่มสีเขียวด้านบนเพื่อสแกนกล่อง ECU จริงและเปิดไฟสถานะเช็กลิสต์ทั้ง 7 ข้อ</div>';
+      }
       if ($('fwConfirmChk')) $('fwConfirmChk').checked = false;
       if ($('fwConfirmWordInput')) $('fwConfirmWordInput').value = '';
       updateFlashButtonsUI();
@@ -5024,7 +5427,7 @@
           const rowCls = c.status === 'pass' ? 'is-pass' : (c.status === 'warn' ? 'is-warn' : 'is-block');
           const badgeCls = c.status === 'pass' ? 'st-ok' : (c.status === 'warn' ? 'st-warn' : 'st-bad');
           const badgeTxt = c.status === 'pass' ? '✓ PASS' : (c.status === 'warn' ? '! WARN' : '✕ BLOCK');
-          return `<div class="fw-check-row ${rowCls}"><span><strong>${escapeHtml(c.title || c.label || '')}</strong>: ${escapeHtml(c.detail)}</span><span class="st-pill ${badgeCls}">${badgeTxt}</span></div>`;
+          return `<div class="fw-check-row ${rowCls}"><span style="display:flex; align-items:center; min-width:0;"><span class="fw-led-dot ${rowCls}" aria-hidden="true"></span><span><strong>${escapeHtml(c.title || c.label || '')}</strong>: ${escapeHtml(c.detail)}</span></span><span class="st-pill ${badgeCls}">${badgeTxt}</span></div>`;
         }).join('');
       }
       updateFlashButtonsUI();
@@ -5269,7 +5672,8 @@
     if ($('fwConfirmWordInput')) $('fwConfirmWordInput').addEventListener('input', updateFlashButtonsUI);
 
     if ($('fwPickOtherBtn')) {
-      $('fwPickOtherBtn').addEventListener('click', async () => {
+      $('fwPickOtherBtn').addEventListener('click', async (e) => {
+        if (e) e.stopPropagation();
         const res = await window.ecuAPI.openFile({
           title: 'เลือกไฟล์ .bin ที่ต้องการเขียนลงกล่อง ECU',
           filters: [
@@ -5285,6 +5689,44 @@
         meState.fwOverrideName = res.fileName || 'custom_flash.bin';
         refreshWritePaneSummary();
         resetWritePreFlightUI('เลือกไฟล์ใหม่แล้ว กรุณากด "ตรวจเช็กลิสต์ทั้ง 7 ข้อเดี๋ยวนี้" ใหม่อีกครั้ง');
+      });
+    }
+
+    if ($('fwDropZone')) {
+      const dz = $('fwDropZone');
+      dz.addEventListener('click', (e) => {
+        if (e.target && e.target.closest && e.target.closest('button')) return;
+        if ($('fwPickOtherBtn')) $('fwPickOtherBtn').click();
+      });
+      dz.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if ($('fwPickOtherBtn')) $('fwPickOtherBtn').click();
+        }
+      });
+      dz.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dz.classList.add('is-dragover');
+      });
+      dz.addEventListener('dragleave', () => dz.classList.remove('is-dragover'));
+      dz.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        dz.classList.remove('is-dragover');
+        const files = e.dataTransfer && e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+        const binFile = files.find((f) => hasFileExt(f.name, '.bin'));
+        if (!binFile) {
+          showToastMsg('กรุณาลากวางเฉพาะไฟล์ .bin เท่านั้น', 'bad');
+          return;
+        }
+        try {
+          const buf = await binFile.arrayBuffer();
+          meState.fwOverrideBytes = new Uint8Array(buf);
+          meState.fwOverrideName = binFile.name || 'dropped_flash.bin';
+          refreshWritePaneSummary();
+          resetWritePreFlightUI(`โหลดไฟล์ "${binFile.name}" แล้ว — กด "ตรวจเช็กลิสต์ทั้ง 7 ข้อเดี๋ยวนี้" ก่อนอัด`);
+        } catch (err) {
+          showToastMsg(`อ่านไฟล์ไม่สำเร็จ: ${err.message}`, 'bad');
+        }
       });
     }
 
@@ -5349,6 +5791,147 @@
       });
     }
 
+    function showFwRecoveryBanner(titleTxt, subTxt) {
+      const b = $('fwRecoveryBanner');
+      if (!b) return;
+      b.classList.remove('hidden');
+      if ($('fwRecoveryTitle') && titleTxt) $('fwRecoveryTitle').textContent = titleTxt;
+      if ($('fwRecoverySub') && subTxt) $('fwRecoverySub').textContent = subTxt;
+    }
+
+    function hideFwRecoveryBanner() {
+      if ($('fwRecoveryBanner')) $('fwRecoveryBanner').classList.add('hidden');
+    }
+
+    function setFwFastMode(isFast) {
+      meState.fwFastMode = Boolean(isFast);
+      if ($('fwStdFlashModeBtn')) $('fwStdFlashModeBtn').classList.toggle('active', !meState.fwFastMode);
+      if ($('fwFastFlashModeBtn')) $('fwFastFlashModeBtn').classList.toggle('active', meState.fwFastMode);
+      updateFlashButtonsUI();
+    }
+
+    async function runRecoveryResumeFlash() {
+      if (!IS_DESKTOP) {
+        showToastMsg('การอัด/กู้คืนไฟล์ลงกล่องต้องใช้โปรแกรม Desktop (.exe) + HondaECU', 'bad');
+        return;
+      }
+      if (meState.fwFlashing) return;
+      const saved = meState.fwRecoverySession;
+      const staged = (saved && saved.bytes && saved.bytes.length)
+        ? {
+          bytes: saved.bytes,
+          name: saved.romName || 'recovery_rom.bin',
+          info: Rom.inspectHondaRom(saved.bytes)
+        }
+        : getStagedWriteRom();
+      if (!staged || !staged.bytes || !staged.bytes.length) {
+        showToastMsg('กรุณาเลือกไฟล์ .bin ที่ต้องการกู้คืน/อัดต่อในช่องด้านซ้ายก่อน', 'warn');
+        return;
+      }
+      const toolPath = ($('wizHondaEcuPathInput') && $('wizHondaEcuPathInput').value.trim()) || meState.hondaEcuPath || (saved && saved.toolPath) || '';
+      if (!toolPath) {
+        showToastMsg('กรุณาระบุเส้นทาง HondaECU.exe / HondaECU.py ก่อนกู้คืนกล่อง', 'bad');
+        return;
+      }
+      // Strict model-match guard even in Recovery mode: file MUST match the ECU model/size!
+      const expectedEcmid = (saved && saved.ecmidCompact) || meState.detectedEcmidCompact || '';
+      if (EcuDb && expectedEcmid) {
+        const expLookup = EcuDb.lookupEcmid(expectedEcmid, {});
+        const romAnalysis = EcuDb.identifyRomFile(staged.bytes, staged.name, '');
+        if (expLookup && expLookup.known) {
+          if (expLookup.expectedRomKb && romAnalysis.sizeKb !== expLookup.expectedRomKb) {
+            const msg = `⛔ บล็อกการอัดต่อ: ขนาดไฟล์ (${romAnalysis.sizeKb} KB) ไม่ตรงรุ่นกล่อง (${expLookup.expectedRomKb} KB • ${expLookup.model}) ห้ามอัดข้ามรุ่นเด็ดขาด!`;
+            appendRrLog(msg);
+            showToastMsg(msg, 'bad');
+            return;
+          }
+          const expCode = String(expLookup.ecuCode || '').toUpperCase();
+          const fileCode = String(romAnalysis.ecuCode || '').toUpperCase();
+          if (expCode && fileCode && expCode !== fileCode) {
+            const msg = `⛔ บล็อกการอัดต่อ: ไฟล์ไม่ตรงรุ่นกล่อง (ไฟล์ ${fileCode} ≠ กล่อง ${expCode} • ${expLookup.model}) ห้ามอัดข้ามรุ่นเด็ดขาด!`;
+            appendRrLog(msg);
+            showToastMsg(msg, 'bad');
+            return;
+          }
+        }
+      }
+      const confirmedRec = await askFwSafetyConfirmation({
+        model: (meState.detectedEcuLookup && meState.detectedEcuLookup.model) || 'กล่องที่เชื่อมต่อ (Recovery)',
+        ecmidHex: meState.detectedEcmidHex || (saved && saved.ecmidHex) || '—',
+        fileName: `${staged.name} (${staged.info ? staged.info.sizeKb : Math.round(staged.bytes.length / 1024)} KB)`,
+        modeLabel: '🩹 กู้คืน / อัดต่อจาก Bootloader (Recovery)'
+      });
+      if (!confirmedRec) return;
+
+      await scanRrFtdiDevices();
+      const devIdx = Number($('rrFtdiSelect') ? $('rrFtdiSelect').value : (saved ? saved.devIdx : 0)) || 0;
+
+      meState.fwFlashing = true;
+      updateFlashButtonsUI();
+      setFwLiveGuidePhase('flashing');
+      setFwStageTracker({ backup: 'done', write: 'active', verify: 'idle' });
+      setRrProgress(6, `กำลังเชื่อมสายใหม่และกู้คืน/อัดต่อจาก Bootloader (${staged.name})...`);
+      appendRrLog(`เริ่มโหมด Recovery / อัดต่อจาก Bootloader: ${staged.name} (FTDI #${devIdx})`);
+
+      let res = null;
+      try {
+        const tmpRes = await window.ecuAPI.tuneWriteTempRom({ fileName: staged.name, bytes: Array.from(staged.bytes) });
+        if (!tmpRes || !tmpRes.ok) {
+          res = { ok: false, error: (tmpRes && tmpRes.error) || 'สร้างไฟล์ชั่วคราวไม่สำเร็จ' };
+        } else {
+          res = await window.ecuAPI.hondaEcuRun({
+            toolPath,
+            action: 'recover',
+            romPath: tmpRes.filePath,
+            checksumHex: staged.info.checksumOffsetHex,
+            expectedEcmid,
+            fixChecksum: true,
+            fastMode: true,
+            deviceIndex: devIdx
+          });
+        }
+      } finally {
+        meState.fwFlashing = false;
+        updateFlashButtonsUI();
+      }
+
+      if (res && res.ok) {
+        meState.fwRecoverySession = null;
+        try { localStorage.removeItem('pronaluedon_fw_recovery_meta'); } catch (_) {}
+        hideFwRecoveryBanner();
+        const verifyOk = !res.postFlashVerify || res.postFlashVerify.ok;
+        setFwLiveGuidePhase('done');
+        setFwStageTracker({ backup: 'done', write: 'done', verify: verifyOk ? 'done' : 'error' });
+        setRrProgress(100, `กู้คืนและอัดไฟล์ลงกล่องสำเร็จครบ 100%! (${staged.name})`);
+        appendRrLog(`✅ Recovery Flash สำเร็จ! กล่องตื่นปกติ`);
+        showToastMsg('กู้คืนและอัดไฟล์ลงกล่องสำเร็จแล้ว!', 'ok');
+      } else {
+        setFwLiveGuidePhase('pre');
+        setFwStageTracker({ backup: 'done', write: 'error', verify: 'idle' });
+        const errTxt = (res && res.error) || 'กู้คืน/อัดต่อไม่สำเร็จ — กรุณาบิดกุญแจ OFF → ON และเช็กสาย USB แล้วกดลองอีกครั้ง';
+        setRrProgress(0, errTxt);
+        appendRrLog(`FAIL Recovery: ${errTxt}`);
+        showFwRecoveryBanner(
+          '🔌 ยังอัดต่อไม่สำเร็จ — ลองเสียบสายใหม่แล้วกดอัดต่ออีกครั้งได้ทันที',
+          `${staged.name} • ${errTxt}`
+        );
+        showToastMsg(errTxt, 'bad');
+      }
+    }
+
+    if ($('fwStdFlashModeBtn')) $('fwStdFlashModeBtn').addEventListener('click', () => setFwFastMode(false));
+    if ($('fwFastFlashModeBtn')) $('fwFastFlashModeBtn').addEventListener('click', () => setFwFastMode(true));
+    if ($('fwRecoveryFlashBtn')) $('fwRecoveryFlashBtn').addEventListener('click', runRecoveryResumeFlash);
+    if ($('fwRecoveryDismissBtn')) $('fwRecoveryDismissBtn').addEventListener('click', hideFwRecoveryBanner);
+    if ($('fwOpenRecoveryBtn')) {
+      $('fwOpenRecoveryBtn').addEventListener('click', () => {
+        showFwRecoveryBanner(
+          '🩹 โหมดกู้กล่อง / เสียบปลั๊กใหม่แล้วอัดต่อ (Bootloader Recovery)',
+          'เลือกไฟล์ .bin ด้านซ้าย → บิดกุญแจ OFF → ON → เสียบสาย USB ให้แน่น → กด "🔄 เชื่อมสายใหม่ & อัดต่อ (Recovery)" เพื่อปลุกกล่องและเขียนทับให้สมบูรณ์ 100%'
+        );
+      });
+    }
+
     if ($('fwFlashStartBtn')) {
       $('fwFlashStartBtn').addEventListener('click', async () => {
         if (!IS_DESKTOP) {
@@ -5363,7 +5946,8 @@
         const staged = getStagedWriteRom();
         if (!staged || !staged.bytes || !staged.bytes.length) return;
         const dryRun = false;
-        const backupFirst = true;
+        const fastMode = Boolean(meState.fwFastMode);
+        const backupFirst = !fastMode;
         const toolPath = ($('wizHondaEcuPathInput') && $('wizHondaEcuPathInput').value.trim()) || meState.hondaEcuPath || '';
         const devIdx = Number($('rrFtdiSelect') ? $('rrFtdiSelect').value : 0) || 0;
 
@@ -5373,12 +5957,44 @@
           return;
         }
 
+        const confirmedGo = await askFwSafetyConfirmation({
+          model: (meState.detectedEcuLookup && meState.detectedEcuLookup.model) || 'ตามรุ่นที่ตรวจพบจากกล่อง',
+          ecmidHex: meState.detectedEcmidHex || '—',
+          fileName: `${staged.name} (${staged.info ? staged.info.sizeKb : Math.round(staged.bytes.length / 1024)} KB)`,
+          modeLabel: fastMode ? '⚡ อัดไว (Fast Flash — ข้ามดูดสำรองซ้ำ)' : '🛡️ อัดมาตรฐาน (ดูดสำรองก่อนเขียน)'
+        });
+        if (!confirmedGo) return;
+
+        // Save Flash Session Checkpoint BEFORE writing so cable unplug mid-flash can recover/resume cleanly!
+        meState.fwRecoverySession = {
+          romName: staged.name,
+          bytes: new Uint8Array(staged.bytes),
+          checksumHex: staged.info.checksumOffsetHex,
+          ecmidHex: meState.detectedEcmidHex || '',
+          ecmidCompact: meState.detectedEcmidCompact || '',
+          toolPath,
+          devIdx,
+          lastPct: 0,
+          startedAt: Date.now()
+        };
+        try {
+          localStorage.setItem('pronaluedon_fw_recovery_meta', JSON.stringify({
+            romName: staged.name,
+            sizeKb: staged.info.sizeKb,
+            crc32Hex: staged.info.crc32Hex,
+            ecmidHex: meState.detectedEcmidHex || '',
+            startedAt: Date.now()
+          }));
+        } catch (_) {}
+        hideFwRecoveryBanner();
+
         meState.fwFlashing = true;
         updateFlashButtonsUI();
+        setFwLiveGuidePhase('flashing');
         setWizStep(4);
         if ($('wizPostVerifyCard')) $('wizPostVerifyCard').classList.add('hidden');
         if ($('wizBackupPathLine')) $('wizBackupPathLine').classList.add('hidden');
-        setRrProgress(3, dryRun ? 'กำลังซ้อมอัด (Dry-Run)...' : 'กำลังเตรียมไฟล์และล็อกกันคอมหลับ...');
+        setRrProgress(3, fastMode ? '⚡ โหมดอัดไว (Fast Flash): กำลังเตรียมไฟล์และล็อกกันคอมหลับ...' : 'กำลังเตรียมไฟล์และล็อกกันคอมหลับ...');
 
         let res = null;
         try {
@@ -5392,8 +6008,8 @@
               hasTableErrors: Boolean(meState.tableErrorAudit && meState.tableErrorAudit.hasErrors)
             });
           } else {
-            // Optional stock ROM backup before real write
             if (backupFirst && window.ecuAPI.hondaEcuRun) {
+              setFwStageTracker({ backup: 'active', write: 'idle', verify: 'idle' });
               setRrProgress(8, 'กำลังดูดไฟล์เดิมจากกล่องสำรองไว้ก่อนอัด...');
               appendRrLog('เริ่มดูดสำรองไฟล์เดิมจากกล่องผ่าน HondaECU ก่อนเขียนทับ...');
               const bk = await window.ecuAPI.hondaEcuRun({
@@ -5403,16 +6019,23 @@
                 deviceIndex: devIdx
               });
               if (!bk || !bk.ok) {
+                setFwStageTracker({ backup: 'error', write: 'idle', verify: 'idle' });
                 res = { ok: false, error: `สำรองไฟล์เดิมก่อนอัดไม่สำเร็จ (ยกเลิกการเขียนเพื่อความปลอดภัย): ${(bk && bk.error) || 'Read failed'}` };
               } else {
                 meState.lastBackupPath = bk.outputPath || '';
                 appendRrLog(`สำรองไฟล์เดิมสำเร็จที่: ${meState.lastBackupPath}`);
+                setFwStageTracker({ backup: 'done', write: 'active', verify: 'idle' });
               }
+            } else if (fastMode) {
+              appendRrLog('⚡ โหมดอัดไว (Fast Flash): ข้ามการดูดสำรองซ้ำ เริ่มเขียน ROM ทันที...');
+              setFwStageTracker({ backup: 'done', write: 'active', verify: 'idle' });
             }
 
             if (!res) {
+              setFwStageTracker({ backup: 'done', write: 'active', verify: 'idle' });
               const tmpRes = await window.ecuAPI.tuneWriteTempRom({ fileName: staged.name, bytes: Array.from(staged.bytes) });
               if (!tmpRes || !tmpRes.ok) {
+                setFwStageTracker({ backup: 'done', write: 'error', verify: 'idle' });
                 res = { ok: false, error: (tmpRes && tmpRes.error) || 'สร้างไฟล์ชั่วคราวไม่สำเร็จ' };
               } else {
                 res = await window.ecuAPI.hondaEcuRun({
@@ -5421,6 +6044,7 @@
                   romPath: tmpRes.filePath,
                   checksumHex: staged.info.checksumOffsetHex,
                   fixChecksum: true,
+                  fastMode,
                   hasTableErrors: Boolean(meState.tableErrorAudit && meState.tableErrorAudit.hasErrors),
                   deviceIndex: devIdx
                 });
@@ -5434,7 +6058,13 @@
         }
 
         if (res && res.ok) {
-          setRrProgress(100, dryRun ? 'ซ้อมอัด (Dry-Run) ผ่าน 100%!' : 'อัดไฟล์ลงกล่อง ECU สำเร็จครบ 100%!');
+          meState.fwRecoverySession = null;
+          try { localStorage.removeItem('pronaluedon_fw_recovery_meta'); } catch (_) {}
+          hideFwRecoveryBanner();
+          const verifyOk = !res.postFlashVerify || res.postFlashVerify.ok;
+          setFwLiveGuidePhase('done');
+          setFwStageTracker({ backup: 'done', write: 'done', verify: verifyOk ? 'done' : 'error' });
+          setRrProgress(100, fastMode ? '⚡ อัดไว (Fast Flash) ลงกล่อง ECU สำเร็จครบ 100%!' : 'อัดไฟล์ลงกล่อง ECU สำเร็จครบ 100%!');
           const bkLine = $('wizBackupPathLine');
           const bkPath = meState.lastBackupPath || res.backupPath || '';
           if (bkLine && bkPath) {
@@ -5447,11 +6077,19 @@
             pvCard.textContent = `${res.postFlashVerify.ok ? '✅' : '⚠️'} ยืนยันหลังอัด: ${res.postFlashVerify.message}`;
             pvCard.classList.remove('hidden');
           }
-          showToastMsg(dryRun ? 'ซ้อมอัด (Dry-Run) ผ่าน!' : 'อัดไฟล์ลงกล่อง ECU สำเร็จ!', 'ok');
+          showToastMsg(fastMode ? '⚡ อัดไวลงกล่อง ECU สำเร็จ!' : 'อัดไฟล์ลงกล่อง ECU สำเร็จ!', 'ok');
         } else {
-          setRrProgress(0, (res && res.error) || 'อัดไฟล์ไม่สำเร็จ');
-          appendRrLog(`FAIL: ${(res && res.error) || 'อัดไฟล์ไม่สำเร็จ'}`);
-          showToastMsg((res && res.error) || 'อัดไฟล์ไม่สำเร็จ', 'bad');
+          const lastPct = (meState.fwRecoverySession && meState.fwRecoverySession.lastPct) || 0;
+          setFwLiveGuidePhase('pre');
+          setFwStageTracker({ backup: 'done', write: 'error', verify: 'idle' });
+          const errMsg = (res && res.error) || 'อัดไฟล์ไม่สำเร็จ (อาจเกิดจากสายหลุดกลางทาง)';
+          setRrProgress(0, errMsg);
+          appendRrLog(`FAIL: ${errMsg}`);
+          showFwRecoveryBanner(
+            `🔌 อัดไฟล์ไม่จบ${lastPct > 0 ? ` (หยุดที่ ${lastPct}%)` : ''} — เสียบสายใหม่แล้วอัดต่อได้เลย!`,
+            `ไฟล์ ${staged.name} ถูกเก็บไว้พร้อมแล้ว: เสียบสาย USB ให้แน่น + บิดกุญแจ OFF → ON แล้วกด "🔄 เชื่อมสายใหม่ & อัดต่อ (Recovery)"`
+          );
+          showToastMsg(errMsg, 'bad');
         }
       });
     }
@@ -5514,6 +6152,16 @@
         const devIdx = Number($('rrFtdiSelect') ? $('rrFtdiSelect').value : 0) || 0;
         const toolPath = ($('wizHondaEcuPathInput') && $('wizHondaEcuPathInput').value.trim()) || meState.hondaEcuPath || '';
         const webEngine = getSelectedWebReadEngine();
+        const binOnlyMode = !$('rrBinOnlyChk') || $('rrBinOnlyChk').checked;
+        const allowEngineRunning = !$('rrAllowRunningEngineChk') || $('rrAllowRunningEngineChk').checked;
+        const liveRpmNow = Number(meState.lastTelemetry && meState.lastTelemetry.rpm);
+        if (Number.isFinite(liveRpmNow) && liveRpmNow > 0) {
+          if (!allowEngineRunning) {
+            showToastMsg(`เครื่องยนต์กำลังติดอยู่ (${Math.round(liveRpmNow)} RPM) — กรุณาดับเครื่อง หรือติ๊ก "อนุญาตดูดไฟล์ขณะสตาร์ตเครื่องได้"`, 'warn');
+            return;
+          }
+          appendRrLog(`🏍️ ตรวจพบเครื่องยนต์กำลังติดอยู่ (${Math.round(liveRpmNow)} RPM) — ดำเนินการดูดไฟล์ .bin แบบ Read-Only (แนะนำเดินเบานิ่งๆ ไม่เร่งเครื่อง)`);
+        }
 
         if (IS_DESKTOP && !isShindengenNow && !toolPath) {
           showToastMsg('ยังไม่พบ HondaECU ในเครื่อง — กรุณากด "วิธีติดตั้ง HondaECU" ในขั้นที่ 1 ก่อนดูดไฟล์จริง', 'warn');
@@ -5552,6 +6200,7 @@
               toolPath,
               action: 'read',
               romSizeKb,
+              allowEngineRunning,
               deviceIndex: devIdx
             });
           } else if (!IS_DESKTOP && webEngine === 'bridge' && !isShindengenNow) {
@@ -5564,6 +6213,7 @@
               toolPath: meState.hondaEcuPath || '',
               action: 'read',
               romSizeKb,
+              allowEngineRunning,
               deviceIndex: 0
             });
             if (res && Array.isArray(res.logs)) {
@@ -5575,10 +6225,11 @@
             res = await runWithSharedWebKline((wk) => wk.readRom({
               romType: isShindengenNow ? 'shindengen' : 'keihin',
               allowShindengenReadProbe: isShindengenNow,
+              allowEngineRunning,
               romSizeKb,
               startOffset,
               securityKey,
-              maxBlockRetries: 3,
+              maxBlockRetries: allowEngineRunning ? 4 : 3,
               signal: meState.rrAbortCtrl ? meState.rrAbortCtrl.signal : null,
               onProgress: (p) => {
                 if (!p) return;
@@ -5615,10 +6266,18 @@
             $('wizBackupPathLine').textContent = `บันทึกสำรองอัตโนมัติไว้ที่: ${res.outputPath}`;
             $('wizBackupPathLine').classList.remove('hidden');
           }
-          // Immediately load dumped .bin, compare against existing Stock ROM, auto-match .xdf, and optionally auto-upload to ECM Library!
+          // Load dumped .bin directly — in .bin-only mode, no .xdf or stock .bin is needed!
           loadBinAndMetadata(res.outputPath || '', meState.rrDumpName, '', meState.rrDumpBytes);
-          await tryAutoMatchXdfForEcmid(ecmId, partCode);
-          await tryCompareReadRomWithStock(meState.rrDumpBytes, ecmId, partCode);
+          if (binOnlyMode) {
+            if ($('wizAutoXdfStatus')) {
+              $('wizAutoXdfStatus').className = 'wiz-banner is-ok';
+              $('wizAutoXdfStatus').textContent = `✅ ดูดไฟล์ .bin อย่างเดียวสำเร็จ (${meState.rrDumpName} • ${(meState.rrDumpBytes.length / 1024).toFixed(0)} KB) — ไม่ต้องใช้ .xdf กด "💾 บันทึกไฟล์ .bin ลงเครื่อง" ได้ทันที`;
+              $('wizAutoXdfStatus').classList.remove('hidden');
+            }
+          } else {
+            await tryAutoMatchXdfForEcmid(ecmId, partCode);
+            await tryCompareReadRomWithStock(meState.rrDumpBytes, ecmId, partCode);
+          }
           if ($('rrAutoUploadLibChk') && $('rrAutoUploadLibChk').checked) {
             await uploadDumpedRomToEcmLibrary(meState.rrDumpBytes, meState.rrDumpName, ecmId, partCode, { auto: true });
           }
@@ -5808,14 +6467,14 @@
           `ยืนยันปรับตาราง "${item.name}" ตามอาการ "${rec.title}" (${rec.deltaSummary}, จำนวน ${rec.cellCount} ช่อง)?\nสามารถกด Ctrl+Z ย้อนกลับได้ทันที`
         );
         if (!okConfirm) return;
-        const res = commitMutation(`AI อาการ: ${rec.title} (${rec.deltaSummary})`, (bytes) =>
+        const res = commitMutation(`สูตรจูนอาการ: ${rec.title} (${rec.deltaSummary})`, (bytes) =>
           Engine.applyAiSymptomSuggestions(bytes, item, rec.suggestions, meState.itemMapByUniqueId)
         );
         if (res && res.ok) {
           meState.aiSymptomId = null;
           meState.aiSymptomRec = null;
           renderActiveItem();
-          showToastMsg(`AI ปรับตารางสำเร็จ ${res.updatedCells} ช่อง (${rec.deltaSummary}) — กด Ctrl+Z ย้อนกลับได้`, 'ok');
+          showToastMsg(`ปรับตารางตามสูตรสำเร็จ ${res.updatedCells} ช่อง (${rec.deltaSummary}) — กด Ctrl+Z ย้อนกลับได้`, 'ok');
         }
       });
     }
@@ -5827,54 +6486,155 @@
           return;
         }
         const okConfirm = window.confirm(
-          `ยืนยันปรับตาราง "${item.name}" ตามข้อเสนอ AI จำนวน ${analysis.suggestions.length} ช่อง (จำกัดไม่เกิน ±5% ต่อครั้ง)?\nสามารถกด Ctrl+Z ย้อนกลับได้ทันที`
+          `ยืนยันปรับตาราง "${item.name}" ตามค่าคำนวณ AFR จำนวน ${analysis.suggestions.length} ช่อง (จำกัดไม่เกิน ±5% ต่อครั้ง)?\nสามารถกด Ctrl+Z ย้อนกลับได้ทันที`
         );
         if (!okConfirm) return;
-        const res = commitMutation(`AI ปรับน้ำมันปลอดภัย (±5%, ${analysis.suggestions.length} ช่อง)`, (bytes) =>
+        const res = commitMutation(`ปรับน้ำมันตาม AFR ปลอดภัย (±5%, ${analysis.suggestions.length} ช่อง)`, (bytes) =>
           Engine.applyAiFuelSuggestions(bytes, item, analysis.suggestions, meState.itemMapByUniqueId, 5)
         );
         if (res && res.ok) {
           if (meState.autotuneSession) meState.autotuneSession.cells = {};
           updateAutotuneButtonsUI();
-          showToastMsg(`ปรับตารางตามข้อเสนอ AI สำเร็จ ${res.updatedCells} ช่อง (จำกัด ±5%)`, 'ok');
+          showToastMsg(`ปรับตารางน้ำมันตามค่า AFR สำเร็จ ${res.updatedCells} ช่อง (จำกัด ±5%)`, 'ok');
         }
       });
     }
 
-    // Autotune AFR target controls
-    if ($('meAutotuneToggleBtn')) {
-      $('meAutotuneToggleBtn').addEventListener('click', () => {
-        const item = getActiveItem();
-        if (!item || item.kind !== 'table' || !meState.editBytes) {
-          showToastMsg('กรุณาเปิดไฟล์ .bin/.xdf และเลือกตารางน้ำมันก่อนเริ่ม Autotune', 'warn');
-          return;
-        }
-        if (meState.autotuneSession && meState.autotuneSession.active) {
-          meState.autotuneSession.active = false;
-          showToastMsg('หยุดเก็บข้อมูล Autotune ชั่วคราว', 'info');
+    // Autotune AFR target controls (synced between Live Ribbon & 2D Table AFR Collector Bar)
+    const toggleAfrCollection = () => {
+      const item = getActiveItem();
+      if (!item || item.kind !== 'table' || !meState.editBytes) {
+        showToastMsg('กรุณาเปิดไฟล์ .bin/.xdf และเลือกตารางน้ำมันก่อนเริ่มเก็บ AFR', 'warn');
+        return;
+      }
+      if (meState.autotuneSession && meState.autotuneSession.active) {
+        meState.autotuneSession.active = false;
+        showToastMsg('หยุดเก็บข้อมูล AFR ชั่วคราว', 'info');
+      } else {
+        const targetAfr = Number(
+          ($('meAfrTargetBarInput') && $('meAfrTargetBarInput').value)
+          || ($('meAfrTargetInput') && $('meAfrTargetInput').value)
+          || 13.2
+        ) || 13.2;
+        const gain = Number($('meAutotuneGainSelect') ? $('meAutotuneGainSelect').value : 0.30) || 0.30;
+        if (meState.autotuneSession && meState.autotuneSession.tableId === item.id) {
+          meState.autotuneSession.active = true;
+          meState.autotuneSession.targetAfr = targetAfr;
+          meState.autotuneSession.gain = gain;
         } else {
-          const targetAfr = Number($('meAfrTargetInput') ? $('meAfrTargetInput').value : 13.2) || 13.2;
-          const gain = Number($('meAutotuneGainSelect') ? $('meAutotuneGainSelect').value : 0.30) || 0.30;
           meState.autotuneSession = Engine.createAutotuneSession(item, targetAfr, gain);
-          showToastMsg(`เริ่มเก็บ Autotune (AFR Target ${targetAfr}, Gain ${gain})`, 'ok');
         }
-        updateAutotuneButtonsUI();
+        showToastMsg(`เริ่มเก็บ AFR บนตาราง "${item.name}" (เป้า AFR ${targetAfr.toFixed(1)})`, 'ok');
+      }
+      updateAutotuneButtonsUI();
+      if (meState.displayMode === 'afr' || meState.displayMode === 'hits') renderActiveItem();
+    };
+
+    const applyAfrCorrectionSafe = () => {
+      const item = getActiveItem();
+      const s = meState.autotuneSession;
+      if (!item || item.kind !== 'table' || !meState.editBytes || !s) return;
+      const cellCount = Object.keys(s.cells || {}).length;
+      if (!cellCount) {
+        showToastMsg('ยังไม่มีข้อมูล AFR ที่เก็บได้บนตารางนี้', 'warn');
+        return;
+      }
+      const out = commitMutation(`ปรับน้ำมันตาม AFR (เป้า ${s.targetAfr})`, (bytes) =>
+        Engine.applyAutotuneSuggestions(bytes, item, s, 1, meState.itemMapByUniqueId)
+      );
+      if (out && out.ok) {
+        showToastMsg(`ปรับน้ำมันตาม AFR สำเร็จ ${out.updatedCells} ช่อง (เฉลี่ย ±${out.avgCorrectionPct}% • กด Ctrl+Z ยกเลิกได้)`, 'ok');
+      } else {
+        showToastMsg('ยังไม่มีช่องที่มีข้อมูล AFR เพียงพอสำหรับปรับกราฟ', 'warn');
+      }
+    };
+
+    if ($('meAutotuneToggleBtn')) $('meAutotuneToggleBtn').addEventListener('click', toggleAfrCollection);
+    if ($('meAfrRecBtn')) $('meAfrRecBtn').addEventListener('click', toggleAfrCollection);
+    if ($('meWbQuickConnectBtn')) {
+      $('meWbQuickConnectBtn').addEventListener('click', async () => {
+        const st = window.__PND_WIDEBAND_STATE__ || null;
+        if (st && st.connected) {
+          if (typeof window.disconnectWidebandFromUi === 'function') {
+            await window.disconnectWidebandFromUi();
+          }
+        } else if (typeof window.connectWidebandFromUi === 'function') {
+          await window.connectWidebandFromUi();
+        } else {
+          showToastMsg('ไม่พบโมดูลเชื่อมต่อหัววัด Wideband AFR', 'warn');
+        }
+      });
+    }
+    window.addEventListener('wideband:status', (e) => syncWidebandQuickUi(e.detail));
+    window.addEventListener('wideband:data', (e) => syncWidebandQuickUi(e.detail));
+    syncWidebandQuickUi(window.__PND_WIDEBAND_STATE__);
+    if ($('meApplyAutotuneBtn')) $('meApplyAutotuneBtn').addEventListener('click', applyAfrCorrectionSafe);
+    if ($('meAfrApplyBarBtn')) $('meAfrApplyBarBtn').addEventListener('click', applyAfrCorrectionSafe);
+
+    if ($('meAfrTargetBarInput')) {
+      $('meAfrTargetBarInput').addEventListener('input', () => {
+        const val = Number($('meAfrTargetBarInput').value);
+        if (!Number.isFinite(val) || val < 9 || val > 20) return;
+        if ($('meAfrTargetInput')) $('meAfrTargetInput').value = String(val);
+        if (meState.autotuneSession) {
+          meState.autotuneSession.targetAfr = val;
+        }
+        if (meState.displayMode === 'afr') renderActiveItem();
       });
     }
 
-    if ($('meApplyAutotuneBtn')) {
-      $('meApplyAutotuneBtn').addEventListener('click', () => {
+    if ($('meAfrClearBtn')) {
+      $('meAfrClearBtn').addEventListener('click', () => {
+        if (!meState.autotuneSession) return;
+        meState.autotuneSession.cells = {};
+        meState.autotuneSession.totalSamples = 0;
+        updateAutotuneButtonsUI();
+        if (meState.displayMode === 'afr' || meState.displayMode === 'hits') renderActiveItem();
+        showToastMsg('ล้างข้อมูล AFR ที่เก็บไว้ทั้งหมดแล้ว', 'info');
+      });
+    }
+
+    if ($('meAfrExportCsvBtn')) {
+      $('meAfrExportCsvBtn').addEventListener('click', () => {
         const item = getActiveItem();
         const s = meState.autotuneSession;
-        if (!item || item.kind !== 'table' || !meState.editBytes || !s) return;
-        const out = commitMutation(`Autotune AFR ${s.targetAfr}`, (bytes) =>
-          Engine.applyAutotuneSuggestions(bytes, item, s, 1, meState.itemMapByUniqueId)
-        );
-        if (out && out.ok) {
-          showToastMsg(`ปรับกราฟอัตโนมัติ ${out.updatedCells} ช่องสำเร็จ (เฉลี่ย ±${out.avgCorrectionPct}%)`, 'ok');
-        } else {
-          showToastMsg('ยังไม่มีจุดที่มีตัวอย่างเพียงพอสำหรับปรับกราฟ', 'warn');
+        if (!item || item.kind !== 'table' || !meState.editBytes || !s || !Object.keys(s.cells || {}).length) {
+          showToastMsg('ยังไม่มีข้อมูล AFR สำหรับส่งออก CSV', 'warn');
+          return;
         }
+        const tblData = Cuw.readTable(meState.editBytes, item, meState.itemMapByUniqueId);
+        const lines = [];
+        const xHdr = tblData.xAxis.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(',');
+        lines.push(`"AFR_AVG (${item.y_unit || 'Y'} \\ ${item.x_unit || 'X'})",${xHdr}`);
+        for (let r = 0; r < item.rows; r++) {
+          const rowVals = [];
+          for (let c = 0; c < item.cols; c++) {
+            const cell = s.cells[`${r},${c}`];
+            rowVals.push(cell && cell.hits > 0 ? Number(cell.avgAfr).toFixed(2) : '');
+          }
+          lines.push(`"${tblData.yAxis[r] !== undefined ? tblData.yAxis[r] : r + 1}",${rowVals.join(',')}`);
+        }
+        lines.push('');
+        lines.push(`"AFR_HITS",${xHdr}`);
+        for (let r = 0; r < item.rows; r++) {
+          const rowHits = [];
+          for (let c = 0; c < item.cols; c++) {
+            const cell = s.cells[`${r},${c}`];
+            rowHits.push(cell && cell.hits > 0 ? String(cell.hits) : '0');
+          }
+          lines.push(`"${tblData.yAxis[r] !== undefined ? tblData.yAxis[r] : r + 1}",${rowHits.join(',')}`);
+        }
+        const csv = '\uFEFF' + lines.join('\r\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `AFR_${String(item.name || 'table').replace(/[^a-zA-Z0-9ก-๙_-]+/g, '_')}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToastMsg(`ส่งออกตาราง AFR เป็นไฟล์ CSV เรียบร้อย (${Object.keys(s.cells).length} ช่อง)`, 'ok');
       });
     }
 
@@ -6258,10 +7018,19 @@
     });
 
     window.addEventListener('ecu:telemetry', (e) => {
-      const sample = e.detail || null;
-      if (!sample) return;
+      const rawSample = e.detail || null;
+      if (!rawSample) return;
       // Ignore simulated samples for regular users; allow ONLY explicit Admin simulation when logged in as Admin
-      if (sample._isRealHardware === false && !(window.__PND_IS_ADMIN__ && sample._isAdminSim)) return;
+      if (rawSample._isRealHardware === false && !(window.__PND_IS_ADMIN__ && rawSample._isAdminSim)) return;
+      const sample = Object.assign({}, rawSample);
+      if (window.__PND_WIDEBAND_MANAGER__) {
+        const wb = window.__PND_WIDEBAND_MANAGER__.getLiveReading(2500);
+        if (wb && Number.isFinite(wb.afr)) {
+          sample.afr = wb.afr;
+          sample.lambda = wb.lambda;
+          sample._afrSource = 'wideband';
+        }
+      }
       meState.liveConnected = true;
       meState.lastTelemetry = sample;
       updateLiveRibbonUI(sample);
@@ -6274,10 +7043,22 @@
         loadAxisOverride: meState.traceAxisOverride || 'auto'
       });
       if (meState.autotuneSession && meState.autotuneSession.active && meState.autotuneSession.tableId === item.id) {
+        if (Number.isFinite(Number(sample.afr)) && Number(sample.afr) >= 8 && Number(sample.afr) <= 22) {
+          meState.lastAfrSource = 'wideband';
+        } else if (Number.isFinite(Number(sample.o2Voltage))) {
+          meState.lastAfrSource = 'narrowband';
+        }
         const rec = Engine.recordAutotuneSample(meState.autotuneSession, pos, sample);
         if (rec.recorded) {
           updateAutotuneButtonsUI();
           if (meState.aiPanelOpen) renderAiAssistPanel(item, tblData);
+          if ((meState.displayMode === 'afr' || meState.displayMode === 'hits') && tunePaneEl.classList.contains('active')) {
+            const nowTs = Date.now();
+            if (!meState._lastAfrRenderTs || nowTs - meState._lastAfrRenderTs >= 350) {
+              meState._lastAfrRenderTs = nowTs;
+              render2dTable(item, tblData, Engine.computeTableDiff(meState.compareBytes || meState.origBytes, meState.editBytes, item, meState.itemMapByUniqueId));
+            }
+          }
         }
       }
       if (!tunePaneEl.classList.contains('active')) return;

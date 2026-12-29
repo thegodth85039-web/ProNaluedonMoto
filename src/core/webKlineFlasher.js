@@ -838,6 +838,7 @@
       maxBlockRetries = 3,
       preferredReadMode = 'auto',
       allowShindengenReadProbe = false,
+      allowEngineRunning = true,
       onProgress = () => {},
       signal = null
     } = {}) {
@@ -860,8 +861,11 @@
         try {
           const totalBytes = Math.max(4096, Number(romSizeKb) * 1024);
           const baseOffset = parseInt(String(startOffset || '0').replace(/^0x/i, ''), 16) || 0;
-          const retriesMax = Math.max(1, Math.min(5, Number(maxBlockRetries) || 3));
+          const retriesMax = Math.max(1, Math.min(6, Number(maxBlockRetries) || (allowEngineRunning ? 4 : 3)));
           const secFrames = buildKeihinSecurityFrames(securityKey);
+          if (allowEngineRunning) {
+            log('โหมดดูดไฟล์ .bin อย่างเดียว (อนุญาตดูดขณะเครื่องติด RPM > 0 ได้ — ไม่ต้องมี .xdf)');
+          }
 
           // Step 0: Ensure K-Line diagnostic session is awake before Security Access (guards against 3-5s idle sleep)
           if (ObdProtocol && ObdProtocol.HONDA_KLINE_FRAMES && ObdProtocol.HONDA_KLINE_FRAMES.INIT) {

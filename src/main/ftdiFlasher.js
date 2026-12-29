@@ -1519,6 +1519,9 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
     hasTableErrors = false,
     backupDir = '',
     deviceIndex = 0,
+    fastMode = false,
+    allowEngineRunning = true,
+    expectedEcmid = '',
     customDb = {}
   } = options;
 
@@ -1556,7 +1559,7 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
           }
         );
         // Allow FTDI D2XX kernel handle to settle before spawning external HondaECU CLI
-        await sleep(250);
+        await sleep(fastMode ? 80 : 250);
 
         if (!preFlight.ok || !preFlight.evaluation || !preFlight.evaluation.canFlash) {
           const reasons = (preFlight.evaluation && preFlight.evaluation.blockingReasons && preFlight.evaluation.blockingReasons.length)
@@ -1584,7 +1587,7 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
         }
         emitProgress({ pct: 10, message: 'Pre-Flight Check ผ่านครบ 100% — ปิดพอร์ต FTDI และส่งไม้ต่อให้ HondaECU...' });
       } else {
-        // 'recover' mode: ECU may be asleep/bricked so live ECMID is skipped, but still enforce file sanity check
+        // 'recover' mode: ECU may be asleep in bootloader, so verify .bin matches expectedEcmid (saved from live ECU before unplug)
         try {
           const buf = new Uint8Array(fs.readFileSync(romPath));
           const romAnalysis = HondaEcuDb.identifyRomFile(buf, path.basename(romPath), romPath);
@@ -1595,9 +1598,31 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
               error: `บล็อกโหมด recover: ไฟล์ "${path.basename(romPath)}" ไม่สมบูรณ์หรือขนาดไม่ตรงมาตรฐาน Honda (${romAnalysis.sizeKb} KB)`
             });
           }
+          const cleanExp = String(expectedEcmid || '').replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
+          if (cleanExp.length === 10) {
+            const expLookup = HondaEcuDb.lookupEcmid(cleanExp, customDb);
+            if (expLookup && expLookup.known) {
+              if (expLookup.expectedRomKb && romAnalysis.sizeKb !== expLookup.expectedRomKb) {
+                return resolve({
+                  ok: false,
+                  blocked: true,
+                  error: `บล็อกโหมด recover: ขนาดไฟล์ไม่ตรงรุ่นกล่อง (${romAnalysis.sizeKb} KB ≠ ${expLookup.expectedRomKb} KB ของ ${expLookup.partNumber || expLookup.model}) ห้ามอัดข้ามรุ่นเด็ดขาด!`
+                });
+              }
+              const expCode = String(expLookup.ecuCode || '').toUpperCase();
+              const fileCode = String(romAnalysis.ecuCode || '').toUpperCase();
+              if (expCode && fileCode && expCode !== fileCode) {
+                return resolve({
+                  ok: false,
+                  blocked: true,
+                  error: `บล็อกโหมด recover: รหัสไฟล์ไม่ตรงรุ่นกล่อง (ไฟล์คือ ${fileCode} แต่กล่องเดิมคือ ${expCode} • ${expLookup.model}) ห้ามอัดข้ามรุ่นเด็ดขาด!`
+                });
+              }
+            }
+          }
           emitProgress({
             pct: 8,
-            message: 'คำเตือน: โหมด recover ข้ามการอ่าน ECMID สดจากกล่อง (ใช้กู้กล่องหลับเท่านั้น) — ตรวจสอบไฟล์ .bin เบื้องต้นแล้ว',
+            message: `โหมด recover: ตรวจไฟล์ .bin ตรงรุ่นกล่อง${cleanExp ? ` (ECMID ${cleanExp})` : ''} ผ่านแล้ว — เริ่มปลุกและเขียนจาก Bootloader...`,
             level: 'warn'
           });
         } catch (err) {
@@ -1616,7 +1641,14 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
       readProbeMeta = await ftdiProbeEcu({ deviceIndex, customDb }, (p) => {
         if (p && p.message) emitProgress({ pct: 6, message: p.message, level: 'info' });
       });
-      await sleep(250);
+      await sleep(fastMode ? 80 : 250);
+      if (readProbeMeta && Number.isFinite(Number(readProbeMeta.rpm)) && Number(readProbeMeta.rpm) > 0 && allowEngineRunning) {
+        emitProgress({
+          pct: 8,
+          message: `ตรวจพบเครื่องยนต์กำลังติดอยู่ (${Math.round(readProbeMeta.rpm)} RPM) — อนุญาตดูดไฟล์ .bin ต่อแบบ Read-Only (แนะนำเดินเบานิ่งๆ ไม่เร่งเครื่อง)`,
+          level: 'warn'
+        });
+      }
       if (readProbeMeta && readProbeMeta.ecuLookup && String(readProbeMeta.ecuLookup.vendor || '').toLowerCase() === 'shindengen') {
         const msg = `กล่อง ${readProbeMeta.ecuLookup.partNumber || ''} (${readProbeMeta.ecuLookup.model || 'Shindengen'}) เป็นกล่อง Shindengen ซึ่งยังไม่รองรับการดูด/อัดผ่าน HondaECU`;
         emitProgress({ pct: 0, message: msg, level: 'err' });
@@ -1645,7 +1677,7 @@ function runHondaEcuCli(options = {}, emitProgress = () => {}) {
       if (liveSession.active) {
         emitProgress({ pct: 3, message: 'กำลังปิดการเชื่อมต่อดูค่าสด FTDI เพื่อเปิดสายให้ HondaECU...' });
         await stopFtdiLiveSession('released_for_flasher');
-        await sleep(160);
+        await sleep(fastMode ? 60 : 160);
       }
     }
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th" data-theme="light">
+<html lang="th" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -13,7 +13,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=28" />
   <link rel="icon" type="image/png" sizes="256x256" href="assets/icon.png?v=28" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600&family=Prompt:wght@500;600&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=73" />
+  <link rel="stylesheet" href="styles.css?v=81" />
 </head>
 <body>
   <header class="topbar">
@@ -56,7 +56,7 @@
         <button type="button" class="btn sm web-only hidden" id="webLogoutBtn">ออกจากระบบ</button>
         <button type="button" class="btn sm update-top-btn" id="topbarUpdateBtn" title="ดูเวอร์ชันปัจจุบัน แนะนำการอัปเดต และเช็กอัปเดตโปรแกรม">
           <span class="upd-dot hidden" id="topbarUpdateDot"></span>
-          <span id="topbarUpdateLabel">v1.6.3 • อัปเดต</span>
+          <span id="topbarUpdateLabel">v1.6.4 • อัปเดต</span>
         </button>
         <button type="button" class="btn sm" id="themeToggleBtn">โหมดมืด</button>
         <button type="button" class="btn p sm" id="quickConnectBtn">เชื่อมต่อสาย</button>
@@ -755,6 +755,69 @@
           </div>
         </div>
 
+        <!-- Wideband AFR USB / Serial (AEM / Innovate / Spartan / Generic ASCII) -->
+        <div class="card wb-card" id="widebandCard">
+          <div class="card-head" style="margin-bottom:8px;">
+            <div>
+              <h3 style="margin:0; font-size:15.5px;">🎯 หัววัด Wideband AFR แท้ (USB / Serial พอร์ตที่ 2)</h3>
+              <div class="muted" id="wbProtocolHint" style="font-size:12px; margin-top:2px;">ต่อสาย RS-232/Serial ของเกจ Wideband (AEM X-Series / Innovate LC-2 / MTX-L / Spartan 3) แยกพอร์ตจากสายจูน ECU เพื่อป้อนค่า AFR แท้เข้าตาราง 2D ทันที</div>
+            </div>
+            <span class="st-pill st-mute mono" id="wbStatusBadge">ยังไม่เชื่อมต่อ</span>
+          </div>
+
+          <div class="wb-controls-grid">
+            <div class="field">
+              <label for="wbProtocolSelect">รุ่นหัววัด / โปรโตคอล</label>
+              <select id="wbProtocolSelect">
+                <option value="aem" selected>AEM UEGO / X-Series (30-4110 / 30-0300)</option>
+                <option value="innovate">Innovate LC-1 / LC-2 / MTX-L (MTS Binary)</option>
+                <option value="spartan">14Point7 Spartan 2 / Spartan 3</option>
+                <option value="generic">Wideband ASCII ทั่วไป (AFR / Lambda)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="wbBaudSelect">Baud Rate</label>
+              <select id="wbBaudSelect">
+                <option value="9600" selected>9600 (AEM / ทั่วไป)</option>
+                <option value="19200">19200 (Innovate / Spartan)</option>
+                <option value="38400">38400</option>
+                <option value="115200">115200 (Spartan 3 เร็ว)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="wbFuelSelect">ชนิดน้ำมัน (Stoich AFR)</label>
+              <select id="wbFuelSelect">
+                <option value="gasoline" selected>เบนซิน E0 (14.7)</option>
+                <option value="e10">แก๊สโซฮอล์ 91/95 E10 (14.1)</option>
+                <option value="e20">แก๊สโซฮอล์ E20 (13.8)</option>
+                <option value="e85">น้ำมัน E85 (9.8)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="wbComPortSelect">พอร์ต COM (Wideband)</label>
+              <select id="wbComPortSelect">
+                <option value="">เลือกพอร์ตผ่านหน้าต่างเบราว์เซอร์</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+            <button type="button" class="btn p" id="connectWidebandBtn">🔌 เชื่อมต่อหัววัด Wideband</button>
+            <button type="button" class="btn danger hidden" id="disconnectWidebandBtn">ตัดการเชื่อมต่อ Wideband</button>
+            <button type="button" class="btn sm" id="wbRefreshPortsBtn">รีเฟรชพอร์ต</button>
+            <span class="muted mono" id="wbHzBadge" style="font-size:11.5px; margin-left:auto;">0 Hz • 0 แพ็กเก็ต</span>
+          </div>
+
+          <div class="wb-readout-strip">
+            <div class="wb-big-readout">
+              <span class="muted" style="font-size:12px; font-weight:600;">AFR จริง:</span>
+              <span class="wb-afr-num mono" id="wbLiveAfrVal">—</span>
+              <span class="tag mono" id="wbLiveLambdaVal">λ —</span>
+            </div>
+            <div class="muted mono" id="wbRawPreview" style="font-size:11px; max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">RX: —</div>
+          </div>
+        </div>
+
         <div class="card" style="background:var(--panel2); box-shadow:none; margin-top:12px;">
           <div class="card-head" style="margin-bottom:8px;">
             <h3 style="margin:0; font-size:15px;">J2534 PassThru (OpenPort / Scanmatik / Tactrix)</h3>
@@ -1297,12 +1360,14 @@
                 <button type="button" class="seg-btn active" data-me-disp="actual">ค่าจริง</button>
                 <button type="button" class="seg-btn" data-me-disp="delta">ต่าง (±)</button>
                 <button type="button" class="seg-btn" data-me-disp="pct">ต่าง (%)</button>
+                <button type="button" class="seg-btn" data-me-disp="afr" title="แสดงค่า AFR เฉลี่ยที่เก็บได้บนช่องตาราง (ฟ้า=บาง / เขียว=พอดี / แดง=หนา)">AFR เฉลี่ย</button>
+                <button type="button" class="seg-btn" data-me-disp="hits" title="แสดงจำนวนครั้ง (Hits) ที่เก็บค่า AFR ได้ในแต่ละช่อง">จำนวน Hit</button>
               </div>
 
               <button type="button" class="btn sm" id="meToggleSidebarBtn" title="พับ/เปิดแผงรายการซ้ายเพื่อขยายพื้นที่ตาราง">◀ พับแผงซ้าย</button>
               <button type="button" class="btn sm me-btn-expand" id="meExpandTableBtn" title="ขยายตารางเต็มความกว้างหน้าจอ (ซ่อนแผงซ้าย+ขวา)">⛶ เต็มจอตาราง</button>
               <button type="button" class="btn sm" id="mePaletteBtn" title="สลับโทนสีตาราง (TunerPro น้ำเงิน-แดง / เขียว-แดง)">สี: น้ำเงิน-แดง</button>
-              <button type="button" class="btn sm hidden" id="meShowGraphBtn" title="แสดงแผงขวา (AI ช่วยจูน + กราฟ 3D)">แสดง AI / กราฟ 3D ◂</button>
+              <button type="button" class="btn sm hidden" id="meShowGraphBtn" title="แสดงแผงขวา (เครื่องมือช่างจูน + กราฟ 3D)">แสดงเครื่องมือช่าง / กราฟ 3D ◂</button>
 
               <label class="sw" title="ไฮไลต์ตำแหน่งที่รถวิ่งอยู่จริงจากสาย FTDI / Web Serial / ELM327 (ไม่แสดงเมื่อไม่ได้เชื่อมสาย)">
                 <input type="checkbox" id="meLiveTraceToggle" checked />
@@ -1316,7 +1381,7 @@
               <button type="button" class="btn sm" id="meClearTraceBtn" title="ล้างรอย Trace ล่าสุด">ล้าง Trace</button>
               <span class="tag mono muted" id="meLiveTraceBadge">Live Trace: รอเชื่อมสาย</span>
 
-              <button type="button" class="btn sm me-btn-ai" id="meAiAssistBtn" title="เปิดแผง AI ช่วยจูนด้านขวา (เลือกอาการรถ / สแกนอันตราย / ปรับจาก AFR)">🤖 AI ช่วยจูน</button>
+              <button type="button" class="btn sm me-btn-ai" id="meAiAssistBtn" title="เปิดแผงเครื่องมือช่างจูนด้านขวา (สูตรอาการรถ / สแกนจุดเสี่ยง / ปรับน้ำมันจาก AFR)">🛠️ เครื่องมือช่างจูน</button>
 
               <div class="me-autotune-group">
                 <label style="font-size:11.5px;" class="muted">AFR Target</label>
@@ -1350,8 +1415,39 @@
                 <button type="button" class="btn sm" id="meRevertSelBtn" title="คืนเฉพาะช่องที่เลือกกลับเป็นเดิม">คืนช่องที่เลือก</button>
               </div>
               <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
-                <span class="muted" style="font-size:11px;">คีย์ลัด: <b>+ / -</b> เพิ่มลดสด</span>
+                <span class="me-hover-pill mono" id="meHoverCellPill" title="พิกัดและค่าเดิม/ใหม่ของช่องที่ชี้เมาส์">📍 ชี้ช่องเพื่อดูพิกัด</span>
+                <div class="me-zoom-group" role="group" aria-label="ซูมขนาดตาราง">
+                  <button type="button" class="btn sm" id="meZoomOutBtn" title="ย่อขนาดตาราง">A-</button>
+                  <span class="me-zoom-lbl mono" id="meZoomLabel">100%</span>
+                  <button type="button" class="btn sm" id="meZoomInBtn" title="ขยายขนาดตาราง">A+</button>
+                  <button type="button" class="btn sm" id="meZoomFitBtn" title="ปรับขนาดให้พอดีความกว้างหน้าจอ">ฟิตจอ</button>
+                </div>
+                <span class="muted" style="font-size:11px;">คีย์ลัด: <b>+ / -</b> เพิ่มลดสด • คลิกหัวแกนเลือกทั้งแถว/คอลัมน์</span>
                 <span class="muted mono" id="meSelStats" style="font-size:11.5px;">เลือก 0 ช่อง</span>
+              </div>
+            </div>
+
+            <!-- AFR Live Collector Bar (Visible on 2D Tables) -->
+            <div class="me-afr-bar" id="meAfrCollectBar">
+              <div class="row" style="gap:6px; align-items:center; flex-wrap:wrap;">
+                <button type="button" class="btn sm me-afr-rec-btn" id="meAfrRecBtn" title="เริ่ม/หยุดเก็บค่า AFR จริงลงบนตาราง 2D ตามพิกัด RPM × TPS">● เก็บ AFR</button>
+                <button type="button" class="btn sm me-wb-btn" id="meWbQuickConnectBtn" title="เชื่อมต่อ/ตัดการเชื่อมต่อหัววัด Wideband AFR (AEM / Innovate / Spartan) ผ่าน USB Serial พอร์ตที่ 2">🎯 เชื่อม Wideband</button>
+                <span class="me-wb-pill mono hidden" id="meWbLivePill">WB: —</span>
+                <label class="me-afr-target-lbl" for="meAfrTargetBarInput">
+                  เป้า AFR:
+                  <input type="number" id="meAfrTargetBarInput" class="me-afr-target-inp mono" value="13.2" step="0.1" min="10.0" max="16.5" />
+                </label>
+                <span class="me-afr-pill mono" id="meAfrSourcePill">รอสัญญาณ • 0 ช่อง (0 Hit)</span>
+              </div>
+              <div class="row" style="gap:6px; align-items:center; flex-wrap:wrap;">
+                <span class="me-afr-legend" aria-label="สีสถานะ AFR">
+                  <span><i class="dot-lean"></i>บาง</span>
+                  <span><i class="dot-ok"></i>พอดี</span>
+                  <span><i class="dot-rich"></i>หนา</span>
+                </span>
+                <button type="button" class="btn sm p" id="meAfrApplyBarBtn" disabled title="ปรับค่าน้ำมันตามค่า AFR เฉลี่ยที่เก็บได้ (จำกัด ±5% ต่อครั้งเพื่อความปลอดภัย)">⚡ ปรับน้ำมันตาม AFR (±5%)</button>
+                <button type="button" class="btn sm" id="meAfrExportCsvBtn" disabled title="ส่งออกตาราง AFR เฉลี่ยและจำนวน Hit เป็นไฟล์ .csv">📥 CSV AFR</button>
+                <button type="button" class="btn sm" id="meAfrClearBtn" disabled title="ล้างข้อมูล AFR ที่เก็บไว้ทั้งหมด">🗑️ ล้าง</button>
               </div>
             </div>
 
@@ -1408,17 +1504,17 @@
           </div>
         </div>
 
-        <!-- Right Dock: 2-Tab Panel (AI Tuning Assistant + 3D Surface / 2D Slice) -->
+        <!-- Right Dock: 2-Tab Panel (Mechanic Tuning Tools + 3D Surface / 2D Slice) -->
         <aside class="card me-graph-pane hidden" id="meGraphPane">
           <div class="row" style="justify-content:space-between; align-items:center; gap:6px;">
             <div class="seg-ctrl me-right-tabs" role="tablist" style="flex:1;">
-              <button type="button" class="seg-btn active" data-me-right-tab="ai" id="meRightTabAiBtn">🤖 AI ช่วยจูน</button>
+              <button type="button" class="seg-btn active" data-me-right-tab="ai" id="meRightTabAiBtn">🛠️ เครื่องมือช่างจูน</button>
               <button type="button" class="seg-btn" data-me-right-tab="3d" id="meRightTab3dBtn">กราฟ 3D</button>
             </div>
             <button type="button" class="btn sm" id="meCollapseGraphBtn" title="ซ่อนแผงขวาเพื่อขยายตาราง">ซ่อน ▸</button>
           </div>
 
-          <!-- Right Tab 1: Offline AI Tuning Assistant (3 Modes) -->
+          <!-- Right Tab 1: Offline Mechanic Tuning Tools (3 Modes) -->
           <div class="me-ai-dock-body" id="meRightAiPane">
             <div class="row" style="justify-content:space-between; align-items:center; gap:6px;">
               <span class="st-pill st-ok" id="meAiStatusPill">ปลอดภัย</span>
@@ -1442,7 +1538,7 @@
               <div class="me-ai-preview-card hidden" id="meAiSymptomPreview">
                 <div id="meAiSymptomText" style="font-size:12px; line-height:1.45;"></div>
                 <div class="row" style="gap:6px; margin-top:6px;">
-                  <button type="button" class="btn p sm" id="meAiApplySymptomBtn" style="flex:1;">✓ ยืนยันปรับตาม AI</button>
+                  <button type="button" class="btn p sm" id="meAiApplySymptomBtn" style="flex:1;">✓ ยืนยันปรับตามสูตรช่าง</button>
                   <button type="button" class="btn sm" id="meAiClearSymptomBtn">ล้าง</button>
                 </div>
               </div>
@@ -1503,73 +1599,68 @@
       </div>
     </section>
 
-    <!-- Tab 9: Dedicated Full-Page ECU Read / Flash Studio (Modern Pro Branded UI) -->
+    <!-- Tab 9: Dedicated 100% Full-Width ECU Read / Flash Command Center -->
     <section class="tab-pane" id="tab-ecui">
-      <div class="ecui-page ecui-pro-studio wiz-modal-dark">
-        <!-- Branded Hero Banner with User Logo -->
-        <div class="ecui-hero">
-          <div class="ecui-brand-hero">
-            <div class="ecui-brand-left">
-              <div class="ecui-logo-frame">
-                <img src="assets/icon.png?v=28" alt="ProNaluedon Moto Logo" class="ecui-logo-img" width="54" height="54" />
-                <span class="ecui-logo-ring" aria-hidden="true"></span>
-              </div>
-              <div class="ecui-brand-copy">
-                <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
-                  <span class="wiz-kicker">PRONALUEDON MOTO • HONDA K-LINE FLASH STUDIO</span>
-                  <span class="ecui-ver-chip mono">v1.6.3 PRO</span>
-                </div>
-                <h2 id="rrModalTitle" class="ecui-hero-title">ดูด / อัดไฟล์กล่อง ECU</h2>
-                <div class="wiz-sub" id="rrModalSub">เชื่อมต่อสาย FTDI K-Line อ่านรหัสกล่องจริง ดูดไฟล์ .bin และอัดไฟล์พร้อมระบบกันกล่องหลับอัตโนมัติ</div>
-              </div>
+      <div class="ecui-page ecui-pro-studio ecui-cmd-center wiz-modal-dark">
+        <!-- TOP SLIM COMMAND BAR: Brand Logo + Unified Connection Controls + Go Tune -->
+        <div class="ecui-cmd-bar">
+          <div class="ecui-brand-left">
+            <div class="ecui-logo-frame ecui-logo-sm">
+              <img src="assets/icon.png?v=28" alt="ProNaluedon Moto Logo" class="ecui-logo-img" width="44" height="44" />
+              <span class="ecui-logo-ring" aria-hidden="true"></span>
             </div>
-            <div class="ecui-brand-actions">
-              <button type="button" class="btn ecui-btn-tune-link" id="ecuiGoTuneTabBtn">🛠️ ไปหน้าเขียน/จูนไฟล์ (.bin/.xdf)</button>
+            <div class="ecui-brand-copy">
+              <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
+                <span class="wiz-kicker">PRONALUEDON MOTO • FLASH STUDIO</span>
+                <span class="ecui-ver-chip mono">v1.6.4 PRO</span>
+              </div>
+              <h2 id="rrModalTitle" class="ecui-hero-title">ดูด / อัดไฟล์กล่อง ECU</h2>
+              <div class="wiz-sub hidden" id="rrModalSub">เชื่อมต่อสาย FTDI K-Line อ่านรหัสกล่องจริง ดูดไฟล์ .bin และอัดไฟล์พร้อมระบบกันกล่องหลับอัตโนมัติ</div>
             </div>
           </div>
 
-          <!-- Web Beta Read-Only Notice -->
-          <div class="wiz-banner is-info web-only" id="wizWebReadOnlyNotice">
-            <strong>โหมดเว็บ (ดูดไฟล์ Keihin — ทดลอง Beta):</strong> ใช้สายเส้นเดียวกับแถบด้านบน ดูดไฟล์ <code>.bin</code> จากกล่อง <strong>Keihin</strong> หรือใช้ <strong>Virtual Read (VR)</strong> ได้ทันที • ส่วนการ <strong>อัดไฟล์ลงกล่อง</strong> ใช้โปรแกรม <strong>Desktop (.exe) + HondaECU</strong> เพื่อความปลอดภัยสูงสุด
+          <!-- Inline Connection Hub right in the top bar -->
+          <div class="ecui-cmd-conn">
+            <div class="seg-ctrl ecui-mode-seg" role="group" aria-label="ช่องทางเชื่อมต่อกล่อง">
+              <button type="button" class="seg-btn desktop-only active" id="rrModeFtdiBtn">FTDI D2XX</button>
+              <button type="button" class="seg-btn" id="rrModeWebSerBtn">Web Serial</button>
+            </div>
+            <!-- Desktop FTDI selector -->
+            <div class="row desktop-only" id="rrFtdiBox" style="gap:6px; flex-wrap:wrap; align-items:center;">
+              <select id="rrFtdiSelect" aria-label="สาย FTDI K-Line ที่ตรวจพบ" style="min-width:170px; max-width:220px;"></select>
+              <button type="button" class="btn sm" id="rrFtdiScanBtn">🔄 สแกนสาย</button>
+              <button type="button" class="btn wiz-btn-green sm" id="rrFtdiProbeBtn">⚡ เชื่อมต่อ &amp; อ่านกล่อง</button>
+            </div>
+            <!-- Web Serial selector -->
+            <div class="row hidden" id="rrWebSerBox" style="gap:6px; flex-wrap:wrap; align-items:center;">
+              <span class="st-pill st-mute" id="rrWebSerStatus">ยังไม่เชื่อมต่อสาย</span>
+              <button type="button" class="btn sm" id="rrWebSerPickBtn">เลือกสาย USB</button>
+              <button type="button" class="btn wiz-btn-green sm" id="rrWebSerConnectBtn">⚡ เชื่อมต่อ &amp; อ่านกล่อง</button>
+              <button type="button" class="btn sm" id="wizReprobeBtn">🔄 อ่านซ้ำ</button>
+              <button type="button" class="btn danger sm" id="rrWebSerDiscBtn">ตัดสาย</button>
+            </div>
           </div>
 
-          <!-- Connection Channel Bar (FTDI Desktop + Web Serial Unified Hub + HondaECU Engine) -->
-          <div class="ecui-conn-grid">
-            <div class="wiz-card ecui-glass-card stack" style="gap:10px;">
-              <div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <strong style="font-size:13.5px; color:#ecfdf5;">🔌 เชื่อมต่อสายจูน K-Line &amp; อ่านรหัสกล่องจริง</strong>
-                <div class="seg-ctrl" role="group" aria-label="ช่องทางเชื่อมต่อกล่อง">
-                  <button type="button" class="seg-btn desktop-only active" id="rrModeFtdiBtn">FTDI D2XX (Desktop)</button>
-                  <button type="button" class="seg-btn" id="rrModeWebSerBtn">Web Serial K-Line</button>
-                </div>
-              </div>
-              <!-- Desktop FTDI selector -->
-              <div class="row desktop-only" id="rrFtdiBox" style="gap:8px; flex-wrap:wrap; align-items:flex-end;">
-                <div class="field" style="flex:1; min-width:200px;">
-                  <label for="rrFtdiSelect">สาย FTDI K-Line ที่ตรวจพบ</label>
-                  <select id="rrFtdiSelect"></select>
-                </div>
-                <button type="button" class="btn sm" id="rrFtdiScanBtn">🔄 สแกนสาย FTDI</button>
-                <button type="button" class="btn wiz-btn-green sm" id="rrFtdiProbeBtn">⚡ เชื่อมต่อ &amp; อ่านกล่อง</button>
-              </div>
-              <!-- Web Serial selector -->
-              <div class="row hidden" id="rrWebSerBox" style="gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
-                <span class="st-pill st-mute" id="rrWebSerStatus">ยังไม่เชื่อมต่อสาย (ใช้สายเส้นเดียวกับแถบด้านบน)</span>
-                <div class="row" style="gap:6px; flex-wrap:wrap;">
-                  <button type="button" class="btn sm" id="rrWebSerPickBtn">เลือก/เปลี่ยนสาย USB</button>
-                  <button type="button" class="btn wiz-btn-green sm" id="rrWebSerConnectBtn">⚡ เชื่อมต่อ &amp; อ่านกล่อง</button>
-                  <button type="button" class="btn sm" id="wizReprobeBtn">🔄 อ่านกล่องซ้ำ</button>
-                  <button type="button" class="btn danger sm" id="rrWebSerDiscBtn">ตัดสาย</button>
-                </div>
-              </div>
+          <div class="ecui-brand-actions">
+            <button type="button" class="btn ecui-btn-tune-link" id="ecuiGoTuneTabBtn">🛠️ ไปหน้าเขียน/จูนไฟล์ (.bin/.xdf)</button>
+          </div>
+        </div>
+
+        <!-- MAIN 2-PANE FULL-WIDTH COMMAND WORKSPACE (Left 34% Telemetry Sidebar | Right 66% Read/Write Workbench) -->
+        <div class="ecui-workspace">
+          <!-- LEFT COLUMN: Live ECU Telemetry, HondaECU Engine, Debug & Log -->
+          <aside class="ecui-left-col">
+            <!-- Web Beta Read-Only Notice -->
+            <div class="wiz-banner is-info web-only" id="wizWebReadOnlyNotice" style="font-size:12px;">
+              <strong>โหมดเว็บ (ดูดไฟล์ Keihin — Beta):</strong> ใช้สายเส้นเดียวกับแถบด้านบน ดูดไฟล์ <code>.bin</code> หรือ <strong>Virtual Read (VR)</strong> ได้ทันที • การ <strong>อัดไฟล์ลงกล่อง</strong> ใช้โปรแกรม <strong>Desktop (.exe) + HondaECU</strong>
             </div>
 
             <!-- HondaECU Engine Status Card (Desktop Only) -->
             <div class="wiz-card ecui-glass-card desktop-only stack" id="wizHondaEcuCard" style="gap:8px;">
               <div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                 <div>
-                  <strong style="font-size:13.5px; color:#ecfdf5;">⚙️ เครื่องยนต์ดูด/อัดจริง: HondaECU (Keihin)</strong>
-                  <div class="wiz-sub" id="wizHondaEcuStatus">กำลังค้นหา HondaECU.exe / HondaECU.py ในเครื่อง...</div>
+                  <strong style="font-size:13px; color:#ecfdf5;">⚙️ เครื่องยนต์ดูด/อัดจริง: HondaECU</strong>
+                  <div class="wiz-sub" id="wizHondaEcuStatus" style="font-size:11.5px;">กำลังค้นหา HondaECU.exe / HondaECU.py...</div>
                 </div>
                 <div class="row" style="gap:6px;">
                   <button type="button" class="btn sm" id="wizHondaEcuRefreshBtn">ค้นหาใหม่</button>
@@ -1578,110 +1669,119 @@
               </div>
               <input type="text" id="wizHondaEcuPathInput" class="mono" placeholder="เส้นทางไฟล์ HondaECU.exe หรือ HondaECU.py" />
             </div>
-          </div>
 
-          <!-- Always-Visible 4 Modern Real-Only ECU Identity & Health Cards -->
-          <div class="wiz-ecu-grid ecui-stat-grid">
-            <div class="wiz-stat-card ecui-stat-card">
-              <div class="wiz-stat-head">
-                <span class="wiz-stat-lbl">🏍️ รุ่นรถจักรยานยนต์ (111 รุ่น)</span>
-                <span class="wiz-card-pill is-empty" id="rrModelStatusBadge">ไม่มีข้อมูล</span>
+            <!-- 4 Modern Real-Only ECU Identity & Health Cards -->
+            <div class="ecui-side-cards">
+              <div class="wiz-stat-card ecui-stat-card">
+                <div class="wiz-stat-head">
+                  <span class="wiz-stat-lbl">🏍️ รุ่นรถจักรยานยนต์ (111 รุ่น)</span>
+                  <span class="wiz-card-pill is-empty" id="rrModelStatusBadge">ไม่มีข้อมูล</span>
+                </div>
+                <strong class="wiz-stat-val" id="rrDetectedModel">—</strong>
+                <small class="wiz-stat-sub" id="rrDetectedVendor">ค่ายกล่อง: —</small>
+                <small class="wiz-stat-note" id="rrModelStatusNote">ยังไม่ได้เชื่อมต่อ</small>
               </div>
-              <strong class="wiz-stat-val" id="rrDetectedModel">—</strong>
-              <small class="wiz-stat-sub" id="rrDetectedVendor">ค่ายกล่อง: —</small>
-              <small class="wiz-stat-note" id="rrModelStatusNote">ยังไม่ได้เชื่อมต่อ</small>
-            </div>
-            <div class="wiz-stat-card ecui-stat-card">
-              <div class="wiz-stat-head">
-                <span class="wiz-stat-lbl">🔐 ECM ID ดิบจากกล่อง (5 ไบต์)</span>
-                <span class="wiz-card-pill is-empty" id="rrEcmidStatusBadge">ไม่มีข้อมูล</span>
+              <div class="wiz-stat-card ecui-stat-card">
+                <div class="wiz-stat-head">
+                  <span class="wiz-stat-lbl">🔐 ECM ID ดิบ (5 ไบต์)</span>
+                  <span class="wiz-card-pill is-empty" id="rrEcmidStatusBadge">ไม่มีข้อมูล</span>
+                </div>
+                <strong class="wiz-stat-val mono" id="rrDetectedEcmid">—</strong>
+                <small class="wiz-stat-sub mono" id="rrDetectedPart">Part Code: —</small>
+                <small class="wiz-stat-note" id="rrEcmidStatusNote">ยังไม่ได้เชื่อมต่อ</small>
               </div>
-              <strong class="wiz-stat-val mono" id="rrDetectedEcmid">—</strong>
-              <small class="wiz-stat-sub mono" id="rrDetectedPart">Part Code: —</small>
-              <small class="wiz-stat-note" id="rrEcmidStatusNote">ยังไม่ได้เชื่อมต่อ</small>
+              <div class="ecui-mini-row">
+                <div class="wiz-stat-card ecui-stat-card">
+                  <span class="wiz-stat-lbl">🔋 แบตเตอรี่ (≥ 12.2V)</span>
+                  <strong class="wiz-stat-val mono" id="rrDetectedVolt">—</strong>
+                  <small class="wiz-stat-sub" id="rrDetectedVoltHint">รออ่านจากกล่อง</small>
+                </div>
+                <div class="wiz-stat-card ecui-stat-card">
+                  <span class="wiz-stat-lbl">⚡ รอบเครื่อง (0 RPM)</span>
+                  <strong class="wiz-stat-val mono" id="rrDetectedRpm">—</strong>
+                  <small class="wiz-stat-sub" id="rrDetectedPowerHint">กำลังตรวจไฟคอม...</small>
+                </div>
+              </div>
             </div>
-            <div class="wiz-stat-card ecui-stat-card">
-              <span class="wiz-stat-lbl">🔋 แรงดันแบตเตอรี่ (เกณฑ์ ≥ 12.2V)</span>
-              <strong class="wiz-stat-val mono" id="rrDetectedVolt">—</strong>
-              <small class="wiz-stat-sub" id="rrDetectedVoltHint">รออ่านจากกล่อง</small>
-            </div>
-            <div class="wiz-stat-card ecui-stat-card">
-              <span class="wiz-stat-lbl">⚡ รอบเครื่องยนต์ (เกณฑ์ 0 RPM)</span>
-              <strong class="wiz-stat-val mono" id="rrDetectedRpm">—</strong>
-              <small class="wiz-stat-sub" id="rrDetectedPowerHint">สถานะไฟคอม: กำลังตรวจสอบ...</small>
-            </div>
-          </div>
 
-          <!-- Multi-Candidate Confirmation Picker -->
-          <div class="wiz-candidate-box hidden" id="wizCandidatePickerBox" role="alert">
-            <div class="wiz-candidate-head">
-              <strong>⚠️ ECM ID นี้ใช้ร่วมกันหลายรุ่น ต้องยืนยันจากรหัสบนกล่อง</strong>
-              <span class="wiz-sub" id="wizCandidateSub">กรุณาดูสติกเกอร์รหัสกล่องจริงบนตัวรถ แล้วกดเลือกรุ่นที่ตรงกันเพื่อปลดล็อกปุ่มดูด/อัดไฟล์</span>
+            <!-- Multi-Candidate Confirmation Picker -->
+            <div class="wiz-candidate-box hidden" id="wizCandidatePickerBox" role="alert">
+              <div class="wiz-candidate-head">
+                <strong>⚠️ ECM ID นี้ใช้ร่วมกันหลายรุ่น ต้องยืนยันจากรหัสบนกล่อง</strong>
+                <span class="wiz-sub" id="wizCandidateSub">ดูสติกเกอร์รหัสกล่องจริงบนตัวรถ แล้วกดเลือกรุ่นที่ตรงกัน</span>
+              </div>
+              <div class="wiz-candidate-list" id="wizCandidateList"></div>
             </div>
-            <div class="wiz-candidate-list" id="wizCandidateList"></div>
-          </div>
 
-          <!-- Shindengen Pro Virtual Read (VR) Banner -->
-          <div class="wiz-banner is-info hidden" id="wizShindengenLockBanner" role="status">
-            <div class="stack" style="gap:8px;">
-              <div>
-                <strong>⚡ โหมด Virtual Read (VR) สำหรับกล่อง Shindengen:</strong> กล่องตระกูล Shindengen (PCX, Click, ADV, Lead, Giorno+) ปิดคำสั่งอ่าน Flash ผ่านสาย K-Line จากโรงงาน — ใช้แท็บ <strong>📥 ดูดไฟล์จากกล่อง</strong> (โหมด Virtual Read) เพื่อดึงไฟล์ต้นฉบับตรง ECM ID จริงจากคลัง (ปุ่มอัดไฟล์ยังล็อกเพื่อความปลอดภัย)
-              </div>
-              <div class="wiz-shindengen-action-row">
-                <button type="button" class="btn wiz-btn-green sm" id="wizShindengenLoadStockBtn">⚡ เริ่ม Virtual Read จากคลัง ECM Library</button>
-                <span class="wiz-sub" id="wizShindengenStockHint">กำลังตรวจสอบไฟล์ Stock ในคลัง ECM Library...</span>
+            <!-- Shindengen Pro Virtual Read (VR) Banner -->
+            <div class="wiz-banner is-info hidden" id="wizShindengenLockBanner" role="status">
+              <div class="stack" style="gap:8px;">
+                <div>
+                  <strong>⚡ โหมด Virtual Read (VR) สำหรับกล่อง Shindengen:</strong> ใช้แท็บ <strong>📥 ดูดไฟล์จากกล่อง</strong> (Virtual Read) เพื่อดึงไฟล์ต้นฉบับตรง ECM ID จริงจากคลัง (ปุ่มอัดไฟล์ล็อกเพื่อความปลอดภัย)
+                </div>
+                <div class="wiz-shindengen-action-row">
+                  <button type="button" class="btn wiz-btn-green sm" id="wizShindengenLoadStockBtn">⚡ เริ่ม Virtual Read จากคลัง</button>
+                  <span class="wiz-sub" id="wizShindengenStockHint">กำลังตรวจสอบไฟล์ Stock ในคลัง...</span>
+                </div>
               </div>
             </div>
-          </div>
 
-          <!-- Collapsible Debug ECM ID & Read-Only K-Line Service Scanner -->
-          <div class="wiz-debug-wrap">
-            <div class="row" style="justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <div class="row" style="gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn sm wiz-debug-toggle" id="wizEcmDebugToggleBtn" aria-expanded="false">🔍 โหมด Debug ECM ID</button>
-                <button type="button" class="btn sm wiz-debug-toggle" id="wizKlineScanBtn" title="สแกนทุก Service แบบ Read-Only 100% (ไม่มีคำสั่งเขียน/ลบ)">🔬 สแกนคำสั่ง K-Line (Read-Only)</button>
-              </div>
-              <span class="wiz-sub mono" id="wizDbgDbAudit" style="font-size:11px;">ฐานข้อมูล 111 รุ่น: กำลังตรวจความถูกต้อง...</span>
-            </div>
-            <div class="wiz-debug-panel hidden" id="wizKlineScanPanel">
-              <div class="row" style="justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                <strong style="font-size:12.5px; color:#6ee7b7;" id="wizKlineScanStatus">🔬 Read-Only K-Line Scanner: พร้อมสแกน 35 คำสั่ง (ไม่เขียน/ไม่ลบ Flash 100%)</strong>
+            <!-- Collapsible Debug ECM ID & Read-Only K-Line Service Scanner -->
+            <div class="wiz-debug-wrap">
+              <div class="row" style="justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
                 <div class="row" style="gap:6px; flex-wrap:wrap;">
-                  <button type="button" class="btn danger sm" id="wizKlineScanStopBtn" disabled>หยุดสแกน</button>
-                  <button type="button" class="btn wiz-btn-green sm" id="wizKlineScanCopyBtn" disabled>📋 คัดลอกผลสแกนทั้งหมด</button>
+                  <button type="button" class="btn sm wiz-debug-toggle" id="wizEcmDebugToggleBtn" aria-expanded="false">🔍 Debug ECM ID</button>
+                  <button type="button" class="btn sm wiz-debug-toggle" id="wizKlineScanBtn" title="สแกนทุก Service แบบ Read-Only 100%">🔬 สแกน K-Line</button>
                 </div>
+                <span class="wiz-sub mono" id="wizDbgDbAudit" style="font-size:10.5px;">ฐานข้อมูล 111 รุ่น</span>
               </div>
-              <div class="wiz-scan-summary mono" id="wizKlineScanSummary">ตอบกลับ (ACK): 0 • ปฏิเสธ (7F): 0 • ไม่ตอบ (EMPTY): 0</div>
-              <pre class="mono wiz-dbg-pre wiz-scan-pre" id="wizKlineScanOutput">กด "🔬 สแกนคำสั่ง K-Line (Read-Only)" เพื่อยิงตรวจคำสั่งอ่านทั้งหมด (0x71, 0x10, 0x27, 0x23, 0x82, 0x7B–0x7E) และดูค่า Hex จริงจากกล่อง</pre>
-            </div>
-            <div class="wiz-debug-panel hidden" id="wizEcmDebugPanel">
-              <div class="wiz-dbg-grid">
+              <div class="wiz-debug-panel hidden" id="wizKlineScanPanel">
+                <div class="row" style="justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <strong style="font-size:12px; color:#6ee7b7;" id="wizKlineScanStatus">🔬 Read-Only K-Line Scanner (35 คำสั่ง)</strong>
+                  <div class="row" style="gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="btn danger sm" id="wizKlineScanStopBtn" disabled>หยุด</button>
+                    <button type="button" class="btn wiz-btn-green sm" id="wizKlineScanCopyBtn" disabled>📋 คัดลอก</button>
+                  </div>
+                </div>
+                <div class="wiz-scan-summary mono" id="wizKlineScanSummary">ACK: 0 • 7F: 0 • EMPTY: 0</div>
+                <pre class="mono wiz-dbg-pre wiz-scan-pre" id="wizKlineScanOutput">กด "🔬 สแกน K-Line" เพื่อตรวจคำสั่งอ่านทั้งหมดแบบ Read-Only 100%</pre>
+              </div>
+              <div class="wiz-debug-panel hidden" id="wizEcmDebugPanel">
+                <div class="wiz-dbg-grid">
+                  <div class="wiz-dbg-cell">
+                    <span class="wiz-dbg-lbl">Raw Response (Hex)</span>
+                    <code class="mono wiz-dbg-val" id="wizDbgRawHex">—</code>
+                  </div>
+                  <div class="wiz-dbg-cell">
+                    <span class="wiz-dbg-lbl">Checksum</span>
+                    <code class="mono wiz-dbg-val" id="wizDbgChecksum">—</code>
+                  </div>
+                </div>
                 <div class="wiz-dbg-cell">
-                  <span class="wiz-dbg-lbl">Raw Response ทั้งหมด (Hex)</span>
-                  <code class="mono wiz-dbg-val" id="wizDbgRawHex">—</code>
+                  <span class="wiz-dbg-lbl">การถอดรหัสทีละขั้น</span>
+                  <pre class="mono wiz-dbg-pre" id="wizDbgDecodeSteps">ยังไม่มีข้อมูลการสื่อสารจากกล่อง ECU</pre>
                 </div>
                 <div class="wiz-dbg-cell">
-                  <span class="wiz-dbg-lbl">ผลการตรวจ Checksum</span>
-                  <code class="mono wiz-dbg-val" id="wizDbgChecksum">—</code>
+                  <span class="wiz-dbg-lbl">TX / RX Log</span>
+                  <pre class="mono wiz-dbg-pre" id="wizDbgTxRxLog">—</pre>
                 </div>
               </div>
-              <div class="wiz-dbg-cell">
-                <span class="wiz-dbg-lbl">การถอดรหัสทีละขั้น (Header → Offset → 5-Byte ECM ID → Exact DB Match)</span>
-                <pre class="mono wiz-dbg-pre" id="wizDbgDecodeSteps">ยังไม่มีข้อมูลการสื่อสารจากกล่อง ECU</pre>
-              </div>
-              <div class="wiz-dbg-cell">
-                <span class="wiz-dbg-lbl">TX / RX Log พร้อม Timestamp</span>
-                <pre class="mono wiz-dbg-pre" id="wizDbgTxRxLog">—</pre>
-              </div>
             </div>
-          </div>
-        </div>
 
-        <!-- 2 Full-Page Sub-Tabs: [Read ROM] | [Write / Flash] -->
-        <div class="ecui-subtabs" role="tablist" aria-label="โหมดดูดและอัดไฟล์ ECU">
-          <button type="button" class="ecui-subtab active" data-ecui-subtab="read" id="ecuiSubTabReadBtn">📥 ดูดไฟล์จากกล่อง (Read ROM)</button>
-          <button type="button" class="ecui-subtab" data-ecui-subtab="write" id="ecuiSubTabWriteBtn">⚡ อัดไฟล์ลงกล่อง (กันกล่องหลับ 7 ข้อ)</button>
-        </div>
+            <!-- Collapsible K-Line / HondaECU Communication Log -->
+            <details class="wiz-log-details" open>
+              <summary>บันทึกการสื่อสาร (K-Line / HondaECU Log)</summary>
+              <pre id="rrLogBox" class="raw-log wiz-log-box">เลือกสายและกด "เชื่อมต่อ &amp; อ่านกล่อง" เพื่อเริ่มต้น</pre>
+            </details>
+          </aside>
+
+          <!-- RIGHT COLUMN: Main Read ROM / Write Flash Workbench + Progress Dock -->
+          <div class="ecui-right-col">
+            <!-- 2 Full-Page Sub-Tabs: [Read ROM] | [Write / Flash] -->
+            <div class="ecui-subtabs" role="tablist" aria-label="โหมดดูดและอัดไฟล์ ECU">
+              <button type="button" class="ecui-subtab active" data-ecui-subtab="read" id="ecuiSubTabReadBtn">📥 ดูดไฟล์จากกล่อง (Read ROM)</button>
+              <button type="button" class="ecui-subtab" data-ecui-subtab="write" id="ecuiSubTabWriteBtn">⚡ อัดไฟล์ลงกล่อง (กันกล่องหลับ 7 ข้อ)</button>
+            </div>
 
         <!-- SUB-TAB 1: Read ROM -->
         <div class="stack ecui-subpane" id="ecuIoReadPane" style="gap:12px;">
@@ -1735,6 +1835,16 @@
                   <option value="demo_keihin_64">Honda Wave / Keihin 64 KB (ตาราง Fuel + Ignition + Rev Limit + XDF)</option>
                 </select>
               </div>
+              <div class="field" id="rrBinOnlyOptsWrap" style="grid-column:1 / -1; display:flex; flex-direction:column; gap:6px;">
+                <label class="sw" title="ดูดเอาเฉพาะไฟล์ .bin จากกล่องรถโดยตรง ไม่บังคับต้องมีไฟล์ .xdf หรือไฟล์ต้นฉบับในคลัง (ใช้งานได้ทั้งบนเว็บและโปรแกรม)">
+                  <input type="checkbox" id="rrBinOnlyChk" checked />
+                  📦 ดูดเอาเฉพาะไฟล์ .bin จากรถ (ไม่ต้องมี .xdf หรือไฟล์ต้นฉบับ • ใช้ได้บนเว็บและโปรแกรม)
+                </label>
+                <label class="sw" title="อนุญาตให้ดูดอ่านไฟล์ .bin ขณะเครื่องยนต์ติดอยู่ (RPM > 0) ได้ แนะนำเดินเบานิ่งๆ ไม่เร่งเครื่อง">
+                  <input type="checkbox" id="rrAllowRunningEngineChk" checked />
+                  🏍️ อนุญาตดูดไฟล์ขณะสตาร์ตเครื่องได้ (RPM &gt; 0 • เฉพาะการดูดอ่าน ไม่บังคับดับเครื่อง)
+                </label>
+              </div>
               <div class="field" id="rrAutoUploadLibWrap" style="grid-column:1 / -1;">
                 <label class="sw" title="เมื่อดูดไฟล์ .bin สำเร็จและ Checksum ผ่าน จะอัปโหลดเก็บเข้าคลัง ECM Library ตรงตามรหัสกล่องให้อัตโนมัติ (เฉพาะแอดมิน)">
                   <input type="checkbox" id="rrAutoUploadLibChk" checked />
@@ -1767,23 +1877,112 @@
           </div>
         </div>
 
-        <!-- SUB-TAB 2: Write / Flash ECU with Strict 7-Item Anti-Brick Checklist -->
-        <div class="stack ecui-subpane hidden" id="ecuIoWritePane" style="gap:12px;">
-          <div class="wiz-card stack" style="gap:6px;">
-            <div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <strong style="font-size:13.5px;">ไฟล์ .bin ที่เตรียมอัดลงกล่อง (แก้ Checksum อัตโนมัติ)</strong>
-              <button type="button" class="btn sm" id="fwPickOtherBtn">📂 เลือกไฟล์ .bin อื่นจากเครื่อง...</button>
+        <!-- SUB-TAB 2: Write / Flash ECU — 2-Column Pro Flash Cockpit (Carbon-Emerald + LED Safety Gate) -->
+        <div class="stack ecui-subpane hidden fw-cockpit" id="ecuIoWritePane" style="gap:14px;">
+          <!-- Cable Unplug / Interrupted Flash Recovery Banner -->
+          <div class="fw-recovery-banner hidden" id="fwRecoveryBanner" role="alert">
+            <div class="fw-recovery-copy">
+              <strong id="fwRecoveryTitle">🔌 ตรวจพบการอัดไฟล์ค้าง / สายหลุดกลางทาง!</strong>
+              <span id="fwRecoverySub">เสียบสาย USB กลับให้แน่น + บิดกุญแจ OFF → ON แล้วกด "🔄 เชื่อมสายใหม่ &amp; อัดต่อ" เพื่อปลุกกล่องจาก Bootloader และอัดให้จบ 100%</span>
             </div>
-            <div class="mono" id="fwRomSummary" style="font-size:12.5px;">ยังไม่ได้เปิดไฟล์ .bin (เปิดไฟล์ในหน้า เขียน/จูนไฟล์ หรือกดเลือกไฟล์จากเครื่องด้านขวา)</div>
+            <div class="row" style="gap:8px; flex-wrap:wrap; flex-shrink:0;">
+              <button type="button" class="btn wiz-btn-green sm" id="fwRecoveryFlashBtn">🔄 เชื่อมสายใหม่ &amp; อัดต่อ (Recovery)</button>
+              <button type="button" class="btn sm" id="fwRecoveryDismissBtn">ปิดแจ้งเตือน</button>
+            </div>
           </div>
 
-          <div class="wiz-card stack" id="fwSafetyBox" style="gap:8px;">
-            <div class="row" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <strong>เช็กลิสต์กันกล่องหลับ 7 ข้อ (ต้องผ่านครบทุกข้อ ไม่มีปุ่มข้าม)</strong>
-              <button type="button" class="btn wiz-btn-green sm" id="fwPreFlightBtn">✓ ตรวจเช็กลิสต์ทั้ง 7 ข้อเดี๋ยวนี้</button>
+          <!-- 3-Step Live Flash Stage Tracker -->
+          <div class="fw-stage-bar" id="fwStageTracker" aria-label="ขั้นตอนการอัดไฟล์ลงกล่อง">
+            <div class="fw-stage-step" data-fw-stage="backup">
+              <span class="fw-stage-num mono">1</span>
+              <div class="fw-stage-copy">
+                <strong>สำรองไฟล์เดิม</strong>
+                <span>ดูด ROM เดิมเก็บอัตโนมัติ</span>
+              </div>
             </div>
-            <div class="wiz-banner is-info" id="fwSafetyBanner">กด "ตรวจเช็กลิสต์ทั้ง 7 ข้อเดี๋ยวนี้" เพื่อตรวจ ECM ID จริง, ขนาดไฟล์, Checksum, แบตเตอรี่ และสถานะสายชาร์จโน๊ตบุ๊ก</div>
-            <div class="stack" id="fwSafetyList" style="gap:5px;"></div>
+            <div class="fw-stage-conn" aria-hidden="true"></div>
+            <div class="fw-stage-step" data-fw-stage="write">
+              <span class="fw-stage-num mono">2</span>
+              <div class="fw-stage-copy">
+                <strong>ลบ &amp; เขียน ROM</strong>
+                <span>อัดไฟล์ + แก้ Checksum</span>
+              </div>
+            </div>
+            <div class="fw-stage-conn" aria-hidden="true"></div>
+            <div class="fw-stage-step" data-fw-stage="verify">
+              <span class="fw-stage-num mono">3</span>
+              <div class="fw-stage-copy">
+                <strong>ปลุกกล่องตรวจซ้ำ</strong>
+                <span>ยืนยัน ECM ID หลังอัด</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2-Column Cockpit Grid -->
+          <div class="fw-cockpit-grid">
+            <!-- LEFT COLUMN: ROM Dropzone + Comparison Telemetry Strip -->
+            <div class="fw-panel fw-col-file">
+              <div class="fw-panel-head">
+                <div class="row" style="gap:8px; align-items:center;">
+                  <span class="fw-panel-icon" aria-hidden="true">💾</span>
+                  <div>
+                    <strong class="fw-panel-title">ไฟล์ .bin ที่เตรียมอัดลงกล่อง</strong>
+                    <div class="fw-panel-sub">แก้ Checksum อัตโนมัติ • รองรับลากวางไฟล์ .bin</div>
+                  </div>
+                </div>
+                <span class="fw-source-chip mono" id="fwRomSourceChip">ยังไม่ได้เลือก</span>
+              </div>
+
+              <div class="fw-dropzone" id="fwDropZone" tabindex="0" role="button" aria-label="ลากวางไฟล์ .bin หรือคลิกเพื่อเลือกไฟล์">
+                <div class="fw-dropzone-ico" aria-hidden="true">📂</div>
+                <div class="fw-dropzone-title mono" id="fwRomFileName">ลากวางไฟล์ .bin ที่นี่ หรือกดเลือกไฟล์</div>
+                <div class="fw-dropzone-sub" id="fwRomSummary">ยังไม่ได้เปิดไฟล์ .bin (เปิดไฟล์ในหน้า เขียน/จูนไฟล์ หรือกดเลือกไฟล์จากเครื่อง)</div>
+                <div class="row" style="gap:8px; justify-content:center; margin-top:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn sm fw-pick-btn" id="fwPickOtherBtn">📂 เลือกไฟล์ .bin จากเครื่อง...</button>
+                </div>
+              </div>
+
+              <div class="fw-meta-grid">
+                <div class="fw-meta-tile">
+                  <span class="fw-meta-k">ขนาด ROM</span>
+                  <strong class="fw-meta-v mono" id="fwMetaSize">—</strong>
+                </div>
+                <div class="fw-meta-tile">
+                  <span class="fw-meta-k">CRC32</span>
+                  <strong class="fw-meta-v mono" id="fwMetaCrc">—</strong>
+                </div>
+                <div class="fw-meta-tile">
+                  <span class="fw-meta-k">รุ่น/รหัสในไฟล์</span>
+                  <strong class="fw-meta-v mono" id="fwMetaModel">—</strong>
+                </div>
+                <div class="fw-meta-tile">
+                  <span class="fw-meta-k">Checksum</span>
+                  <strong class="fw-meta-v" id="fwMetaChk">—</strong>
+                </div>
+              </div>
+            </div>
+
+            <!-- RIGHT COLUMN: Traffic-Light LED 7-Item Anti-Brick Checklist -->
+            <div class="fw-panel fw-col-safety" id="fwSafetyBox">
+              <div class="fw-panel-head">
+                <div class="row" style="gap:8px; align-items:center;">
+                  <span class="fw-led-master is-wait" id="fwMasterLed" aria-hidden="true"></span>
+                  <div>
+                    <strong class="fw-panel-title">เช็กลิสต์กันกล่องหลับ 7 ข้อ</strong>
+                    <div class="fw-panel-sub">ต้องผ่านครบทุกข้อ ไม่มีปุ่มข้าม</div>
+                  </div>
+                </div>
+                <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
+                  <span class="fw-traffic-pill is-wait mono" id="fwTrafficPill">🟡 รอตรวจ</span>
+                  <button type="button" class="btn wiz-btn-green sm" id="fwPreFlightBtn">✓ ตรวจเช็กลิสต์ทั้ง 7 ข้อเดี๋ยวนี้</button>
+                </div>
+              </div>
+
+              <div class="wiz-banner is-info" id="fwSafetyBanner">กด "ตรวจเช็กลิสต์ทั้ง 7 ข้อเดี๋ยวนี้" เพื่อตรวจ ECM ID จริง, ขนาดไฟล์, Checksum, แบตเตอรี่ และสถานะสายชาร์จโน๊ตบุ๊ก</div>
+              <div class="fw-led-list" id="fwSafetyList">
+                <div class="fw-led-placeholder">กดปุ่มสีเขียวด้านบนเพื่อสแกนกล่อง ECU จริงและเปิดไฟสถานะเช็กลิสต์ทั้ง 7 ข้อ</div>
+              </div>
+            </div>
           </div>
 
           <div class="hidden">
@@ -1794,8 +1993,37 @@
             </select>
           </div>
 
-          <div class="row" style="justify-content:flex-end; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn wiz-btn-green" id="fwFlashStartBtn" disabled>⚡ เริ่มอัดไฟล์ลงกล่อง ECU</button>
+          <!-- Real-Time 3-Phase Flash Safety Guide (Pre-Flash / Active Flashing / Post-Flash) -->
+          <div class="fw-live-guide" id="fwLiveGuideBox" data-phase="pre">
+            <div class="fw-guide-head">
+              <strong class="fw-guide-title" id="fwGuideTitle">📋 คำแนะนำก่อนอัดไฟล์ลงกล่อง ECU (ตรวจครบ 4 ข้อเพื่อกันกล่องหลับ)</strong>
+              <span class="fw-guide-badge mono" id="fwGuideBadge">ระยะที่ 1/3 • เตรียมก่อนอัด</span>
+            </div>
+            <ol class="fw-guide-steps" id="fwGuideSteps">
+              <li><span class="fw-guide-num mono">1</span><span><b>บิดสวิตช์กุญแจเป็น ON แต่ห้ามสตาร์ทเครื่อง</b> — รอบเครื่องต้องเป็น 0 RPM และปิดสวิตช์ไฟหน้า/โหลดไฟที่ไม่จำเป็น</span></li>
+              <li><span class="fw-guide-num mono">2</span><span><b>เช็กแรงดันแบตเตอรี่ ≥ 12.2V</b> — แนะนำคีบเครื่องชาร์จไฟเลี้ยง 13.5V ไว้ตลอดการอัดเพื่อกันไฟตกกลางคัน</span></li>
+              <li><span class="fw-guide-num mono">3</span><span><b>ตรวจไฟล์ .bin ให้ตรงรุ่นและขนาดกล่อง 100%</b> — เสียบสาย FTDI 4-Pin ให้แน่น และปิดโปรแกรมจูนอื่นที่แย่งพอร์ต COM</span></li>
+              <li><span class="fw-guide-num mono">4</span><span><b>เสียบสายชาร์จโน้ตบุ๊ก</b> — ห้ามปล่อยให้คอมพิวเตอร์พักหน้าจอหรือแบตหมดระหว่างกำลังเขียนข้อมูล</span></li>
+            </ol>
+          </div>
+
+          <!-- Full-Width Pro Flash Action Dock -->
+          <div class="fw-action-dock" id="fwActionDock">
+            <div class="fw-action-info">
+              <span class="fw-dock-led is-wait" id="fwDockLed" aria-hidden="true"></span>
+              <div>
+                <strong id="fwReadyTitle" style="font-size:13.5px; color:#ecfdf5;">ยังไม่พร้อมอัดไฟล์ลงกล่อง</strong>
+                <div class="fw-panel-sub" id="fwReadyHint">เลือกไฟล์ .bin และกดตรวจเช็กลิสต์ทั้ง 7 ข้อให้ผ่านก่อนเพื่อปลดล็อกปุ่มอัด</div>
+              </div>
+            </div>
+            <div class="row" style="gap:8px; flex-wrap:wrap; align-items:center;">
+              <div class="seg-ctrl fw-speed-seg" role="group" aria-label="ความเร็วการอัดไฟล์">
+                <button type="button" class="seg-btn active" id="fwStdFlashModeBtn" title="ดูดสำรองไฟล์เดิมจากกล่องก่อนอัดทุกครั้ง (ปลอดภัยสูงสุด)">🛡️ อัดมาตรฐาน</button>
+                <button type="button" class="seg-btn" id="fwFastFlashModeBtn" title="อัดไว (Fast Flash): ข้ามการดูดสำรองซ้ำและลดดีเลย์พอร์ต แต่ยังเช็ก ECM ID + Checksum ครบ">⚡ อัดไว (Fast)</button>
+              </div>
+              <button type="button" class="btn sm fw-recovery-dock-btn" id="fwOpenRecoveryBtn" title="ใช้เมื่อสาย USB หลุดกลางทางขณะอัด — เสียบสายใหม่แล้วอัดต่อจาก Bootloader">🩹 สายหลุด / อัดต่อ</button>
+              <button type="button" class="btn wiz-btn-green fw-cta-flash" id="fwFlashStartBtn" disabled>⚡ เริ่มอัดไฟล์ลงกล่อง ECU</button>
+            </div>
           </div>
         </div>
 
@@ -1846,12 +2074,8 @@
             <button type="button" class="btn wiz-btn-green" id="rrLoadTuneBtn" disabled>🛠️ ส่งไปเปิดในหน้าเขียน/จูนไฟล์ →</button>
           </div>
         </div>
-
-        <!-- Collapsible K-Line / HondaECU Communication Log -->
-        <details class="wiz-log-details" open>
-          <summary>บันทึกรายละเอียดการสื่อสาร (K-Line / HondaECU Log)</summary>
-          <pre id="rrLogBox" class="raw-log wiz-log-box">เลือกสายและกด "เชื่อมต่อ &amp; อ่านกล่อง" เพื่อเริ่มต้น</pre>
-        </details>
+          </div>
+        </div>
       </div>
     </section>
   </main>
@@ -2122,7 +2346,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="lockTitle">ProNaluedon Moto — ล็อกอินด้วยรหัสเครื่อง (HWID)</h2>
-            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.6.3</span>
+            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.6.4</span>
           </div>
           <p>คัดลอกรหัส HWID เครื่องของคุณส่งให้แอดมินเพื่อขอรับ License Key (รายเดือน หรือ ถาวร)</p>
         </div>
@@ -2215,7 +2439,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="updModalTitle">ศูนย์อัปเดตและเวอร์ชันโปรแกรม</h2>
-            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.6.3</span>
+            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.6.4</span>
           </div>
           <p id="updModalSubtitle">ตรวจสอบเวอร์ชันล่าสุด แนะนำการอัปเดต และอัปเกรดภายในโปรแกรมอัตโนมัติ</p>
         </div>
@@ -2225,7 +2449,7 @@
         <div class="upd-ver-compare">
           <div class="lic-info-cell">
             <span>เวอร์ชันที่ติดตั้งอยู่</span>
-            <strong class="mono" id="updModalCurVer">v1.6.3</strong>
+            <strong class="mono" id="updModalCurVer">v1.6.4</strong>
           </div>
           <div class="lic-info-cell">
             <span>เวอร์ชันล่าสุดที่พบ</span>
@@ -2319,9 +2543,40 @@
     </div>
   </div>
 
+  <!-- Pre-Flash Safety Confirmation Modal -->
+  <div class="welcome-modal-backdrop hidden" id="fwConfirmModal" role="dialog" aria-modal="true" aria-labelledby="fwConfirmTitle">
+    <div class="welcome-modal fw-confirm-modal">
+      <div class="fw-confirm-hero">
+        <span style="font-size:28px;" aria-hidden="true">⚡</span>
+        <div>
+          <span class="admin-urgent-kicker" style="color:#fca5a5;">ยืนยันความปลอดภัยก่อนเขียนข้อมูล • ECU FLASH SAFETY</span>
+          <h2 id="fwConfirmTitle" style="margin:2px 0 0; font-size:17px; color:#ffffff;">ยืนยันเริ่มอัดไฟล์ลงกล่อง ECU</h2>
+        </div>
+      </div>
+      <div class="welcome-body" style="padding:16px 20px; gap:12px;">
+        <div class="fw-confirm-summary" id="fwConfirmSummary">
+          <div><span>รุ่นรถ / กล่อง ECU</span><strong id="fwConfModel">—</strong></div>
+          <div><span>ECM ID ดิบ</span><strong class="mono" id="fwConfEcmid">—</strong></div>
+          <div><span>ไฟล์ .bin ที่จะอัด</span><strong class="mono" id="fwConfFile">—</strong></div>
+          <div><span>โหมดการอัด</span><strong id="fwConfMode">—</strong></div>
+        </div>
+        <ul class="fw-confirm-rules">
+          <li>1️⃣ <strong>บิดกุญแจ ON ห้ามสตาร์ทเครื่อง</strong> (ต้องเป็น 0 RPM) และแรงดันแบตเตอรี่ <strong>≥ 12.2V</strong></li>
+          <li>2️⃣ <strong>ห้ามถอดสาย USB / ปลั๊ก 4-Pin</strong> และ <strong>ห้ามปิดสวิตช์กุญแจ</strong> จนกว่าแถบจะครบ 100%</li>
+          <li>3️⃣ <strong>ห้ามปิดโปรแกรมหรือพับหน้าจอโน้ตบุ๊ก</strong> ระหว่างกำลังลบและเขียนหน่วยความจำกล่อง</li>
+          <li>4️⃣ <strong>เมื่ออัดเสร็จครบ 100%:</strong> ให้บิดกุญแจ <strong>OFF รอ 5–10 วินาที</strong> แล้วค่อยเปิด ON ใหม่ก่อนสตาร์ท</li>
+        </ul>
+      </div>
+      <div class="welcome-footer" style="padding:12px 20px 16px;">
+        <button type="button" class="btn" id="fwConfirmCancelBtn">ยกเลิก</button>
+        <button type="button" class="btn wiz-btn-green" id="fwConfirmGoBtn">✅ ตรวจครบแล้ว — เริ่มอัดไฟล์ทันที</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toastBox" role="status" aria-live="polite"></div>
 
-  <script src="../core/thaiDictionary.js?v=53"></script>
+  <script src="../core/thaiDictionary.js?v=80"></script>
   <script src="../core/obdProtocol.js?v=73"></script>
   <script src="../core/elmBleTransport.js?v=71"></script>
   <script src="../core/simulator.js?v=53"></script>
@@ -2330,14 +2585,15 @@
   <script src="../core/cuwParser.js?v=68"></script>
   <script src="../core/hondaRom.js?v=53"></script>
   <script src="../core/hondaEcuDb.js?v=53"></script>
-  <script src="../core/releaseConfig.js?v=73"></script>
-  <script src="../core/tuneEditorEngine.js?v=54"></script>
+  <script src="../core/releaseConfig.js?v=81"></script>
+  <script src="../core/tuneEditorEngine.js?v=81"></script>
   <script src="../core/logGridEngine.js?v=64"></script>
   <script src="../core/binMapScanner.js?v=64"></script>
-  <script src="../core/webKlineFlasher.js?v=64"></script>
+  <script src="../core/webKlineFlasher.js?v=76"></script>
+  <script src="../core/widebandAfr.js?v=80"></script>
   <script src="charts.js?v=66"></script>
   <script src="webBridge.js?v=73"></script>
-  <script src="app.js?v=73"></script>
-  <script src="mapEditor.js?v=67"></script>
+  <script src="app.js?v=81"></script>
+  <script src="mapEditor.js?v=81"></script>
 </body>
 </html>

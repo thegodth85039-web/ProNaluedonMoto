@@ -1333,7 +1333,7 @@
 
         const key = `${r},${c}`;
         cellKeys.push(key);
-        const reason = `AI (${preset.label}): ${curVal.toFixed(dec)} → ${nextVal.toFixed(dec)} (${deltaLabel})`;
+        const reason = `สูตรช่าง (${preset.label}): ${curVal.toFixed(dec)} → ${nextVal.toFixed(dec)} (${deltaLabel})`;
         suggestions.push({
           key,
           row: r,

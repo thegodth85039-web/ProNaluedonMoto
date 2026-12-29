@@ -7,7 +7,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const APP_VERSION = '1.6.3';
+  const APP_VERSION = '1.6.4';
   const PRODUCT_NAME = 'ProNaluedon Moto';
   const GITHUB_OWNER = 'thegodth85039-web';
   const GITHUB_REPO = 'ProNaluedonMoto';
@@ -39,6 +39,18 @@
   }
 
   const CHANGELOGS = [
+    {
+      version: '1.6.4',
+      date: '2026-12-29',
+      title: 'โฉมใหม่ Pro Motorsport Studio + เก็บค่า AFR 2D + หัววัด Wideband USB/Serial + คำแนะนำอัดไฟล์สด 3 ระยะ + โหมดอัดไว/กู้กล่องสายหลุด',
+      items: [
+        'ปรับโฉม UI ทั้งโปรแกรมเป็น Pro Motorsport Studio (ธีมมืดคาร์บอน-เขียวมรกต/แดงเรซซิ่ง สลับโหมดสว่างได้) และลบคำว่า "AI" ออกทั้งหมดเป็นภาษาช่างจูนแท้ๆ',
+        'เพิ่มระบบเก็บค่า AFR เฉลี่ย & จำนวน Hit ลงบนตาราง 2D พร้อมแถบเครื่องมือเก็บ AFR, ส่งออก CSV และปรับน้ำมันปลอดภัย (±5%)',
+        'รองรับหัววัด Wideband AFR แท้ผ่าน USB/Serial พอร์ตที่ 2 (AEM UEGO/X-Series, Innovate LC-1/LC-2/MTX-L MTS Binary, Spartan 2/3, Generic ASCII) และเลือกน้ำมัน E0 / E10 / E20 / E85',
+        'หน้าดูด/อัดไฟล์ Pro Command Center เต็มจอ 2 คอลัมน์ + โหมดอัดไว (Fast Flash) + โหมดกู้กล่องสายหลุดอัดต่อ (Recovery) + ล็อกไฟล์ตรงรุ่น 100% + ดูดไฟล์ .bin ได้แม้เครื่องติดอยู่ + คำแนะนำอัดไฟล์สด 3 ระยะพร้อมกล่องยืนยันความปลอดภัยก่อนอัด',
+        'เพิ่ม Crosshair ไฮไลต์แถว/คอลัมน์บนตาราง 2D, คลิกหัวแกนเลือกทั้งแถว/คอลัมน์, ปุ่มซูมขนาดตาราง (A-/A+/ฟิตจอ) และป้ายเทียบค่าเดิม vs ใหม่แบบเรียลไทม์'
+      ]
+    },
     {
       version: '1.6.3',
       date: '2026-12-24',

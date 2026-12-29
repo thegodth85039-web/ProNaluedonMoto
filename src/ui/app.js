@@ -10,7 +10,7 @@
   const HERO_KEYS = ['rpm', 'speed'];
   const ALL_DASH_PIDS = [
     'throttle', 'map', 'iat', 'coolant', 'eot', 'iacv',
-    'injectorMs', 'injectorDuty', 'timing', 'voltage', 'o2Voltage', 'baro',
+    'injectorMs', 'injectorDuty', 'timing', 'voltage', 'o2Voltage', 'afr', 'baro',
     'load', 'stft', 'ltft',
     'tpVolt', 'ectVolt', 'iatVolt', 'mapVolt'
   ];
@@ -21,7 +21,7 @@
   const TILE_GROUPS = [
     { title: 'อากาศและลิ้นเร่ง', cols: 4, keys: ['throttle', 'map', 'iacv', 'baro'] },
     { title: 'อุณหภูมิและระบบไฟ', cols: 4, keys: ['coolant', 'eot', 'iat', 'voltage'] },
-    { title: 'การจ่ายน้ำมัน ไฟจุดระเบิด และภาระเครื่อง', cols: 4, keys: ['injectorMs', 'injectorDuty', 'o2Voltage', 'timing', 'stft', 'ltft', 'load'] },
+    { title: 'การจ่ายน้ำมัน ไฟจุดระเบิด และภาระเครื่อง', cols: 4, keys: ['injectorMs', 'injectorDuty', 'afr', 'o2Voltage', 'timing', 'stft', 'ltft', 'load'] },
     { title: 'แรงดันเซนเซอร์ดิบ (0–5V เช็กสายขาด/ช็อต)', cols: 4, keys: ['tpVolt', 'ectVolt', 'iatVolt', 'mapVolt'] }
   ];
   const TILE_SHORT_LABELS = {
@@ -37,6 +37,7 @@
     injectorDuty: 'โหลดหัวฉีด (Duty)',
     timing: 'องศาไฟจุดระเบิด',
     o2Voltage: 'เซนเซอร์ O2 (ไอเสีย)',
+    afr: 'Wideband AFR จริง',
     stft: 'ชดเชยน้ำมันสั้น (STFT)',
     ltft: 'ชดเชยน้ำมันยาว (LTFT)',
     load: 'ภาระเครื่องยนต์',
@@ -102,7 +103,7 @@
   };
   const ALL_PID_KEYS = [
     'rpm', 'speed', 'coolant', 'eot', 'throttle', 'voltage',
-    'map', 'o2Voltage', 'injectorMs', 'injectorDuty', 'iacv', 'timing', 'iat', 'baro', 'stft', 'ltft', 'load',
+    'map', 'afr', 'o2Voltage', 'injectorMs', 'injectorDuty', 'iacv', 'timing', 'iat', 'baro', 'stft', 'ltft', 'load',
     'tpVolt', 'ectVolt', 'iatVolt', 'mapVolt'
   ];
   const SPARK_HISTORY_LEN = 40;
@@ -159,6 +160,7 @@
     map: '#ec4899',
     iat: '#fb7185',
     o2Voltage: '#22d3ee',
+    afr: '#10b981',
     injectorMs: '#c084fc',
     injectorDuty: '#fb7185',
     voltage: '#4ade80',
@@ -326,7 +328,7 @@
 
   function formatVal(val, key) {
     if (val === undefined || val === null || Number.isNaN(Number(val))) return '-';
-    if (key === 'voltage' || key === 'maf' || key === 'injectorMs') return Number(val).toFixed(2);
+    if (key === 'voltage' || key === 'maf' || key === 'injectorMs' || key === 'afr') return Number(val).toFixed(2);
     if (key === 'o2Voltage' || key === 'tpVolt' || key === 'ectVolt' || key === 'iatVolt' || key === 'mapVolt') return Number(val).toFixed(3);
     if (['boost', 'railPressure', 'egr', 'load', 'stft', 'ltft', 'throttle', 'timing', 'coolant', 'iat', 'injectorDuty'].includes(key)) {
       return Number(val).toFixed(1);
@@ -371,6 +373,7 @@
       pane.classList.toggle('active', pane.id === `tab-${tabId}`);
     });
     document.body.classList.toggle('tune-full-width', tabId === 'tune' || tabId === 'ecui');
+    document.body.classList.toggle('ecui-full-screen', tabId === 'ecui');
     const meta = TAB_META[tabId];
     if (meta) {
       if ($('pageTitle')) $('pageTitle').textContent = meta.title;
@@ -1225,6 +1228,14 @@
   }
 
   function applyTelemetrySample(sample) {
+    if (sample && window.__PND_WIDEBAND_MANAGER__) {
+      const wb = window.__PND_WIDEBAND_MANAGER__.getLiveReading(2500);
+      if (wb && Number.isFinite(wb.afr)) {
+        sample.afr = wb.afr;
+        sample.lambda = wb.lambda;
+        sample._afrSource = 'wideband';
+      }
+    }
     if (sample && sample.injectorDuty === undefined
       && Number.isFinite(Number(sample.injectorMs))
       && Number.isFinite(Number(sample.rpm))
@@ -3115,13 +3126,27 @@
   async function refreshComPorts() {
     const ports = await window.ecuAPI.listSerialPorts();
     const sel = $('comPortSelect');
+    const wbSel = $('wbComPortSelect');
     if (!ports.length) {
-      sel.innerHTML = ('serial' in navigator)
-        ? '<option value="">กดปุ่ม "เชื่อมต่อ COM" เพื่อเปิดหน้าต่างเลือกสาย USB/Bluetooth (Mac / Chrome / Edge)</option>'
-        : '<option value="">เบราว์เซอร์นี้ไม่รองรับ Web Serial (บน Mac กรุณาใช้ Chrome หรือ Edge)</option>';
+      if (sel) {
+        sel.innerHTML = ('serial' in navigator)
+          ? '<option value="">กดปุ่ม "เชื่อมต่อ COM" เพื่อเปิดหน้าต่างเลือกสาย USB/Bluetooth (Mac / Chrome / Edge)</option>'
+          : '<option value="">เบราว์เซอร์นี้ไม่รองรับ Web Serial (บน Mac กรุณาใช้ Chrome หรือ Edge)</option>';
+      }
+      if (wbSel) {
+        wbSel.innerHTML = ('serial' in navigator)
+          ? '<option value="">เลือกพอร์ต Wideband ผ่านหน้าต่างเบราว์เซอร์</option>'
+          : '<option value="">เบราว์เซอร์นี้ไม่รองรับ Web Serial</option>';
+      }
       return;
     }
-    sel.innerHTML = ports.map((p) => `<option value="${p.comPort}">${p.description}</option>`).join('');
+    const optsHtml = ports.map((p) => `<option value="${p.comPort}">${p.description}</option>`).join('');
+    if (sel) sel.innerHTML = optsHtml;
+    if (wbSel) {
+      const prev = wbSel.value;
+      wbSel.innerHTML = `<option value="">-- เลือกพอร์ต Wideband (แยกจากสาย ECU) --</option>${optsHtml}`;
+      if (prev && ports.some((p) => p.comPort === prev)) wbSel.value = prev;
+    }
   }
 
   async function scanJ2534Drivers() {
@@ -5635,7 +5660,7 @@
     initWebAuthUI();
     try {
       const savedTheme = localStorage.getItem('pronaluedon_theme_v2');
-      document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light';
+      document.documentElement.dataset.theme = savedTheme === 'light' ? 'light' : 'dark';
       updateThemeButtonLabel();
       const savedProf = localStorage.getItem('pronaluedon_moto_profile');
       if (savedProf && MOTO_PROFILES[savedProf]) {
@@ -5726,6 +5751,7 @@
     initLicenseGate();
     initAdminAnnouncements();
     initUnifiedCableHub();
+    initWidebandAfrUI();
     initLogGridHeatmap();
     initPresenceReporter();
     loadGarageData();
@@ -5735,6 +5761,123 @@
     renderLiveDtcList();
     refreshComPorts();
     setInterval(telemetryTick, 250);
+  }
+
+  function initWidebandAfrUI() {
+    if (!window.WidebandAfr || typeof window.WidebandAfr.createWidebandManager !== 'function') return;
+    const wbMgr = window.WidebandAfr.createWidebandManager();
+    window.__PND_WIDEBAND_MANAGER__ = wbMgr;
+
+    const protoSel = $('wbProtocolSelect');
+    const baudSel = $('wbBaudSelect');
+    const fuelSel = $('wbFuelSelect');
+    const comSel = $('wbComPortSelect');
+    const connBtn = $('connectWidebandBtn');
+    const discBtn = $('disconnectWidebandBtn');
+    const refBtn = $('wbRefreshPortsBtn');
+    const hintEl = $('wbProtocolHint');
+    const badgeEl = $('wbStatusBadge');
+    const hzEl = $('wbHzBadge');
+    const afrEl = $('wbLiveAfrVal');
+    const lamEl = $('wbLiveLambdaVal');
+    const rawEl = $('wbRawPreview');
+
+    function syncProtocolHintAndBaud() {
+      const pid = protoSel ? protoSel.value : 'aem';
+      const prof = window.WidebandAfr.PROTOCOL_PROFILES[pid] || window.WidebandAfr.PROTOCOL_PROFILES.aem;
+      if (baudSel && prof && prof.defaultBaud) {
+        baudSel.value = String(prof.defaultBaud);
+      }
+      if (hintEl && prof && prof.hint) {
+        hintEl.textContent = prof.hint;
+      }
+    }
+
+    function renderWidebandState(st) {
+      if (!st) return;
+      if (connBtn) connBtn.classList.toggle('hidden', Boolean(st.connected));
+      if (discBtn) discBtn.classList.toggle('hidden', !st.connected);
+      if (badgeEl) {
+        let cls = 'st-mute';
+        if (st.status === 'ready') cls = 'st-ok';
+        else if (st.status === 'warmup' || st.status === 'calibrating' || st.status === 'waiting' || st.status === 'connecting') cls = 'st-warn';
+        else if (st.status === 'error' || st.status === 'free_air') cls = 'st-bad';
+        badgeEl.className = `st-pill ${cls} mono`;
+        badgeEl.textContent = st.statusText || (st.connected ? 'เชื่อมต่อแล้ว' : 'ยังไม่เชื่อมต่อ');
+      }
+      if (hzEl) {
+        hzEl.textContent = `${Number(st.hz || 0).toFixed(1)} Hz • ${st.packetCount || 0} แพ็กเก็ต`;
+      }
+      if (afrEl) {
+        if (st.status === 'ready' && Number.isFinite(st.afr)) {
+          afrEl.textContent = st.afr.toFixed(2);
+          const diff = st.afr - (st.stoich || 14.7);
+          afrEl.className = `wb-afr-num mono ${diff > 0.4 ? 'is-lean' : (diff < -0.5 ? 'is-rich' : 'is-ok')}`;
+        } else {
+          afrEl.textContent = '—';
+          afrEl.className = 'wb-afr-num mono';
+        }
+      }
+      if (lamEl) {
+        lamEl.textContent = (st.status === 'ready' && Number.isFinite(st.lambda))
+          ? `λ ${st.lambda.toFixed(3)} (Stoich ${Number(st.stoich || 14.7).toFixed(1)})`
+          : `λ — (Stoich ${Number(st.stoich || 14.7).toFixed(1)})`;
+      }
+      if (rawEl) {
+        rawEl.textContent = st.lastRaw ? `RX: ${st.lastRaw}` : 'RX: —';
+      }
+    }
+
+    async function connectWidebandFromUi(overrideOpts) {
+      const opts = Object.assign({
+        protocol: protoSel ? protoSel.value : 'aem',
+        baudRate: baudSel ? Number(baudSel.value) : 9600,
+        fuelType: fuelSel ? fuelSel.value : 'gasoline',
+        comPort: comSel ? comSel.value : ''
+      }, overrideOpts || {});
+      const res = await wbMgr.connect(opts);
+      if (!res.ok) {
+        showToast(res.error || 'เชื่อมต่อหัววัด Wideband ไม่สำเร็จ', 'warn');
+        return res;
+      }
+      showToast(`เชื่อมต่อหัววัด Wideband (${opts.protocol.toUpperCase()} @ ${opts.baudRate} baud) แล้ว — กำลังรับค่า AFR แท้`, 'ok');
+      return res;
+    }
+
+    async function disconnectWidebandFromUi() {
+      await wbMgr.disconnect('ตัดการเชื่อมต่อหัววัด Wideband แล้ว');
+      showToast('ตัดการเชื่อมต่อหัววัด Wideband แล้ว', 'info');
+    }
+
+    window.connectWidebandFromUi = connectWidebandFromUi;
+    window.disconnectWidebandFromUi = disconnectWidebandFromUi;
+
+    if (protoSel) protoSel.addEventListener('change', syncProtocolHintAndBaud);
+    if (fuelSel) {
+      fuelSel.addEventListener('change', () => {
+        wbMgr.setFuelType(fuelSel.value);
+      });
+    }
+    if (connBtn) connBtn.addEventListener('click', () => connectWidebandFromUi());
+    if (discBtn) discBtn.addEventListener('click', () => disconnectWidebandFromUi());
+    if (refBtn) refBtn.addEventListener('click', () => refreshComPorts());
+
+    window.addEventListener('wideband:status', (e) => {
+      renderWidebandState(e.detail || wbMgr.getState());
+    });
+    window.addEventListener('wideband:data', (e) => {
+      const st = e.detail || wbMgr.getState();
+      renderWidebandState(st);
+      if (st.status === 'ready' && Number.isFinite(st.afr)) {
+        if (!(state.supportedFields instanceof Set)) state.supportedFields = new Set();
+        state.supportedFields.add('afr');
+        applySupportedFieldsVisibility();
+        updateSparkTile('afr', st.afr);
+      }
+    });
+
+    syncProtocolHintAndBaud();
+    renderWidebandState(wbMgr.getState());
   }
 
   document.addEventListener('DOMContentLoaded', bootstrap);

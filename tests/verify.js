@@ -814,8 +814,8 @@ async function runTests() {
   }
 
   console.log('13. Testing ReleaseConfig & In-App Auto-Updater dev-mode safety...');
-  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.6.3');
-  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.6.3'), 'ProNaluedon-Moto-Setup-1.6.3.exe');
+  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.6.4');
+  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.6.4'), 'ProNaluedon-Moto-Setup-1.6.4.exe');
   assert.strictEqual(ReleaseConfig.isGithubConfigured('YOUR_GITHUB_USERNAME', 'ProNaluedon-Moto'), false);
   assert.strictEqual(ReleaseConfig.isGithubConfigured('somchai', 'ProNaluedon-Moto'), true);
   assert.strictEqual(
@@ -824,7 +824,7 @@ async function runTests() {
   );
   assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 5);
 
-  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.6.3' }, () => null);
+  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.6.4' }, () => null);
   assert.ok(AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404')).includes('latest.yml'));
   assert.ok(!AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404 Headers: { "server": "github" }')).includes('Headers:'));
   assert.strictEqual(mockDevState.phase, 'dev');
@@ -3061,6 +3061,151 @@ async function runTests() {
     assert.ok(iosSwift38.includes('tcpOptions.noDelay = true'));
     assert.ok(iosSwift38.includes('call.getInt("timeoutMs")'));
     assert.ok(bleSrc38.includes('this._rxWaiter'));
+
+    // Verify 2-Column Pro Flash Cockpit UI elements
+    assert.ok(html38.includes('id="fwStageTracker"'));
+    assert.ok(html38.includes('id="fwDropZone"'));
+    assert.ok(html38.includes('id="fwTrafficPill"'));
+    assert.ok(html38.includes('id="fwActionDock"'));
+    assert.ok(html38.includes('id="fwFastFlashModeBtn"'));
+    assert.ok(html38.includes('id="fwRecoveryBanner"'));
+    assert.ok(html38.includes('id="fwRecoveryFlashBtn"'));
+    assert.ok(html38.includes('id="rrBinOnlyChk"'));
+    assert.ok(html38.includes('id="rrAllowRunningEngineChk"'));
+
+    // Verify strict model-match guard in ftdiFlasher recover mode too
+    const ftdiSrc38 = fs.readFileSync(path.resolve(__dirname, '../src/main/ftdiFlasher.js'), 'utf8');
+    assert.ok(ftdiSrc38.includes('expectedEcmid'));
+    assert.ok(ftdiSrc38.includes('ห้ามอัดข้ามรุ่นเด็ดขาด!'));
+
+    // Verify 2D Table Crosshair, Axis-Click Select, Zoom & Live Hover Pill
+    assert.ok(html38.includes('id="meHoverCellPill"'));
+    assert.ok(html38.includes('id="meZoomOutBtn"'));
+    assert.ok(html38.includes('id="meZoomInBtn"'));
+    assert.ok(html38.includes('id="meZoomFitBtn"'));
+    assert.ok(html38.includes('id="meAfrCollectBar"'));
+    assert.ok(html38.includes('id="meAfrRecBtn"'));
+    assert.ok(html38.includes('id="meAfrExportCsvBtn"'));
+    assert.ok(html38.includes('data-me-disp="afr"'));
+    assert.ok(html38.includes('data-me-disp="hits"'));
+  }
+
+  // Suite 39: Wideband AFR USB/Serial Protocol Parser (AEM / Innovate MTS Binary / Spartan / E0-E85 Stoich)
+  console.log('39. Testing Wideband AFR USB/Serial (AEM, Innovate MTS Binary, Spartan, E0-E85 & UI)...');
+  {
+    const Wb = require('../src/core/widebandAfr');
+
+    // 39a. AEM ASCII AFR (gasoline 14.7) & E20/E85 Lambda scaling
+    const aem1 = Wb.parseAsciiLine('13.25\r\n', { protocol: 'aem', fuelType: 'gasoline' });
+    assert.strictEqual(aem1.valid, true);
+    assert.strictEqual(aem1.status, 'ready');
+    assert.strictEqual(aem1.afr, 13.25);
+    assert.ok(Math.abs(aem1.lambda - 0.901) < 0.005);
+
+    const aemE85 = Wb.parseAsciiLine('14.70', { protocol: 'aem', fuelType: 'e85' });
+    assert.strictEqual(aemE85.valid, true);
+    assert.strictEqual(aemE85.lambda, 1);
+    assert.strictEqual(aemE85.afr, 9.8);
+
+    // AEM Lambda direct output auto-detect
+    const aemLam = Wb.parseAsciiLine('0.880', { protocol: 'aem', fuelType: 'e20' });
+    assert.strictEqual(aemLam.valid, true);
+    assert.strictEqual(aemLam.lambda, 0.88);
+    assert.strictEqual(aemLam.afr, 12.14);
+
+    // 39b. Spartan 2/3 ASCII formats
+    const sp1 = Wb.parseAsciiLine('0:a:12.85', { protocol: 'spartan', fuelType: 'gasoline' });
+    assert.strictEqual(sp1.valid, true);
+    assert.strictEqual(sp1.afr, 12.85);
+    const sp2 = Wb.parseAsciiLine('0:l:0.900', { protocol: 'spartan', fuelType: 'gasoline' });
+    assert.strictEqual(sp2.valid, true);
+    assert.strictEqual(sp2.afr, 13.23);
+
+    // 39c. Corrupt / out-of-range / warmup / error MUST NEVER fabricate ready AFR
+    assert.strictEqual(Wb.parseAsciiLine('GARBAGE_NOISE', { protocol: 'aem' }), null);
+    assert.strictEqual(Wb.parseAsciiLine('99.9', { protocol: 'aem' }), null);
+    const wbWarm = Wb.parseAsciiLine('WARMUP 45%', { protocol: 'aem' });
+    assert.strictEqual(wbWarm.valid, false);
+    assert.strictEqual(wbWarm.status, 'warmup');
+    assert.strictEqual(wbWarm.afr, null);
+    const wbErr = Wb.parseAsciiLine('ERR 08', { protocol: 'spartan' });
+    assert.strictEqual(wbErr.valid, false);
+    assert.strictEqual(wbErr.status, 'error');
+    assert.strictEqual(wbErr.afr, null);
+
+    // 39d. Innovate Motorsports MTS ISP2 Binary packets (LC-1 / LC-2 / MTX-L)
+    // Helper to encode a 6-byte MTS packet (2-byte header + 4-byte LC-2 channel word)
+    function makeInnovatePkt(statusFunc, afMult, raw13) {
+      const b0 = 0xB2; // sync + length hi = 0
+      const b1 = 0x82; // sync + 2 payload words (4 bytes)
+      const p0 = 0x42 | ((statusFunc & 0x07) << 2) | ((afMult >> 7) & 0x01);
+      const p1 = afMult & 0x7F;
+      const p2 = (raw13 >> 7) & 0x3F;
+      const p3 = raw13 & 0x7F;
+      return new Uint8Array([b0, b1, p0, p1, p2, p3]);
+    }
+
+    // Normal lambda: raw13 = 400 -> Lambda = (400+500)/1000 = 0.900 -> Gasoline AFR = 13.23
+    const mtsNorm = Wb.parseInnovateMtsPacket(makeInnovatePkt(0, 147, 400), { fuelType: 'gasoline' });
+    assert.strictEqual(mtsNorm.valid, true);
+    assert.strictEqual(mtsNorm.status, 'ready');
+    assert.strictEqual(mtsNorm.lambda, 0.9);
+    assert.strictEqual(mtsNorm.afr, 13.23);
+
+    // Innovate Warmup (statusFunc = 4, raw13 = 650 -> 65%)
+    const mtsWarm = Wb.parseInnovateMtsPacket(makeInnovatePkt(4, 147, 650), { fuelType: 'gasoline' });
+    assert.strictEqual(mtsWarm.valid, false);
+    assert.strictEqual(mtsWarm.status, 'warmup');
+    assert.strictEqual(mtsWarm.heatPct, 65);
+    assert.strictEqual(mtsWarm.afr, null);
+
+    // Innovate Error (statusFunc = 6, raw13 = 8 -> Error E8)
+    const mtsErr = Wb.parseInnovateMtsPacket(makeInnovatePkt(6, 147, 8), { fuelType: 'gasoline' });
+    assert.strictEqual(mtsErr.valid, false);
+    assert.strictEqual(mtsErr.status, 'error');
+    assert.strictEqual(mtsErr.errorCode, 8);
+    assert.strictEqual(mtsErr.afr, null);
+
+    // 39e. Stateful chunked streaming across split USB boundaries (Innovate Binary + AEM ASCII)
+    const binParser = Wb.createStreamParser('innovate', { fuelType: 'gasoline' });
+    const fullPkt = makeInnovatePkt(0, 147, 500); // Lambda = 1.000 -> AFR 14.70
+    const split1 = new Uint8Array([0x00, 0x11, fullPkt[0], fullPkt[1], fullPkt[2]]);
+    const split2 = new Uint8Array([fullPkt[3], fullPkt[4], fullPkt[5]]);
+    assert.strictEqual(binParser.feed(split1).length, 0);
+    const binRes = binParser.feed(split2);
+    assert.strictEqual(binRes.length, 1);
+    assert.strictEqual(binRes[0].valid, true);
+    assert.strictEqual(binRes[0].afr, 14.7);
+
+    const ascParser = Wb.createStreamParser('aem', { fuelType: 'gasoline' });
+    const asc1 = ascParser.feed(Buffer.from('13.', 'ascii'));
+    assert.strictEqual(asc1.length, 0);
+    const asc2 = ascParser.feed(Buffer.from('15\r\n13.40\r\n', 'ascii'));
+    assert.strictEqual(asc2.length, 2);
+    assert.strictEqual(asc2[0].afr, 13.15);
+    assert.strictEqual(asc2[1].afr, 13.4);
+
+    // 39f. UI & Dictionary wiring verification
+    const html39 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(html39.includes('id="widebandCard"'));
+    assert.ok(html39.includes('id="wbProtocolSelect"'));
+    assert.ok(html39.includes('id="wbFuelSelect"'));
+    assert.ok(html39.includes('id="connectWidebandBtn"'));
+    assert.ok(html39.includes('id="meWbQuickConnectBtn"'));
+    assert.ok(html39.includes('id="meWbLivePill"'));
+    assert.ok(html39.includes('../core/widebandAfr.js'));
+    const Dict39 = require('../src/core/thaiDictionary');
+    assert.ok(Dict39.PID_INFO.afr && Dict39.PID_INFO.afr.id === 'afr');
+
+    // 39g. Pro Motorsport Studio UI, zero user-visible AI/robot wording, and 3-phase Flash Safety Guide + Confirm Modal
+    assert.ok(html39.includes('data-theme="dark"'));
+    assert.ok(!html39.includes('🤖'), 'Must not contain robot emoji anywhere in index.html');
+    assert.ok(!html39.includes('AI ช่วยจูน'), 'Must not contain "AI ช่วยจูน" in index.html');
+    assert.ok(!html39.includes('ยืนยันปรับตาม AI'), 'Must not contain "ยืนยันปรับตาม AI" in index.html');
+    assert.ok(html39.includes('🛠️ เครื่องมือช่างจูน'));
+    assert.ok(html39.includes('id="fwLiveGuideBox"'));
+    assert.ok(html39.includes('id="fwConfirmModal"'));
+    assert.ok(html39.includes('id="fwConfirmGoBtn"'));
   }
 
   console.log('ALL TESTS PASSED!');

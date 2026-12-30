@@ -34,6 +34,20 @@
     'ATST10'
   ];
 
+  // Safer timing for 10400-baud KWP2000 / ISO9141 bikes (ATST19 = 100ms timeout so K-Line replies aren't cut off)
+  const ELM_TURBO_BOOST_KLINE_COMMANDS = [
+    'ATAT2',
+    'ATST19'
+  ];
+
+  const ELM_WIFI_DEFAULT_ENDPOINTS = Object.freeze([
+    { host: '192.168.0.10', port: 35000 },
+    { host: '192.168.0.10', port: 23 },
+    { host: '192.168.0.1', port: 35000 },
+    { host: '192.168.4.1', port: 35000 },
+    { host: '192.168.0.11', port: 35000 }
+  ]);
+
   const ELM_PROTOCOL_HUNT_LIST = [
     { cmd: 'ATSP6', label: 'ISO 15765-4 CAN 11-bit 500k (Euro 5)' },
     { cmd: 'ATSP7', label: 'ISO 15765-4 CAN 29-bit 500k (Honda Euro 5)' },
@@ -1186,6 +1200,8 @@
     ELM_INIT_COMMANDS,
     ELM_TURBO_INIT_COMMANDS,
     ELM_TURBO_BOOST_COMMANDS,
+    ELM_TURBO_BOOST_KLINE_COMMANDS,
+    ELM_WIFI_DEFAULT_ENDPOINTS,
     ELM_PROTOCOL_HUNT_LIST,
     POLL_PIDS,
     MOTORCYCLE_POLL_PIDS,

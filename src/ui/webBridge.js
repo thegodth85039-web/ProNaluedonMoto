@@ -191,7 +191,9 @@
         try {
           return await nativeElmWifi.connect({
             host: (opts && opts.host) ? String(opts.host).trim() : '192.168.0.10',
-            port: Number(opts && opts.port) || 35000
+            port: Number(opts && opts.port) || 35000,
+            autoScan: opts && opts.autoScan !== undefined ? Boolean(opts.autoScan) : true,
+            keepAwake: opts && opts.keepAwake !== undefined ? Boolean(opts.keepAwake) : true
           });
         } catch (err) {
           return { ok: false, error: err && err.message ? err.message : String(err) };
@@ -208,6 +210,26 @@
           error: `ELM327 Wi-Fi TCP ใช้งานได้เมื่อเปิดผ่านโปรแกรม Desktop หรือ Local Server (${err.message}) — บนหน้าเว็บสาธารณะ HTTPS สามารถต่อสาย USB/Bluetooth ผ่านปุ่ม "เชื่อมต่อ COM" บน Chrome/Edge หรือใช้โหมดจำลองได้ทันที`
         };
       }
+    },
+
+    elmWifiAutoScan: async (opts) => {
+      const nativeElmWifi = root.Capacitor &&
+        ((typeof root.Capacitor.isNativePlatform === 'function' && root.Capacitor.isNativePlatform()) || root.Capacitor.isNative) &&
+        root.Capacitor.Plugins && root.Capacitor.Plugins.ElmWifi;
+      if (nativeElmWifi && typeof nativeElmWifi.autoScan === 'function') {
+        try {
+          return await nativeElmWifi.autoScan({
+            host: (opts && opts.host) ? String(opts.host).trim() : '192.168.0.10',
+            port: Number(opts && opts.port) || 35000
+          });
+        } catch (err) {
+          return { ok: false, error: err && err.message ? err.message : String(err) };
+        }
+      }
+      return {
+        ok: false,
+        error: 'การสแกนหา IP ELM327 Wi-Fi อัตโนมัติรองรับเต็มรูปแบบบนแอป iOS (.ipa) — บนเว็บกรุณากรอก IP เช่น 192.168.0.10 พอร์ต 35000'
+      };
     },
 
     elmWifiCommand: async (cmd, timeoutMs) => {
@@ -233,6 +255,55 @@
       } catch (err) {
         return { ok: false, error: err.message };
       }
+    },
+
+    elmWifiCommandBatch: async (commands, timeoutMs) => {
+      const list = Array.isArray(commands) ? commands.filter(Boolean) : [];
+      if (!list.length) return { ok: true, results: [], totalMs: 0, avgRttMs: 0 };
+      const nativeElmWifi = root.Capacitor &&
+        ((typeof root.Capacitor.isNativePlatform === 'function' && root.Capacitor.isNativePlatform()) || root.Capacitor.isNative) &&
+        root.Capacitor.Plugins && root.Capacitor.Plugins.ElmWifi;
+      if (nativeElmWifi && typeof nativeElmWifi.commandBatch === 'function') {
+        try {
+          const payload = { commands: list };
+          if (Number.isFinite(Number(timeoutMs))) payload.timeoutMs = Number(timeoutMs);
+          return await nativeElmWifi.commandBatch(payload);
+        } catch (err) {
+          return { ok: false, error: err && err.message ? err.message : String(err), results: [] };
+        }
+      }
+      // Graceful fallback on Web/Desktop server
+      const results = [];
+      const t0 = Date.now();
+      for (const c of list) {
+        const st = Date.now();
+        const r = await root.ecuAPI.elmWifiCommand(c, timeoutMs);
+        results.push({ cmd: c, ok: Boolean(r && r.ok), response: (r && r.response) || '', error: (r && r.error) || '', rttMs: Date.now() - st });
+      }
+      const totalMs = Math.max(1, Date.now() - t0);
+      return { ok: true, results, totalMs, avgRttMs: Math.round((totalMs / list.length) * 10) / 10 };
+    },
+
+    onElmWifiDisconnected: (cb) => {
+      if (typeof cb !== 'function') return () => {};
+      const nativeElmWifi = root.Capacitor &&
+        ((typeof root.Capacitor.isNativePlatform === 'function' && root.Capacitor.isNativePlatform()) || root.Capacitor.isNative) &&
+        root.Capacitor.Plugins && root.Capacitor.Plugins.ElmWifi;
+      if (nativeElmWifi && typeof nativeElmWifi.addListener === 'function') {
+        let handle = null;
+        try {
+          const p = nativeElmWifi.addListener('wifiDisconnected', (ev) => cb(ev || {}));
+          if (p && typeof p.then === 'function') {
+            p.then((h) => { handle = h; }).catch(() => {});
+          } else {
+            handle = p;
+          }
+        } catch (_) {}
+        return () => {
+          try { if (handle && typeof handle.remove === 'function') handle.remove(); } catch (_) {}
+        };
+      }
+      return () => {};
     },
 
     elmWifiDisconnect: async () => {

@@ -2325,48 +2325,154 @@
     }
   }
 
-  async function probeElmAdapterCapabilities({ isHondaKline = false } = {}) {
+  const WIFI_PROFILE_LS_KEY = 'pronaluedon_wifi_profile_v1';
+  let wifiAutoReconnectTimer = null;
+  let wifiReconnectAttempts = 0;
+
+  function loadSavedWifiProfile() {
+    try {
+      const raw = localStorage.getItem(WIFI_PROFILE_LS_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      return obj && typeof obj === 'object' ? obj : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveWifiProfile(patch) {
+    try {
+      const prev = loadSavedWifiProfile() || {};
+      localStorage.setItem(WIFI_PROFILE_LS_KEY, JSON.stringify(Object.assign({}, prev, patch, { updatedAt: Date.now() })));
+    } catch (_) {}
+  }
+
+  function updateWifiRttBadge(rttMs, label, tone) {
+    const el = $('elmWifiRttBadge');
+    if (!el) return;
+    const msVal = Number(rttMs);
+    let cls = 'st-mute';
+    if (tone === 'ok') cls = 'st-ok';
+    else if (tone === 'warn') cls = 'st-warn';
+    else if (tone === 'bad') cls = 'st-bad';
+    else if (Number.isFinite(msVal) && msVal > 0) {
+      cls = msVal <= 45 ? 'st-ok' : (msVal <= 120 ? 'st-warn' : 'st-bad');
+    }
+    el.className = `st-pill ${cls} mono`;
+    if (label) {
+      el.textContent = label;
+    } else if (Number.isFinite(msVal) && msVal > 0) {
+      el.textContent = `⚡ ${Math.round(msVal)} ms`;
+    } else {
+      el.textContent = 'Wi-Fi • รอเชื่อมต่อ';
+    }
+  }
+
+  function cancelWifiAutoReconnect() {
+    if (wifiAutoReconnectTimer) {
+      clearTimeout(wifiAutoReconnectTimer);
+      wifiAutoReconnectTimer = null;
+    }
+    wifiReconnectAttempts = 0;
+  }
+
+  function scheduleWifiAutoReconnect(reasonText) {
+    if (!state.wifiAutoReconnectWanted) return;
+    if (wifiAutoReconnectTimer) return;
+    if (wifiReconnectAttempts >= 5) {
+      state.wifiAutoReconnectWanted = false;
+      updateWifiRttBadge(0, 'Wi-Fi หลุด', 'bad');
+      setElmWifiDiagNote(`❌ Wi-Fi หลุดการเชื่อมต่อ (ลองต่อใหม่ครบ 5 ครั้งแล้ว) — กด "เชื่อมต่อ Wi-Fi" เมื่อพร้อม`, 'err');
+      return;
+    }
+    wifiReconnectAttempts += 1;
+    const delayMs = Math.min(6000, 1200 + wifiReconnectAttempts * 900);
+    updateWifiRttBadge(0, `ต่อใหม่ #${wifiReconnectAttempts}/5...`, 'warn');
+    setElmWifiDiagNote(`🔄 ${reasonText || 'สัญญาณ Wi-Fi สะดุด'} — กำลังต่อใหม่อัตโนมัติครั้งที่ ${wifiReconnectAttempts}/5...`, 'warn');
+    appendWifiLog(`AUTO-RECONNECT #${wifiReconnectAttempts}/5 in ${delayMs}ms (${reasonText || 'drop'})`);
+    wifiAutoReconnectTimer = setTimeout(async () => {
+      wifiAutoReconnectTimer = null;
+      if (!state.wifiAutoReconnectWanted) return;
+      await connectElmWifi({ isAutoReconnect: true });
+    }, delayMs);
+  }
+
+  async function probeElmAdapterCapabilities({ isHondaKline = false, savedProtoCmd = '' } = {}) {
     state.elmSupportedPids = null;
     state.elmIsCan = false;
     state.elmMultiPidOk = false;
+    state.elmFast1Ok = false;
     state.elmPollRound = 0;
     state.elmSlowCursor = 0;
     state.elmEmptyRounds = 0;
     state.elmNoEcuWarned = false;
+    state.wifiConsecErrors = 0;
 
     const cleanRx = (s) => String(s || '').replace(/[\r\n>]+/g, ' ').trim() || 'EMPTY';
     const ati = cleanRx(await sendRealObdCommand('ATI', 1200));
     const atrv = cleanRx(await sendRealObdCommand('ATRV', 800));
     appendWifiLog(`ATI -> ${ati} | ATRV -> ${atrv}`);
 
-    if (isHondaKline) {
-      // Send Honda K-Line wakeup & init frames before polling Table 11
+    async function probeHondaKlineOverElm() {
+      const kInit = Obd.HONDA_KLINE_INIT_COMMANDS || ['ATSP5', 'ATIB10', 'ATKW0'];
+      for (const kc of kInit) {
+        if (kc === 'ATZ') continue;
+        await sendRealObdCommand(kc, 600);
+      }
       const wakeCmds = Obd.HONDA_KLINE_ELM_WAKEUP_COMMANDS || ['FE 04 72 8C', '72 05 00 F0 99'];
       for (const wk of wakeCmds) {
         const wr = cleanRx(await sendRealObdCommand(wk, 900));
-        appendWifiLog(`TX [${wk}] -> RX [${wr}]`);
+        appendWifiLog(`K-LINE TX [${wk}] -> RX [${wr}]`);
       }
       const probeK = await sendRealObdCommand(Obd.HONDA_KLINE_POLL_CMD, 1000);
-      appendWifiLog(`TX [${Obd.HONDA_KLINE_POLL_CMD}] -> RX [${cleanRx(probeK)}]`);
-      const parsedK = Obd.decodeHondaKlineTable11(probeK);
-      if (parsedK) {
+      appendWifiLog(`K-LINE TX [${Obd.HONDA_KLINE_POLL_CMD}] -> RX [${cleanRx(probeK)}]`);
+      return { raw: probeK, parsed: Obd.decodeHondaKlineTable11(probeK) };
+    }
+
+    if (isHondaKline) {
+      const kRes = await probeHondaKlineOverElm();
+      if (kRes.parsed) {
+        saveWifiProfile({ lockedProtoCmd: 'honda-kline', obdProtocol: 'honda-kline' });
         setElmWifiDiagNote(`✅ ${ati} • Honda K-Line ตอบกลับปกติ (โหมด Turbo Continuous)`, 'ok');
       } else {
-        const msg = `⚠️ ${ati} ไม่สามารถอ่าน Honda K-Line ได้ (RX: ${cleanRx(probeK)}) — หัว ELM327 ทั่วไปไม่สามารถสร้าง Checksum แบบ Honda K-Line ได้ สำหรับรถ Honda K-Line (เช่น PCX 160 โฉมไทย) ต้องใช้สายจูนตรง FTDI/KKL ครับ`;
+        const msg = `⚠️ ${ati} ไม่สามารถอ่าน Honda K-Line ได้ (RX: ${cleanRx(kRes.raw)}) — หัว ELM327 ทั่วไปไม่สามารถสร้าง Checksum แบบ Honda K-Line ได้ สำหรับรถ Honda K-Line (เช่น PCX 160 โฉมไทย) ต้องใช้สายจูนตรง FTDI/KKL ครับ`;
         setElmWifiDiagNote(msg, 'warn');
         showToast(msg, 'err');
       }
       return;
     }
 
-    // Step 1: Probe 0100 on ATSP0 with generous timeout BEFORE enabling ATST10!
-    setElmWifiDiagNote(`กำลังค้นหาโปรโตคอล ECU (${ati})...`);
-    const raw00 = await sendRealObdCommand('0100', 2600);
-    appendWifiLog(`ATSP0 -> TX [0100] -> RX [${cleanRx(raw00)}]`);
-    let sup = Obd.parseSupportedPidBitmap(raw00, 0x00);
+    // Step 1: Fast-Lock using last known good protocol (< 1s reconnect!) before full hunt
+    let sup = null;
+    let matchedProtoCmd = '';
     let matchedProtoLabel = '';
+    setElmWifiDiagNote(`กำลังค้นหาโปรโตคอล ECU (${ati})...`);
 
-    // Step 2: If ATSP0 failed, actively hunt Euro 5 CAN 11-bit/29-bit & KWP2000/ISO9141 protocols
+    if (savedProtoCmd && /^ATSP[0-9A-C]$/i.test(savedProtoCmd)) {
+      await sendRealObdCommand(savedProtoCmd, 600);
+      const fastRaw = await sendRealObdCommand('0100', 1800);
+      appendWifiLog(`FAST-LOCK ${savedProtoCmd} -> TX [0100] -> RX [${cleanRx(fastRaw)}]`);
+      const fastSup = Obd.parseSupportedPidBitmap(fastRaw, 0x00);
+      if (fastSup && fastSup.size > 0) {
+        sup = fastSup;
+        matchedProtoCmd = savedProtoCmd;
+        matchedProtoLabel = `${savedProtoCmd} (Fast-Lock)`;
+      }
+    }
+
+    // Step 2: Probe 0100 on ATSP0 with generous timeout BEFORE enabling ATST10!
+    if (!sup) {
+      if (savedProtoCmd) await sendRealObdCommand('ATSP0', 600);
+      const raw00 = await sendRealObdCommand('0100', 2400);
+      appendWifiLog(`ATSP0 -> TX [0100] -> RX [${cleanRx(raw00)}]`);
+      const sup0 = Obd.parseSupportedPidBitmap(raw00, 0x00);
+      if (sup0 && sup0.size > 0) {
+        sup = sup0;
+        matchedProtoCmd = 'ATSP0';
+      }
+    }
+
+    // Step 3: If ATSP0 failed, actively hunt Euro 5 CAN 11-bit/29-bit & KWP2000/ISO9141 protocols
     if (!sup) {
       const huntList = Obd.ELM_PROTOCOL_HUNT_LIST || [
         { cmd: 'ATSP6', label: 'CAN 11-bit 500k' },
@@ -2376,12 +2482,14 @@
         { cmd: 'ATSP3', label: 'ISO 9141-2' }
       ];
       for (const h of huntList) {
-        await sendRealObdCommand(h.cmd, 700);
-        const hRaw = await sendRealObdCommand('0100', 2200);
+        if (h.cmd === savedProtoCmd) continue;
+        await sendRealObdCommand(h.cmd, 650);
+        const hRaw = await sendRealObdCommand('0100', 2000);
         appendWifiLog(`${h.cmd} (${h.label}) -> TX [0100] -> RX [${cleanRx(hRaw)}]`);
         const hSup = Obd.parseSupportedPidBitmap(hRaw, 0x00);
         if (hSup && hSup.size > 0) {
           sup = hSup;
+          matchedProtoCmd = h.cmd;
           matchedProtoLabel = h.label;
           break;
         }
@@ -2389,29 +2497,42 @@
     }
 
     if (sup && sup.size > 0) {
-      // Protocol locked! Now apply ATAT2 + ATST10 for High-Hz Turbo polling
-      const boostSeq = Obd.ELM_TURBO_BOOST_COMMANDS || ['ATAT2', 'ATST10'];
+      const atdpNow = cleanRx(await sendRealObdCommand('ATDP', 750));
+      state.elmIsCan = /CAN|15765/i.test(atdpNow) || /CAN/i.test(matchedProtoLabel);
+
+      // Apply protocol-appropriate timing boost (CAN = ATST10 / 64ms, KWP/ISO9141 = ATST19 / 100ms)
+      const boostSeq = state.elmIsCan
+        ? (Obd.ELM_TURBO_BOOST_COMMANDS || ['ATAT2', 'ATST10'])
+        : (Obd.ELM_TURBO_BOOST_KLINE_COMMANDS || ['ATAT2', 'ATST19']);
       for (const bc of boostSeq) {
         await sendRealObdCommand(bc, 500);
       }
 
       if (sup.has('0120')) {
-        const raw20 = await sendRealObdCommand('01201', 900);
+        const raw20 = await sendRealObdCommand('0120', 900);
         const sup20 = Obd.parseSupportedPidBitmap(raw20, 0x20);
         if (sup20) sup20.forEach((p) => sup.add(p));
       }
       state.elmSupportedPids = sup;
 
-      const atdpNow = cleanRx(await sendRealObdCommand('ATDP', 800));
-      state.elmIsCan = /CAN|15765/i.test(atdpNow) || /CAN/i.test(matchedProtoLabel);
-      appendWifiLog(`LOCKED: ${atdpNow} | PIDs=${sup.size} | CAN=${state.elmIsCan}`);
+      // Self-test Fast-1 suffix (e.g. "010C1") ONCE so cheap blue ELM327 v1.5 clones never break!
+      const testPid = sup.has('010C') ? '010C' : (sup.has('0105') ? '0105' : null);
+      if (testPid) {
+        const f1Cmd = Obd.formatFastElmCmd(testPid, true);
+        const f1Raw = await sendRealObdCommand(f1Cmd, 650);
+        const f1Dec = Obd.decodePidResponse(testPid, f1Raw);
+        state.elmFast1Ok = Boolean(f1Dec);
+        appendWifiLog(`FAST-1 TEST [${f1Cmd}] -> ${state.elmFast1Ok ? 'OK (เปิดโหมดตอบไว 1 เฟรม)' : `SKIP (${cleanRx(f1Raw)})`}`);
+      }
+
+      appendWifiLog(`LOCKED: ${atdpNow} | PIDs=${sup.size} | CAN=${state.elmIsCan} | Fast1=${state.elmFast1Ok}`);
 
       // Test CAN Multi-PID batching once (up to 4 fast PIDs in a single CAN frame!)
       const fastPool = (Obd.MOTO_RACE_PIDS || Obd.MOTO_FAST_PIDS || [])
         .map((p) => p.cmd)
         .filter((c) => sup.has(c));
       if (state.elmIsCan && fastPool.length >= 2) {
-        const batchCmd = Obd.buildMultiPidCmd(fastPool.slice(0, 4), true);
+        const batchCmd = Obd.buildMultiPidCmd(fastPool.slice(0, 4), state.elmFast1Ok);
         const batchRaw = await sendRealObdCommand(batchCmd, 700);
         appendWifiLog(`MULTI-PID TEST [${batchCmd}] -> RX [${cleanRx(batchRaw)}]`);
         const batchDec = Obd.decodeMultiPidResponse(batchRaw, fastPool.slice(0, 4));
@@ -2420,12 +2541,31 @@
         }
       }
 
-      const modeTag = state.elmMultiPidOk ? 'CAN Multi-PID (เร็วสูงสุด)' : (state.elmIsCan ? 'CAN Fast-1' : 'OBD-II Fast-1');
+      if (matchedProtoCmd) {
+        saveWifiProfile({
+          lockedProtoCmd: matchedProtoCmd,
+          fast1Ok: state.elmFast1Ok,
+          multiPidOk: state.elmMultiPidOk
+        });
+      }
+
+      const modeTag = state.elmMultiPidOk
+        ? 'CAN Multi-PID (เร็วสูงสุด)'
+        : (state.elmFast1Ok ? 'Native Batch + Fast-1' : 'Native Batch (v1.5 Compatible)');
       setElmWifiDiagNote(`✅ ${ati} • ${matchedProtoLabel || atdpNow} • รองรับ ${sup.size} PIDs • ${modeTag}`, 'ok');
     } else {
-      appendWifiLog('RESULT: กล่องรถไม่ตอบ OBD-II Mode 01 ทุกโปรโตคอล (ATSP0/6/7/5/4/3)');
+      // Step 4: Auto-probe Honda 4-pin/6-pin K-Line over ELM327 before giving up!
+      appendWifiLog('OBD-II Mode 01 ไม่ตอบ — กำลังลองปลุก Honda K-Line 4/6 พินอัตโนมัติ...');
+      const kRes = await probeHondaKlineOverElm();
+      if (kRes.parsed) {
+        state.obdProtocol = 'honda-kline';
+        saveWifiProfile({ lockedProtoCmd: 'honda-kline', obdProtocol: 'honda-kline' });
+        setElmWifiDiagNote(`✅ ${ati} • ตรวจพบและปลุก Honda K-Line สำเร็จอัตโนมัติ!`, 'ok');
+        return;
+      }
+      appendWifiLog('RESULT: กล่องรถไม่ตอบทั้ง OBD-II (ATSP0/6/7/5/4/3) และ Honda K-Line');
       setElmWifiDiagNote(
-        `⚠️ ${ati} ลองครบทั้ง CAN 11/29-bit และ KWP แล้วแต่กล่องรถไม่ตอบ OBD-II — ถ้าเป็น PCX 160 โฉมไทยที่ใช้ Honda K-Line (ไม่เปิด OBD-II มาตรฐาน) หัว ELM327 ทั่วไปจะอ่านไม่ได้ ต้องใช้สาย FTDI K-Line ครับ`,
+        `⚠️ ${ati} ลองครบทั้ง CAN 11/29-bit, KWP และ Honda K-Line แล้วแต่กล่องไม่ตอบ — ตรวจสวิตช์กุญแจ ON / ปลั๊ก 6 พิน Euro 5 (หรือใช้สาย FTDI K-Line สำหรับรถ Honda K-Line ไทย)`,
         'warn'
       );
     }
@@ -2566,6 +2706,9 @@
   async function disconnectHardware(resetToDisconnected = false, { keepAutoReconnect = false } = {}) {
     if (!keepAutoReconnect) {
       state.autoReconnectWanted = false;
+      state.wifiAutoReconnectWanted = false;
+      cancelWifiAutoReconnect();
+      updateWifiRttBadge(0);
       if (autoReconnectTimer) {
         clearTimeout(autoReconnectTimer);
         autoReconnectTimer = null;
@@ -2575,6 +2718,7 @@
     state.elmSupportedPids = null;
     state.elmIsCan = false;
     state.elmMultiPidOk = false;
+    state.elmFast1Ok = false;
     state.elmPollRound = 0;
     state.elmSlowCursor = 0;
     state.elmEmptyRounds = 0;
@@ -3088,8 +3232,37 @@
     }
   }
 
-  async function connectElmWifi() {
-    await disconnectHardware(false);
+  async function autoScanElmWifi() {
+    const host = $('wifiHostInput') ? $('wifiHostInput').value.trim() : '192.168.0.10';
+    const port = Number($('wifiPortInput') ? $('wifiPortInput').value : 35000) || 35000;
+    updateWifiRttBadge(0, 'กำลังสแกน IP...', 'warn');
+    setElmWifiDiagNote('🔍 กำลังสแกนหาตัวเสียบ ELM327 Wi-Fi (192.168.0.10 / 0.1 / 4.1)...');
+    appendWifiLog('AUTO-SCAN: กำลังค้นหา IP/Port ตัวเสียบ ELM327 Wi-Fi...', true);
+    if (!window.ecuAPI || typeof window.ecuAPI.elmWifiAutoScan !== 'function') {
+      updateWifiRttBadge(0, 'Wi-Fi • รอเชื่อมต่อ', 'mute');
+      showToast('กรุณากรอก IP เช่น 192.168.0.10 พอร์ต 35000 แล้วกด เชื่อมต่อ Wi-Fi', 'info');
+      return;
+    }
+    const res = await window.ecuAPI.elmWifiAutoScan({ host, port });
+    if (res && res.ok) {
+      if ($('wifiHostInput') && res.host) $('wifiHostInput').value = res.host;
+      if ($('wifiPortInput') && res.port) $('wifiPortInput').value = String(res.port);
+      saveWifiProfile({ host: res.host, port: res.port });
+      updateWifiRttBadge(res.rttMs, `พบ ${res.host}:${res.port} (${res.rttMs} ms)`, 'ok');
+      setElmWifiDiagNote(`✅ ${res.message} — กด "เชื่อมต่อ Wi-Fi" ได้เลย`, 'ok');
+      appendWifiLog(`AUTO-SCAN FOUND: ${res.host}:${res.port} (${res.rttMs} ms)`);
+      showToast(res.message, 'ok');
+    } else {
+      updateWifiRttBadge(0, 'ไม่พบ ELM327', 'bad');
+      const errMsg = (res && res.error) || 'ไม่พบตัวเสียบ ELM327 Wi-Fi';
+      setElmWifiDiagNote(`❌ ${errMsg}`, 'err');
+      appendWifiLog(`AUTO-SCAN FAIL: ${errMsg}`);
+      showToast(errMsg, 'err');
+    }
+  }
+
+  async function connectElmWifi({ isAutoReconnect = false } = {}) {
+    await disconnectHardware(false, { keepAutoReconnect: isAutoReconnect });
     state.obdProtocol = $('obdProtocolSelect') ? $('obdProtocolSelect').value : 'obd2-auto';
     if ($('elmSpeedModeSelect')) {
       state.elmSpeedMode = $('elmSpeedModeSelect').value || 'turbo';
@@ -3097,17 +3270,32 @@
     const isHondaKline = state.obdProtocol === 'honda-kline';
     const host = $('wifiHostInput').value.trim() || '192.168.0.10';
     const port = Number($('wifiPortInput').value) || 35000;
+    const savedProf = loadSavedWifiProfile();
+    updateWifiRttBadge(0, isAutoReconnect ? 'กำลังต่อใหม่...' : 'กำลังเชื่อมต่อ...', 'warn');
     setElmWifiDiagNote(`กำลังเชื่อมต่อ ELM327 Wi-Fi (${host}:${port})...`);
-    appendWifiLog(`เชื่อมต่อ TCP ${host}:${port}...`, true);
-    const res = await window.ecuAPI.elmWifiConnect({ host, port });
+    appendWifiLog(`เชื่อมต่อ TCP ${host}:${port}${isAutoReconnect ? ' (Auto-Reconnect)' : ' (Auto-Scan ON)'}...`, !isAutoReconnect);
+    const res = await window.ecuAPI.elmWifiConnect({ host, port, autoScan: !isAutoReconnect, keepAwake: true });
     if (!res.ok) {
+      updateWifiRttBadge(0, 'เชื่อมต่อไม่ติด', 'bad');
       setElmWifiDiagNote(`❌ ${res.error}`, 'err');
       appendWifiLog(`CONNECT FAIL: ${res.error}`);
-      showToast(res.error, 'err');
-      await disconnectHardware(true);
+      if (isAutoReconnect) {
+        scheduleWifiAutoReconnect(res.error);
+      } else {
+        showToast(res.error, 'err');
+        await disconnectHardware(true);
+      }
       return;
     }
-    appendWifiLog(`CONNECT OK — เริ่มตั้งค่า ELM327...`);
+    const finalHost = res.host || host;
+    const finalPort = res.port || port;
+    if ($('wifiHostInput')) $('wifiHostInput').value = finalHost;
+    if ($('wifiPortInput')) $('wifiPortInput').value = String(finalPort);
+    saveWifiProfile({ host: finalHost, port: finalPort });
+    cancelWifiAutoReconnect();
+    state.wifiAutoReconnectWanted = true;
+    updateWifiRttBadge(res.rttMs || 25);
+    appendWifiLog(`CONNECT OK (${finalHost}:${finalPort}${res.rttMs ? ` • ${res.rttMs}ms` : ''}) — เริ่มตั้งค่า ELM327...`);
     const initSeq = isHondaKline
       ? (Obd.HONDA_KLINE_TURBO_INIT_COMMANDS || Obd.HONDA_KLINE_INIT_COMMANDS)
       : Obd.ELM_INIT_COMMANDS;
@@ -3116,9 +3304,10 @@
       appendWifiLog(`INIT [${initCmd}] -> [${ir && ir.ok ? String(ir.response || '').replace(/[\r\n>]+/g, ' ').trim() : (ir && ir.error) || 'ERR'}]`);
     }
     const label = isHondaKline ? 'Honda K-Line Wi-Fi' : 'ELM327 Euro 5 Wi-Fi';
-    setConnStatus('elm-wifi', `${label} (${host}:${port})`, 'live');
-    showToast(`${res.message} — กำลังสแกน PID และเปิดโหมด Turbo...`);
-    await probeElmAdapterCapabilities({ isHondaKline });
+    setConnStatus('elm-wifi', `${label} (${finalHost}:${finalPort})`, 'live');
+    if (!isAutoReconnect) showToast(`${res.message} — กำลังสแกน PID และเปิดโหมด Turbo...`);
+    const savedProtoCmd = (savedProf && savedProf.host === finalHost && savedProf.lockedProtoCmd) ? savedProf.lockedProtoCmd : '';
+    await probeElmAdapterCapabilities({ isHondaKline, savedProtoCmd });
     await readRealVehicleIdentity();
     kickHardwarePollLoop();
   }
@@ -3324,19 +3513,54 @@
         }
 
         if (!usedMultiPid) {
-          for (const p of fastList) {
-            const baseCmd = (state.connMode === 'j2534' && p.cmd === 'ATRV') ? '0142' : p.cmd;
-            const txCmd = (isElm && speedMode !== 'standard') ? Obd.formatFastElmCmd(baseCmd, true) : baseCmd;
-            const raw = state.connMode === 'elm-serial'
-              ? await sendElmSerialCommand(txCmd, 550, logRound)
-              : await sendRealObdCommand(txCmd, 450);
-            const decoded = Obd.decodePidResponse(baseCmd, raw);
-            if (decoded) {
-              if (baseCmd === 'ATRV') {
-                adapterOnlyVoltage = decoded.value;
-              } else {
-                sample[decoded.key] = decoded.value;
-                ecuDecodedCount += 1;
+          const useFast1 = Boolean(isElm && speedMode !== 'standard' && state.elmFast1Ok);
+          if (state.connMode === 'elm-wifi' && window.ecuAPI && typeof window.ecuAPI.elmWifiCommandBatch === 'function') {
+            // Native Swift iOS Batch: send entire PID cycle on native DispatchQueue (zero JS bridge hops!)
+            const batchMeta = fastList.map((p) => {
+              const baseCmd = p.cmd;
+              const txCmd = useFast1 ? Obd.formatFastElmCmd(baseCmd, true) : baseCmd;
+              return { baseCmd, txCmd };
+            });
+            const batchRes = await window.ecuAPI.elmWifiCommandBatch(batchMeta.map((m) => m.txCmd), 450);
+            if (batchRes && batchRes.ok && Array.isArray(batchRes.results)) {
+              state.wifiConsecErrors = 0;
+              if (Number(batchRes.avgRttMs) > 0) updateWifiRttBadge(batchRes.avgRttMs);
+              for (let i = 0; i < batchMeta.length; i++) {
+                const itemRes = batchRes.results[i];
+                if (!itemRes || !itemRes.ok) continue;
+                const decoded = Obd.decodePidResponse(batchMeta[i].baseCmd, itemRes.response);
+                if (decoded) {
+                  if (batchMeta[i].baseCmd === 'ATRV') {
+                    adapterOnlyVoltage = decoded.value;
+                  } else {
+                    sample[decoded.key] = decoded.value;
+                    ecuDecodedCount += 1;
+                  }
+                }
+              }
+            } else {
+              state.wifiConsecErrors = (state.wifiConsecErrors || 0) + 1;
+              if (state.wifiConsecErrors >= 4 && state.wifiAutoReconnectWanted) {
+                stopHardwarePollLoop();
+                scheduleWifiAutoReconnect((batchRes && batchRes.error) || 'Wi-Fi ไม่ตอบสนอง');
+                return;
+              }
+            }
+          } else {
+            for (const p of fastList) {
+              const baseCmd = (state.connMode === 'j2534' && p.cmd === 'ATRV') ? '0142' : p.cmd;
+              const txCmd = useFast1 ? Obd.formatFastElmCmd(baseCmd, true) : baseCmd;
+              const raw = state.connMode === 'elm-serial'
+                ? await sendElmSerialCommand(txCmd, 550, logRound)
+                : await sendRealObdCommand(txCmd, 450);
+              const decoded = Obd.decodePidResponse(baseCmd, raw);
+              if (decoded) {
+                if (baseCmd === 'ATRV') {
+                  adapterOnlyVoltage = decoded.value;
+                } else {
+                  sample[decoded.key] = decoded.value;
+                  ecuDecodedCount += 1;
+                }
               }
             }
           }
@@ -3348,7 +3572,7 @@
           if (slowList.length) {
             const sp = slowList[state.elmSlowCursor % slowList.length];
             state.elmSlowCursor += 1;
-            const txSlow = Obd.formatFastElmCmd(sp.cmd, true);
+            const txSlow = state.elmFast1Ok ? Obd.formatFastElmCmd(sp.cmd, true) : sp.cmd;
             const rawSlow = state.connMode === 'elm-serial'
               ? await sendElmSerialCommand(txSlow, 550, logRound)
               : await sendRealObdCommand(txSlow, 450);
@@ -3760,7 +3984,21 @@
 
     $('refreshPortsBtn').addEventListener('click', refreshComPorts);
     $('connectElmSerialBtn').addEventListener('click', connectElmSerial);
-    $('connectElmWifiBtn').addEventListener('click', connectElmWifi);
+    $('connectElmWifiBtn').addEventListener('click', () => connectElmWifi({ isAutoReconnect: false }));
+    if ($('autoScanWifiBtn')) $('autoScanWifiBtn').addEventListener('click', autoScanElmWifi);
+    const savedWifi = loadSavedWifiProfile();
+    if (savedWifi) {
+      if ($('wifiHostInput') && savedWifi.host) $('wifiHostInput').value = savedWifi.host;
+      if ($('wifiPortInput') && savedWifi.port) $('wifiPortInput').value = String(savedWifi.port);
+    }
+    if (window.ecuAPI && typeof window.ecuAPI.onElmWifiDisconnected === 'function') {
+      window.ecuAPI.onElmWifiDisconnected((ev) => {
+        if (state.connMode === 'elm-wifi' && state.wifiAutoReconnectWanted) {
+          stopHardwarePollLoop();
+          scheduleWifiAutoReconnect((ev && ev.reason) || 'iOS Wi-Fi ตัดการเชื่อมต่อ');
+        }
+      });
+    }
     $('scanJ2534Btn').addEventListener('click', scanJ2534Drivers);
     if ($('scanElmBleBtn')) $('scanElmBleBtn').addEventListener('click', scanElmBleDevices);
     if ($('connectElmBleBtn')) $('connectElmBleBtn').addEventListener('click', connectElmBle);

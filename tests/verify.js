@@ -814,8 +814,8 @@ async function runTests() {
   }
 
   console.log('13. Testing ReleaseConfig & In-App Auto-Updater dev-mode safety...');
-  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.6.5');
-  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.6.5'), 'ProNaluedon-Moto-Setup-1.6.5.exe');
+  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.7.0');
+  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.7.0'), 'ProNaluedon-Moto-Setup-1.7.0.exe');
   assert.strictEqual(ReleaseConfig.isGithubConfigured('YOUR_GITHUB_USERNAME', 'ProNaluedon-Moto'), false);
   assert.strictEqual(ReleaseConfig.isGithubConfigured('somchai', 'ProNaluedon-Moto'), true);
   assert.strictEqual(
@@ -824,7 +824,7 @@ async function runTests() {
   );
   assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 5);
 
-  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.6.5' }, () => null);
+  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.7.0' }, () => null);
   assert.ok(AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404')).includes('latest.yml'));
   assert.ok(!AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404 Headers: { "server": "github" }')).includes('Headers:'));
   assert.strictEqual(mockDevState.phase, 'dev');
@@ -3275,6 +3275,37 @@ async function runTests() {
     assert.ok(html40.includes('id="meZoneSmoothEdgeBtn"'));
     assert.ok(html40.includes('id="meZoneOverlayChk"'));
     assert.ok(html40.includes('id="meZoneConfigBtn"'));
+  }
+
+  // Suite 41: iOS Wi-Fi Turbo Pro Engine v1.7.0 (Wi-Fi Pin, Native Batch, Auto-Scan, Fast-1 Self-Test & Auto-Reconnect)
+  console.log('41. Testing iOS Wi-Fi Turbo Pro Engine v1.7.0 (Swift Pin/Batch/AutoScan, ATS & App Wiring)...');
+  {
+    const swift41 = fs.readFileSync(path.resolve(__dirname, '../ios/App/App/ElmWifiPlugin.swift'), 'utf8');
+    assert.ok(swift41.includes('params.requiredInterfaceType = .wifi'), 'Must pin NWParameters to .wifi');
+    assert.ok(swift41.includes('params.prohibitedInterfaceTypes = [.cellular]'), 'Must prohibit cellular fallback');
+    assert.ok(swift41.includes('func commandBatch('), 'Must expose native Swift commandBatch');
+    assert.ok(swift41.includes('func autoScan('), 'Must expose native Swift autoScan');
+    assert.ok(swift41.includes('isIdleTimerDisabled'), 'Must keep iPhone screen awake while connected');
+    assert.ok(swift41.includes('wifiDisconnected'), 'Must emit wifiDisconnected event for auto-reconnect');
+
+    const bridge41 = fs.readFileSync(path.resolve(__dirname, '../src/ui/webBridge.js'), 'utf8');
+    assert.ok(bridge41.includes('elmWifiCommandBatch'));
+    assert.ok(bridge41.includes('elmWifiAutoScan'));
+    assert.ok(bridge41.includes('onElmWifiDisconnected'));
+
+    const app41 = fs.readFileSync(path.resolve(__dirname, '../src/ui/app.js'), 'utf8');
+    assert.ok(app41.includes('scheduleWifiAutoReconnect'));
+    assert.ok(app41.includes('state.elmFast1Ok'));
+    assert.ok(app41.includes('FAST-1 TEST'));
+
+    const html41 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(html41.includes('id="autoScanWifiBtn"'));
+    assert.ok(html41.includes('id="elmWifiRttBadge"'));
+    assert.ok(Array.isArray(Obd.ELM_TURBO_BOOST_KLINE_COMMANDS) && Obd.ELM_TURBO_BOOST_KLINE_COMMANDS.includes('ATST19'));
+    assert.ok(Array.isArray(Obd.ELM_WIFI_DEFAULT_ENDPOINTS) && Obd.ELM_WIFI_DEFAULT_ENDPOINTS.length >= 4);
+
+    const prep41 = fs.readFileSync(path.resolve(__dirname, '../scripts/prepare-ios.js'), 'utf8');
+    assert.ok(prep41.includes('NSAllowsLocalNetworking'));
   }
 
   console.log('ALL TESTS PASSED!');

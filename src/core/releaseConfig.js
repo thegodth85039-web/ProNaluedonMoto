@@ -7,7 +7,7 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const APP_VERSION = '1.6.5';
+  const APP_VERSION = '1.7.0';
   const PRODUCT_NAME = 'ProNaluedon Moto';
   const GITHUB_OWNER = 'thegodth85039-web';
   const GITHUB_REPO = 'ProNaluedonMoto';
@@ -39,6 +39,17 @@
   }
 
   const CHANGELOGS = [
+    {
+      version: '1.7.0',
+      date: '2026-12-31',
+      title: 'อัปเกรดใหญ่ iOS Wi-Fi Turbo Pro Engine (ล็อก .wifi เปิด 4G/5G ได้ไม่หลุด + Native Swift Batch + สแกน IP + ต่อใหม่อัตโนมัติ)',
+      items: [
+        'แก้ปัญหา iOS Wi-Fi ตีกลับไปเน็ตมือถือ 4G/5G: ล็อกเส้นทางเฉพาะ Wi-Fi (requiredInterfaceType = .wifi + บล็อก Cellular) และเพิ่ม NSAllowsLocalNetworking ใน Info.plist พร้อมข้อความแจ้งเตือนสิทธิ์ Local Network ชัดเจน',
+        'เพิ่มระบบ Native Swift commandBatch ใน ElmWifiPlugin.swift ส่งชุด PID ต่อเนื่องฝั่ง Native โดยไม่ต้องข้าม JS Bridge ทีละตัว ช่วยดัน Hz บน iPhone ขึ้นสูงสุดพร้อมโชว์ค่าหน่วงสัญญาณ RTT (ms)',
+        'เพิ่มระบบทดสอบ Fast-1 (010C1 vs 010C) อัตโนมัติ ไม่ให้หัว ELM327 v1.5 สีฟ้าบางล็อตตอบ NO DATA, ปรับเวลา ATST19 แยกสำหรับรถ KWP/K-Line และลองปลุก Honda K-Line อัตโนมัติหาก OBD-II ไม่ตอบ',
+        'เพิ่มปุ่ม "🔍 สแกน IP" (192.168.0.10:35000 / :23 / 0.1 / 4.1), จำโปรไฟล์ IP+โปรโตคอลล่าสุดต่อติดใน <1 วิ, กันหน้าจอ iPhone ดับขณะเชื่อมสาย และต่อใหม่อัตโนมัติสูงสุด 5 รอบเมื่อสัญญาณ Wi-Fi กระตุก'
+      ]
+    },
     {
       version: '1.6.5',
       date: '2026-12-31',

@@ -54,6 +54,12 @@ function main() {
     'NSLocalNetworkUsageDescription',
     '<string>ProNaluedon Moto ต้องใช้เครือข่าย Wi-Fi ท้องถิ่นเพื่อเชื่อมต่อตัวเสียบ ELM327 Wi-Fi อ่านค่าสดจากกล่อง ECU รถจักรยานยนต์</string>'
   );
+  if (!plist.includes('<key>NSAppTransportSecurity</key>')) {
+    const atsBlock = `\t<key>NSAppTransportSecurity</key>\n\t<dict>\n\t\t<key>NSAllowsLocalNetworking</key>\n\t\t<true/>\n\t</dict>\n`;
+    const idx = plist.lastIndexOf('</dict>');
+    if (idx === -1) throw new Error('Invalid Info.plist: missing </dict>');
+    plist = plist.slice(0, idx) + atsBlock + plist.slice(idx);
+  }
   plist = upsertPlistEntry(plist, 'UIRequiresFullScreen', '<false/>');
   validatePlistStructure(plist);
   fs.writeFileSync(PLIST_PATH, plist, 'utf8');

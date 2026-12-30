@@ -56,7 +56,7 @@
         <button type="button" class="btn sm web-only hidden" id="webLogoutBtn">ออกจากระบบ</button>
         <button type="button" class="btn sm update-top-btn" id="topbarUpdateBtn" title="ดูเวอร์ชันปัจจุบัน แนะนำการอัปเดต และเช็กอัปเดตโปรแกรม">
           <span class="upd-dot hidden" id="topbarUpdateDot"></span>
-          <span id="topbarUpdateLabel">v1.6.5 • อัปเดต</span>
+          <span id="topbarUpdateLabel">v1.7.0 • อัปเดต</span>
         </button>
         <button type="button" class="btn sm" id="themeToggleBtn">โหมดมืด</button>
         <button type="button" class="btn p sm" id="quickConnectBtn">เชื่อมต่อสาย</button>
@@ -729,27 +729,31 @@
             </div>
           </div>
 
-          <div class="card" style="background:var(--panel2); box-shadow:none;">
-            <h3 style="margin:0 0 10px; font-size:15px;">ELM327 Wi-Fi (TCP)</h3>
-            <div class="row">
-              <div class="field" style="flex:1;">
+          <div class="card" style="background:var(--panel2); box-shadow:none; border:1.5px solid rgba(16,185,129,0.32);">
+            <div class="card-head" style="margin-bottom:8px;">
+              <h3 style="margin:0; font-size:15px;">ELM327 Wi-Fi (TCP • iOS Turbo Pro)</h3>
+              <span class="st-pill st-mute mono" id="elmWifiRttBadge">Wi-Fi • รอเชื่อมต่อ</span>
+            </div>
+            <div class="row" style="flex-wrap:wrap; gap:6px;">
+              <div class="field" style="flex:1; min-width:130px;">
                 <input type="text" id="wifiHostInput" value="192.168.0.10" placeholder="Host IP" />
               </div>
-              <div class="field" style="width:96px;">
+              <div class="field" style="width:88px;">
                 <input type="number" id="wifiPortInput" value="35000" placeholder="Port" />
               </div>
+              <button type="button" class="btn sm" id="autoScanWifiBtn" title="สแกนหา IP/Port ตัวเสียบ ELM327 Wi-Fi อัตโนมัติ (192.168.0.10 / 0.1 / 4.1)">🔍 สแกน IP</button>
               <button type="button" class="btn p" id="connectElmWifiBtn">เชื่อมต่อ Wi-Fi</button>
             </div>
             <div class="field" style="margin-top:8px;">
               <label for="elmSpeedModeSelect" style="font-size:12px;">โหมดความเร็วการอ่านค่า ELM327 (เพิ่ม Hz)</label>
               <select id="elmSpeedModeSelect">
-                <option value="turbo" selected>⚡ โหมด Turbo อัตโนมัติ (แนะนำ • ค่าเร็วทุกรอบ + ข้าม PID ไม่รองรับ + CAN Multi-PID)</option>
+                <option value="turbo" selected>⚡ โหมด Turbo อัตโนมัติ (แนะนำ • Native Batch + ข้าม PID ไม่รองรับ + CAN Multi-PID)</option>
                 <option value="race">🏁 โหมดเร็วสุด (เฉพาะ RPM / TPS / องศาไฟ / O2 — ดัน Hz สูงสุดสำหรับจูน/Log)</option>
                 <option value="standard">📋 โหมดมาตรฐาน (อ่านครบทุกเซนเซอร์ทุกรอบ)</option>
               </select>
             </div>
             <div id="elmWifiDiagNote" class="muted" style="font-size:11.5px; margin-top:6px;">
-              รองรับทั้งปลั๊ก 6 พิน Euro 5 (CAN OBD-II) และ 4 พิน Honda K-Line • เปิด TCP_NODELAY + ค้นหาโปรโตคอลอัตโนมัติ
+              iOS Wi-Fi Pro v1.7: ล็อกเส้นทางเฉพาะ Wi-Fi (เปิด 4G/5G ไว้ได้ไม่หลุด) • Native Swift Batch • สแกน IP + ต่อใหม่อัตโนมัติ + กันหน้าจอดับ
             </div>
             <pre id="wifiDiagLog" class="mono" style="margin:8px 0 0; padding:8px 10px; max-height:140px; overflow:auto; font-size:10.5px; line-height:1.4; border-radius:8px; background:var(--panel); border:1px solid var(--line); color:var(--mute); white-space:pre-wrap;">ยังไม่มี Log การเชื่อมต่อ Wi-Fi (กด "เชื่อมต่อ Wi-Fi" เพื่อดู TX/RX จริง)</pre>
           </div>
@@ -1663,7 +1667,7 @@
             <div class="ecui-brand-copy">
               <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
                 <span class="wiz-kicker">PRONALUEDON MOTO • FLASH STUDIO</span>
-                <span class="ecui-ver-chip mono">v1.6.5 PRO</span>
+                <span class="ecui-ver-chip mono">v1.7.0 PRO</span>
               </div>
               <h2 id="rrModalTitle" class="ecui-hero-title">ดูด / อัดไฟล์กล่อง ECU</h2>
               <div class="wiz-sub hidden" id="rrModalSub">เชื่อมต่อสาย FTDI K-Line อ่านรหัสกล่องจริง ดูดไฟล์ .bin และอัดไฟล์พร้อมระบบกันกล่องหลับอัตโนมัติ</div>
@@ -2397,7 +2401,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="lockTitle">ProNaluedon Moto — ล็อกอินด้วยรหัสเครื่อง (HWID)</h2>
-            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.6.5</span>
+            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.7.0</span>
           </div>
           <p>คัดลอกรหัส HWID เครื่องของคุณส่งให้แอดมินเพื่อขอรับ License Key (รายเดือน หรือ ถาวร)</p>
         </div>
@@ -2490,7 +2494,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="updModalTitle">ศูนย์อัปเดตและเวอร์ชันโปรแกรม</h2>
-            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.6.5</span>
+            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.7.0</span>
           </div>
           <p id="updModalSubtitle">ตรวจสอบเวอร์ชันล่าสุด แนะนำการอัปเดต และอัปเกรดภายในโปรแกรมอัตโนมัติ</p>
         </div>
@@ -2500,7 +2504,7 @@
         <div class="upd-ver-compare">
           <div class="lic-info-cell">
             <span>เวอร์ชันที่ติดตั้งอยู่</span>
-            <strong class="mono" id="updModalCurVer">v1.6.5</strong>
+            <strong class="mono" id="updModalCurVer">v1.7.0</strong>
           </div>
           <div class="lic-info-cell">
             <span>เวอร์ชันล่าสุดที่พบ</span>
@@ -2628,7 +2632,7 @@
   <div class="toast" id="toastBox" role="status" aria-live="polite"></div>
 
   <script src="../core/thaiDictionary.js?v=80"></script>
-  <script src="../core/obdProtocol.js?v=73"></script>
+  <script src="../core/obdProtocol.js?v=83"></script>
   <script src="../core/elmBleTransport.js?v=71"></script>
   <script src="../core/simulator.js?v=53"></script>
   <script src="../core/diagnosticsEngine.js?v=53"></script>
@@ -2636,15 +2640,15 @@
   <script src="../core/cuwParser.js?v=68"></script>
   <script src="../core/hondaRom.js?v=53"></script>
   <script src="../core/hondaEcuDb.js?v=53"></script>
-  <script src="../core/releaseConfig.js?v=82"></script>
+  <script src="../core/releaseConfig.js?v=83"></script>
   <script src="../core/tuneEditorEngine.js?v=82"></script>
   <script src="../core/logGridEngine.js?v=64"></script>
   <script src="../core/binMapScanner.js?v=64"></script>
   <script src="../core/webKlineFlasher.js?v=76"></script>
   <script src="../core/widebandAfr.js?v=80"></script>
   <script src="charts.js?v=66"></script>
-  <script src="webBridge.js?v=73"></script>
-  <script src="app.js?v=81"></script>
+  <script src="webBridge.js?v=83"></script>
+  <script src="app.js?v=83"></script>
   <script src="mapEditor.js?v=82"></script>
 </body>
 </html>

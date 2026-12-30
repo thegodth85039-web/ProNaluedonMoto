@@ -814,8 +814,8 @@ async function runTests() {
   }
 
   console.log('13. Testing ReleaseConfig & In-App Auto-Updater dev-mode safety...');
-  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.6.4');
-  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.6.4'), 'ProNaluedon-Moto-Setup-1.6.4.exe');
+  assert.strictEqual(ReleaseConfig.APP_VERSION, '1.6.5');
+  assert.strictEqual(ReleaseConfig.getExpectedInstallerName('1.6.5'), 'ProNaluedon-Moto-Setup-1.6.5.exe');
   assert.strictEqual(ReleaseConfig.isGithubConfigured('YOUR_GITHUB_USERNAME', 'ProNaluedon-Moto'), false);
   assert.strictEqual(ReleaseConfig.isGithubConfigured('somchai', 'ProNaluedon-Moto'), true);
   assert.strictEqual(
@@ -824,7 +824,7 @@ async function runTests() {
   );
   assert.ok(Array.isArray(ReleaseConfig.CHANGELOGS) && ReleaseConfig.CHANGELOGS.length >= 5);
 
-  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.6.4' }, () => null);
+  const mockDevState = AppUpdater.initAutoUpdater({ isPackaged: false, getVersion: () => '1.6.5' }, () => null);
   assert.ok(AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404')).includes('latest.yml'));
   assert.ok(!AppUpdater.formatUpdaterError(new Error('Cannot find latest.yml in the latest release artifacts: HttpError: 404 Headers: { "server": "github" }')).includes('Headers:'));
   assert.strictEqual(mockDevState.phase, 'dev');
@@ -3206,6 +3206,75 @@ async function runTests() {
     assert.ok(html39.includes('id="fwLiveGuideBox"'));
     assert.ok(html39.includes('id="fwConfirmModal"'));
     assert.ok(html39.includes('id="fwConfirmGoBtn"'));
+  }
+
+  // Suite 40: 5-Zone Tuning Table Classifier, Custom Cutoffs, Boundary Smoothing & UI
+  console.log('40. Testing 5-Zone Tuning Table (Idle/Decel/Low/Mid/Top WOT, Edge Smooth & UI)...');
+  {
+    const TuneEngine40 = require('../src/core/tuneEditorEngine');
+    const mockTblDef = {
+      id: 'fuel_main_test',
+      name: 'TPS vs RPM Load - หลัก',
+      kind: 'table',
+      rows: 6,
+      cols: 5,
+      address: 0,
+      type: 'u8',
+      scale: 1,
+      offset: 0,
+      equation: 'X',
+      x_unit: '%',
+      y_unit: 'RPM'
+    };
+    const mockTblData = {
+      yAxis: [1200, 2000, 3500, 5500, 7500, 9500],
+      xAxis: [0, 5, 25, 60, 100],
+      values: Array.from({ length: 6 }, () => [100, 100, 100, 100, 100])
+    };
+
+    const zm = TuneEngine40.computeTableZones(mockTblDef, mockTblData);
+    assert.strictEqual(zm.hasRpm, true);
+    assert.strictEqual(zm.hasLoad, true);
+    assert.strictEqual(zm.cellZones['0,0'], 'idle');   // 1200 RPM, 0% TPS -> Idle
+    assert.strictEqual(zm.cellZones['4,0'], 'decel');  // 7500 RPM, 0% TPS -> Decel
+    assert.strictEqual(zm.cellZones['2,2'], 'low');    // 3500 RPM, 25% TPS -> Low
+    assert.strictEqual(zm.cellZones['3,3'], 'mid');    // 5500 RPM, 60% TPS -> Mid
+    assert.strictEqual(zm.cellZones['5,4'], 'top');    // 9500 RPM, 100% TPS -> Top WOT
+
+    // Custom RPM cutoffs override
+    const zmCustom = TuneEngine40.computeTableZones(mockTblDef, mockTblData, {
+      idleMax: 1500,
+      lowMax: 6000,
+      midMax: 8000
+    });
+    assert.strictEqual(zmCustom.cellZones['3,3'], 'low'); // 5500 RPM now falls under lowMax=6000!
+    assert.strictEqual(zmCustom.cellZones['5,4'], 'top');
+
+    // Boundary smoothing blends ONLY seam cells cleanly without distorting far interior
+    const rom40 = new Uint8Array(6 * 5);
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < 5; c++) {
+        rom40[r * 5 + c] = r >= 4 ? 140 : 100; // Sharp step between row 3 (100) and row 4 (140)
+      }
+    }
+    const topSet = new Set();
+    for (let r = 4; r < 6; r++) for (let c = 0; c < 5; c++) topSet.add(`${r},${c}`);
+    const smRes = TuneEngine40.smoothZoneBoundary(rom40, mockTblDef, topSet);
+    assert.strictEqual(smRes.ok, true);
+    assert.strictEqual(smRes.count, 10); // Row 3 (5 outer seam) + Row 4 (5 inner boundary)
+    assert.ok(rom40[3 * 5 + 2] > 100 && rom40[3 * 5 + 2] < 140, 'Outer seam should blend upward');
+    assert.ok(rom40[4 * 5 + 2] > 100 && rom40[4 * 5 + 2] < 140, 'Inner boundary should blend downward');
+    assert.strictEqual(rom40[0 * 5 + 2], 100, 'Far interior must remain untouched');
+    assert.strictEqual(rom40[5 * 5 + 2], 140, 'Far top interior must remain untouched');
+
+    // UI elements present
+    const html40 = fs.readFileSync(path.resolve(__dirname, '../src/ui/index.html'), 'utf8');
+    assert.ok(html40.includes('id="meZoneBar"'));
+    assert.ok(html40.includes('data-zone-id="low"'));
+    assert.ok(html40.includes('data-zone-id="top"'));
+    assert.ok(html40.includes('id="meZoneSmoothEdgeBtn"'));
+    assert.ok(html40.includes('id="meZoneOverlayChk"'));
+    assert.ok(html40.includes('id="meZoneConfigBtn"'));
   }
 
   console.log('ALL TESTS PASSED!');

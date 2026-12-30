@@ -1478,6 +1478,205 @@
     };
   }
 
+  /**
+   * 5 Standard Thai Motorcycle Tuning Zones:
+   *  - idle  : เดินเบา (Low RPM + closed/light throttle)
+   *  - decel : ถอนคันเร่ง / แก้ท่อตด (Mid/High RPM + closed throttle)
+   *  - low   : โซนต้น (Low-RPM launch & pickup)
+   *  - mid   : โซนกลาง (Mid-RPM cruising & roll-on)
+   *  - top   : โซนปลาย / WOT (High-RPM top-end power)
+   */
+  const ZONE_DEFS = Object.freeze([
+    { id: 'idle', name: 'เดินเบา', shortName: 'เดินเบา', color: '#94a3b8', dot: '⚪', desc: 'รอบเดินเบาและคันเร่งปิด/แตะเบา' },
+    { id: 'decel', name: 'ถอนคันเร่ง (แก้ท่อตด)', shortName: 'ถอนคันเร่ง', color: '#a855f7', dot: '🟣', desc: 'ยกคันเร่งที่รอบกลาง–สูง ลดอาการท่อตด/ยิงป๊อป' },
+    { id: 'low', name: 'โซนต้น', shortName: 'โซนต้น', color: '#10b981', dot: '🟢', desc: 'รอบต้นออกตัวและเปิดคันเร่งช่วงแรก' },
+    { id: 'mid', name: 'โซนกลาง', shortName: 'โซนกลาง', color: '#f59e0b', dot: '🟡', desc: 'รอบกลางเร่งแซงและใช้งานทั่วไป' },
+    { id: 'top', name: 'โซนปลาย (WOT)', shortName: 'โซนปลาย', color: '#ef4444', dot: '🔴', desc: 'รอบสูงและเปิดคันเร่งเต็มกำลังปลาย' }
+  ]);
+
+  function toNumericAxis(axisArr, count) {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const raw = axisArr && axisArr[i] !== undefined ? Number(axisArr[i]) : (i + 1);
+      out.push(Number.isFinite(raw) ? raw : (i + 1));
+    }
+    return out;
+  }
+
+  function computeTableZones(tableDef, tableData, customCutoffs = {}) {
+    const rows = Math.max(1, (tableDef && tableDef.rows) || 1);
+    const cols = Math.max(1, (tableDef && tableDef.cols) || 1);
+    const cellZones = Object.create(null);
+    const zoneCells = { idle: [], decel: [], low: [], mid: [], top: [] };
+
+    const xNums = toNumericAxis(tableData && tableData.xAxis, cols);
+    const yNums = toNumericAxis(tableData && tableData.yAxis, rows);
+    const xMin = Math.min(...xNums);
+    const xMax = Math.max(...xNums);
+    const yMin = Math.min(...yNums);
+    const yMax = Math.max(...yNums);
+
+    let xMetric = inferAxisMetric(tableDef && tableDef.x_unit, (tableDef && tableDef.x_name) || '');
+    let yMetric = inferAxisMetric(tableDef && tableDef.y_unit, (tableDef && tableDef.y_name) || '');
+
+    if (!yMetric && rows > 1 && yMax >= 1800) yMetric = 'rpm';
+    if (!xMetric && cols > 1 && xMax >= 1800 && yMetric !== 'rpm') xMetric = 'rpm';
+    if (!xMetric && yMetric === 'rpm' && cols > 1) xMetric = 'throttle';
+    if (!yMetric && xMetric === 'rpm' && rows > 1) yMetric = 'throttle';
+
+    const rpmOnY = yMetric === 'rpm' && rows > 1;
+    const rpmOnX = !rpmOnY && xMetric === 'rpm' && cols > 1;
+    const hasRpm = rpmOnY || rpmOnX;
+    const hasLoad = (rpmOnY && cols > 1) || (rpmOnX && rows > 1);
+
+    const rpmVals = rpmOnY ? yNums : (rpmOnX ? xNums : (rows >= cols ? yNums : xNums));
+    const loadVals = rpmOnY ? xNums : (rpmOnX ? yNums : (rows >= cols ? xNums : yNums));
+
+    const rpmMin = Math.min(...rpmVals);
+    const rpmMax = Math.max(...rpmVals);
+    const rpmSpan = Math.max(1, rpmMax - rpmMin);
+    const loadMin = Math.min(...loadVals);
+    const loadMax = Math.max(...loadVals);
+    const loadSpan = Math.max(1, loadMax - loadMin);
+
+    // Smart defaults from real table RPM range (e.g., 1000..9850 -> idle<=2100, low<=4500, mid<=7500)
+    const defIdleMax = hasRpm
+      ? Math.round((rpmMin + Math.min(1200, rpmSpan * 0.14)) / 50) * 50
+      : rpmMin + rpmSpan * 0.15;
+    const defLowMax = hasRpm
+      ? Math.round((rpmMin + rpmSpan * 0.40) / 100) * 100
+      : rpmMin + rpmSpan * 0.42;
+    const defMidMax = hasRpm
+      ? Math.round((rpmMin + rpmSpan * 0.72) / 100) * 100
+      : rpmMin + rpmSpan * 0.74;
+
+    const cIdle = Number(customCutoffs && customCutoffs.idleMax);
+    const cLow = Number(customCutoffs && customCutoffs.lowMax);
+    const cMid = Number(customCutoffs && customCutoffs.midMax);
+
+    const idleMax = Number.isFinite(cIdle) && cIdle > 0 ? cIdle : defIdleMax;
+    const lowMax = Number.isFinite(cLow) && cLow > idleMax ? cLow : Math.max(idleMax + (hasRpm ? 400 : 0.1), defLowMax);
+    const midMax = Number.isFinite(cMid) && cMid > lowMax ? cMid : Math.max(lowMax + (hasRpm ? 500 : 0.1), defMidMax);
+
+    // Closed-throttle / light-load thresholds from actual Load axis
+    const decelLoadMax = loadMin + loadSpan * 0.06;
+    const idleLoadMax = loadMin + loadSpan * 0.16;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const key = `${r},${c}`;
+        const rpmVal = rpmOnY ? yNums[r] : (rpmOnX ? xNums[c] : (rows >= cols ? yNums[r] : xNums[c]));
+        const loadVal = rpmOnY ? xNums[c] : (rpmOnX ? yNums[r] : (rows >= cols ? xNums[c] : yNums[r]));
+
+        let zid = 'mid';
+        if (hasLoad && rpmVal <= idleMax && loadVal <= idleLoadMax) {
+          zid = 'idle';
+        } else if (hasLoad && rpmVal > idleMax && loadVal <= decelLoadMax) {
+          zid = 'decel';
+        } else if (!hasLoad && rpmVal <= idleMax) {
+          zid = 'idle';
+        } else if (rpmVal <= lowMax) {
+          zid = 'low';
+        } else if (rpmVal <= midMax) {
+          zid = 'mid';
+        } else {
+          zid = 'top';
+        }
+
+        cellZones[key] = zid;
+        zoneCells[zid].push(key);
+      }
+    }
+
+    return {
+      rows,
+      cols,
+      hasRpm,
+      hasLoad,
+      rpmAxis: rpmOnY ? 'y' : (rpmOnX ? 'x' : (rows >= cols ? 'y' : 'x')),
+      cellZones,
+      zoneCells,
+      cutoffs: {
+        idleMax,
+        lowMax,
+        midMax,
+        defIdleMax,
+        defLowMax,
+        defMidMax,
+        rpmMin,
+        rpmMax,
+        loadMin,
+        loadMax
+      }
+    };
+  }
+
+  /**
+   * Smooth only the transition border cells of a zone/selection (plus 1-cell outer seam)
+   * using a gentle 3x3 weighted Gaussian blend so Low->Mid->Top transitions never stumble.
+   */
+  function smoothZoneBoundary(romBytes, tableDef, zoneKeys, contextMap = null) {
+    if (!romBytes || !tableDef || !zoneKeys) return { ok: false, count: 0 };
+    const selSet = zoneKeys instanceof Set ? zoneKeys : new Set(zoneKeys);
+    if (!selSet.size) return { ok: false, count: 0 };
+
+    const tbl = CuwParser.readTable(romBytes, tableDef, contextMap);
+    const rows = tableDef.rows || 1;
+    const cols = tableDef.cols || 1;
+    const seamKeys = new Set();
+
+    // Find inner boundary cells (inside zone with at least 1 neighbor outside) + 1-cell outer seam
+    const dirs4 = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    selSet.forEach((k) => {
+      const [r, c] = String(k).split(',').map(Number);
+      if (!Number.isInteger(r) || !Number.isInteger(c)) return;
+      for (const [dr, dc] of dirs4) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+        const nk = `${nr},${nc}`;
+        if (!selSet.has(nk)) {
+          seamKeys.add(k);
+          seamKeys.add(nk);
+        }
+      }
+    });
+
+    if (!seamKeys.size) return { ok: false, count: 0 };
+
+    // Snapshot original values before writing so smoothing is symmetric
+    const snap = tbl.values.map((row) => row.slice());
+    let updated = 0;
+
+    seamKeys.forEach((k) => {
+      const [r, c] = k.split(',').map(Number);
+      const center = Number(snap[r][c]);
+      if (!Number.isFinite(center)) return;
+      let sumN = 0;
+      let cntN = 0;
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const nr = r + dr;
+          const nc = c + dc;
+          if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+          const nv = Number(snap[nr][nc]);
+          if (Number.isFinite(nv)) {
+            const weight = (dr === 0 || dc === 0) ? 2 : 1;
+            sumN += nv * weight;
+            cntN += weight;
+          }
+        }
+      }
+      if (!cntN) return;
+      const blended = center * 0.5 + (sumN / cntN) * 0.5;
+      CuwParser.writeTableCell(romBytes, tableDef, r, c, blended, contextMap);
+      updated += 1;
+    });
+
+    return { ok: updated > 0, count: updated };
+  }
+
   return {
     evaluateSmartChecksum,
     applySmartChecksum,
@@ -1503,6 +1702,9 @@
     applyAiFuelSuggestions,
     AI_SYMPTOM_PRESETS,
     buildAiSymptomRecommendation,
-    applyAiSymptomSuggestions
+    applyAiSymptomSuggestions,
+    ZONE_DEFS,
+    computeTableZones,
+    smoothZoneBoundary
   };
 }));

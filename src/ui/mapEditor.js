@@ -70,7 +70,7 @@
     lastTelemetry: null,
     liveTracePos: null, // { matched, row, col, ... }
 
-    // Offline AI Beginner Tuning Assistant & ERR table audit
+    // Offline Mechanic Tuning Tools & ERR table audit
     aiPanelOpen: true,
     rightDockTab: '3d', // Default to 3D Surface side-by-side with 2D Table ('3d' | 'ai')
     sidebarCollapsed: false,
@@ -80,6 +80,12 @@
     aiSymptomId: null,
     aiSymptomRec: null,
     tableErrorAudit: { hasErrors: false, totalErrorCells: 0, errorItems: [] },
+
+    // 5-Zone Quick-Tune State (Idle / Decel / Low / Mid / Top WOT)
+    zoneOverlayEnabled: true,
+    activeZoneIds: new Set(),
+    zoneCustomCutoffsByTable: {},
+    lastZoneMap: null,
 
     // 4-Step Read/Write ECU Wizard state
     wizStep: 1,
@@ -902,6 +908,36 @@
     }
 
     const corner = `${escapeHtml(tblDef.y_unit || 'Y')} \\ ${escapeHtml(tblDef.x_unit || 'X')}`;
+    const zoneMap = (Engine && typeof Engine.computeTableZones === 'function')
+      ? Engine.computeTableZones(tblDef, tblData, meState.zoneCustomCutoffsByTable[tblDef.id])
+      : null;
+    meState.lastZoneMap = zoneMap;
+    const zoneById = {};
+    if (Engine && Array.isArray(Engine.ZONE_DEFS)) {
+      Engine.ZONE_DEFS.forEach((z) => { zoneById[z.id] = z; });
+    }
+    if (zoneMap) {
+      ['idle', 'decel', 'low', 'mid', 'top'].forEach((zid) => {
+        const cntEl = document.querySelector(`[data-zone-cnt="${zid}"]`);
+        const chipEl = document.querySelector(`[data-zone-id="${zid}"]`);
+        const count = (zoneMap.zoneCells[zid] || []).length;
+        if (cntEl) cntEl.textContent = String(count);
+        if (chipEl) {
+          chipEl.disabled = count === 0;
+          chipEl.classList.toggle('active', meState.activeZoneIds && meState.activeZoneIds.has(zid));
+        }
+      });
+      if ($('meZoneIdleMaxInp') && document.activeElement !== $('meZoneIdleMaxInp')) {
+        $('meZoneIdleMaxInp').value = String(Math.round(zoneMap.cutoffs.idleMax));
+      }
+      if ($('meZoneLowMaxInp') && document.activeElement !== $('meZoneLowMaxInp')) {
+        $('meZoneLowMaxInp').value = String(Math.round(zoneMap.cutoffs.lowMax));
+      }
+      if ($('meZoneMidMaxInp') && document.activeElement !== $('meZoneMidMaxInp')) {
+        $('meZoneMidMaxInp').value = String(Math.round(zoneMap.cutoffs.midMax));
+      }
+    }
+
     let thead = `<thead><tr><th class="me-axis-corner" data-select-all="1" title="คลิกเพื่อเลือกทั้งตาราง">${corner}</th>`;
     for (let c = 0; c < tblDef.cols; c++) {
       thead += `<th class="me-axis-x" data-axis-col="${c}" title="คลิกเพื่อเลือกทั้งคอลัมน์นี้">${escapeHtml(tblData.xAxis[c] !== undefined ? tblData.xAxis[c] : c + 1)}</th>`;
@@ -952,8 +988,19 @@
 
         const baseVal = Number(diffData.baseValues[r][c]);
         const aiTip = aiMark ? ` | คำแนะนำ: ${aiMark.reason}` : '';
-        let title = `R${r + 1} C${c + 1} | เดิม: ${Number.isFinite(baseVal) ? baseVal.toFixed(dec) : '—'} | ปัจจุบัน: ${val.toFixed(dec)} | ต่าง: ${delta >= 0 ? '+' : ''}${delta.toFixed(dec)}${aiTip}`;
+        const zid = zoneMap && zoneMap.cellZones ? zoneMap.cellZones[key] : null;
+        const zDef = zid ? zoneById[zid] : null;
+        const zoneTip = zDef ? ` | โซน: ${zDef.name}` : '';
+        let title = `R${r + 1} C${c + 1} | เดิม: ${Number.isFinite(baseVal) ? baseVal.toFixed(dec) : '—'} | ปัจจุบัน: ${val.toFixed(dec)} | ต่าง: ${delta >= 0 ? '+' : ''}${delta.toFixed(dec)}${zoneTip}${aiTip}`;
         let cellStyle = `background:${css.bg}; color:${css.fg};`;
+
+        if (meState.zoneOverlayEnabled && zoneMap && zid && zDef) {
+          cellStyle += ` --zone-col:${zDef.color};`;
+          if (r === 0 || zoneMap.cellZones[`${r - 1},${c}`] !== zid) cls.push('z-edge-t');
+          if (r === tblDef.rows - 1 || zoneMap.cellZones[`${r + 1},${c}`] !== zid) cls.push('z-edge-b');
+          if (c === 0 || zoneMap.cellZones[`${r},${c - 1}`] !== zid) cls.push('z-edge-l');
+          if (c === tblDef.cols - 1 || zoneMap.cellZones[`${r},${c + 1}`] !== zid) cls.push('z-edge-r');
+        }
 
         if (mode === 'afr' || mode === 'hits') {
           const sess = meState.autotuneSession;
@@ -2129,6 +2176,8 @@
 
     tblToolbar.classList.toggle('hidden', item.kind !== 'table');
     batchBar.classList.toggle('hidden', item.kind !== 'table');
+    if ($('meZoneBar')) $('meZoneBar').classList.toggle('hidden', item.kind !== 'table');
+    if ($('meAfrCollectBar')) $('meAfrCollectBar').classList.toggle('hidden', item.kind !== 'table');
     viewArea.classList.toggle('hidden', item.kind !== 'table');
     constPanel.classList.toggle('hidden', item.kind !== 'constant');
     flagPanel.classList.toggle('hidden', item.kind !== 'flag');
@@ -6550,6 +6599,145 @@
     };
 
     if ($('meAutotuneToggleBtn')) $('meAutotuneToggleBtn').addEventListener('click', toggleAfrCollection);
+
+    // 5-Zone Quick-Tune Bar handlers (Idle / Decel / Low / Mid / Top WOT)
+    function syncZoneChipSelectionFromState() {
+      document.querySelectorAll('[data-zone-id]').forEach((btn) => {
+        btn.classList.toggle('active', Boolean(meState.activeZoneIds && meState.activeZoneIds.has(btn.dataset.zoneId)));
+      });
+    }
+
+    document.querySelectorAll('[data-zone-id]').forEach((chipBtn) => {
+      chipBtn.addEventListener('click', (ev) => {
+        const item = getActiveItem();
+        const zm = meState.lastZoneMap;
+        if (!item || item.kind !== 'table' || !meState.editBytes || !zm) {
+          showToastMsg('กรุณาเปิดไฟล์ .bin/.xdf และเลือกตาราง 2D ก่อนเลือกโซน', 'warn');
+          return;
+        }
+        const zid = chipBtn.dataset.zoneId;
+        const cellsInZone = zm.zoneCells[zid] || [];
+        if (!cellsInZone.length) {
+          showToastMsg('ตารางนี้ไม่มีช่องที่อยู่ในโซนนี้', 'info');
+          return;
+        }
+        if (ev.shiftKey) {
+          if (meState.activeZoneIds.has(zid)) {
+            meState.activeZoneIds.delete(zid);
+          } else {
+            meState.activeZoneIds.add(zid);
+          }
+        } else {
+          if (meState.activeZoneIds.size === 1 && meState.activeZoneIds.has(zid)) {
+            meState.activeZoneIds.clear();
+          } else {
+            meState.activeZoneIds.clear();
+            meState.activeZoneIds.add(zid);
+          }
+        }
+        meState.selectedCells.clear();
+        meState.activeZoneIds.forEach((id) => {
+          (zm.zoneCells[id] || []).forEach((k) => meState.selectedCells.add(k));
+        });
+        syncZoneChipSelectionFromState();
+        const tblData = Cuw.readTable(meState.editBytes, item, meState.itemMapByUniqueId);
+        const wrap = $('meTableWrap');
+        if (wrap) {
+          wrap.querySelectorAll('td.hm-cell').forEach((td) => {
+            const k = `${td.dataset.r},${td.dataset.c}`;
+            td.classList.toggle('cell-selected', meState.selectedCells.has(k));
+          });
+        }
+        refreshSelectionStats(tblData);
+        if (meState.rightDockTab === '3d' && !meState.graphCollapsed && !meState.tableExpanded) {
+          render3dSurface(item, tblData);
+        }
+      });
+    });
+
+    document.querySelectorAll('[data-zone-pct]').forEach((nudgeBtn) => {
+      nudgeBtn.addEventListener('click', () => {
+        const item = getActiveItem();
+        if (!item || item.kind !== 'table' || !meState.editBytes) return;
+        if (!meState.selectedCells.size) {
+          showToastMsg('กรุณากดเลือกโซน (เช่น โซนต้น / โซนกลาง / โซนปลาย) ก่อนปรับค่า', 'warn');
+          return;
+        }
+        const pctVal = Number(nudgeBtn.dataset.zonePct);
+        if (!Number.isFinite(pctVal) || pctVal === 0) return;
+        const zoneNames = Array.from(meState.activeZoneIds || []).map((zid) => {
+          const z = Engine.ZONE_DEFS && Engine.ZONE_DEFS.find((d) => d.id === zid);
+          return z ? z.shortName : zid;
+        });
+        const lbl = zoneNames.length ? zoneNames.join('+') : `${meState.selectedCells.size} ช่อง`;
+        const sign = pctVal > 0 ? '+' : '';
+        const res = commitMutation(`ปรับ${lbl} (${sign}${pctVal}%)`, (bytes) =>
+          Engine.applyBatchEdit(bytes, item, meState.selectedCells, 'pct', pctVal, meState.itemMapByUniqueId)
+        );
+        if (res && res.ok) {
+          showToastMsg(`ปรับ ${lbl} ${sign}${pctVal}% สำเร็จ (${res.count} ช่อง • กด Ctrl+Z ย้อนกลับได้)`, 'ok');
+        }
+      });
+    });
+
+    if ($('meZoneSmoothEdgeBtn')) {
+      $('meZoneSmoothEdgeBtn').addEventListener('click', () => {
+        const item = getActiveItem();
+        if (!item || item.kind !== 'table' || !meState.editBytes) return;
+        if (!meState.selectedCells.size) {
+          showToastMsg('กรุณากดเลือกโซนที่ต้องการเกลี่ยรอยต่อก่อนครับ', 'warn');
+          return;
+        }
+        const res = commitMutation(`เกลี่ยรอยต่อโซน (${meState.selectedCells.size} ช่อง)`, (bytes) =>
+          Engine.smoothZoneBoundary(bytes, item, meState.selectedCells, meState.itemMapByUniqueId)
+        );
+        if (res && res.ok) {
+          showToastMsg(`เกลี่ยรอยต่อโซนให้เนียนเรียบร้อย (${res.count} ช่องขอบ • กด Ctrl+Z ย้อนกลับได้)`, 'ok');
+        } else {
+          showToastMsg('ไม่พบรอยต่อโซนที่จะเกลี่ย (อาจเลือกเต็มทั้งตารางอยู่)', 'info');
+        }
+      });
+    }
+
+    if ($('meZoneOverlayChk')) {
+      $('meZoneOverlayChk').addEventListener('change', (e) => {
+        meState.zoneOverlayEnabled = Boolean(e.target.checked);
+        renderActiveItem();
+      });
+    }
+
+    if ($('meZoneConfigBtn')) {
+      $('meZoneConfigBtn').addEventListener('click', () => {
+        const row = $('meZoneCfgRow');
+        if (row) row.classList.toggle('hidden');
+      });
+    }
+
+    const applyCustomZoneCutoffs = () => {
+      const item = getActiveItem();
+      if (!item || item.kind !== 'table') return;
+      const idleMax = Number($('meZoneIdleMaxInp') ? $('meZoneIdleMaxInp').value : 0);
+      const lowMax = Number($('meZoneLowMaxInp') ? $('meZoneLowMaxInp').value : 0);
+      const midMax = Number($('meZoneMidMaxInp') ? $('meZoneMidMaxInp').value : 0);
+      meState.zoneCustomCutoffsByTable[item.id] = {
+        idleMax: idleMax > 0 ? idleMax : undefined,
+        lowMax: lowMax > 0 ? lowMax : undefined,
+        midMax: midMax > 0 ? midMax : undefined
+      };
+      renderActiveItem();
+    };
+    ['meZoneIdleMaxInp', 'meZoneLowMaxInp', 'meZoneMidMaxInp'].forEach((id) => {
+      if ($(id)) $(id).addEventListener('change', applyCustomZoneCutoffs);
+    });
+    if ($('meZoneResetCutoffsBtn')) {
+      $('meZoneResetCutoffsBtn').addEventListener('click', () => {
+        const item = getActiveItem();
+        if (item) delete meState.zoneCustomCutoffsByTable[item.id];
+        meState.activeZoneIds.clear();
+        renderActiveItem();
+        showToastMsg('รีเซ็ตช่วงรอบแบ่งโซนกลับเป็นค่าอัตโนมัติตามตารางแล้ว', 'info');
+      });
+    }
     if ($('meAfrRecBtn')) $('meAfrRecBtn').addEventListener('click', toggleAfrCollection);
     if ($('meWbQuickConnectBtn')) {
       $('meWbQuickConnectBtn').addEventListener('click', async () => {

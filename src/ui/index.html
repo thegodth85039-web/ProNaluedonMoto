@@ -13,7 +13,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/logo.svg?v=28" />
   <link rel="icon" type="image/png" sizes="256x256" href="assets/icon.png?v=28" />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600&family=Prompt:wght@500;600&display=swap" />
-  <link rel="stylesheet" href="styles.css?v=81" />
+  <link rel="stylesheet" href="styles.css?v=82" />
 </head>
 <body>
   <header class="topbar">
@@ -56,7 +56,7 @@
         <button type="button" class="btn sm web-only hidden" id="webLogoutBtn">ออกจากระบบ</button>
         <button type="button" class="btn sm update-top-btn" id="topbarUpdateBtn" title="ดูเวอร์ชันปัจจุบัน แนะนำการอัปเดต และเช็กอัปเดตโปรแกรม">
           <span class="upd-dot hidden" id="topbarUpdateDot"></span>
-          <span id="topbarUpdateLabel">v1.6.4 • อัปเดต</span>
+          <span id="topbarUpdateLabel">v1.6.5 • อัปเดต</span>
         </button>
         <button type="button" class="btn sm" id="themeToggleBtn">โหมดมืด</button>
         <button type="button" class="btn p sm" id="quickConnectBtn">เชื่อมต่อสาย</button>
@@ -1427,6 +1427,57 @@
               </div>
             </div>
 
+            <!-- 5-Zone Quick-Tune Bar (Idle / Decel / Low / Mid / Top WOT) -->
+            <div class="me-zone-bar" id="meZoneBar">
+              <div class="me-zone-top-row">
+                <div class="me-zone-chips" id="meZoneChips" role="group" aria-label="เลือกโซนจูน 5 โซน">
+                  <span class="muted" style="font-size:11.5px; font-weight:600; margin-right:2px;">โซนจูน:</span>
+                  <button type="button" class="me-zone-chip" data-zone-id="idle" title="คลิกเพื่อเลือกโซนเดินเบา (กด Shift+คลิก เพื่อเลือกเพิ่มหลายโซน)">
+                    <i class="zdot is-idle"></i>เดินเบา <small class="mono" data-zone-cnt="idle">0</small>
+                  </button>
+                  <button type="button" class="me-zone-chip" data-zone-id="decel" title="คลิกเพื่อเลือกโซนถอนคันเร่ง (แก้ท่อตด/ยิงป๊อป)">
+                    <i class="zdot is-decel"></i>ถอนคันเร่ง <small class="mono" data-zone-cnt="decel">0</small>
+                  </button>
+                  <button type="button" class="me-zone-chip" data-zone-id="low" title="คลิกเพื่อเลือกโซนต้น (รอบต้นออกตัว)">
+                    <i class="zdot is-low"></i>โซนต้น <small class="mono" data-zone-cnt="low">0</small>
+                  </button>
+                  <button type="button" class="me-zone-chip" data-zone-id="mid" title="คลิกเพื่อเลือกโซนกลาง (เร่งแซง/ใช้งานทั่วไป)">
+                    <i class="zdot is-mid"></i>โซนกลาง <small class="mono" data-zone-cnt="mid">0</small>
+                  </button>
+                  <button type="button" class="me-zone-chip" data-zone-id="top" title="คลิกเพื่อเลือกโซนปลาย (WOT รอบสูงเต็มกำลัง)">
+                    <i class="zdot is-top"></i>โซนปลาย <small class="mono" data-zone-cnt="top">0</small>
+                  </button>
+                </div>
+
+                <div class="me-zone-actions">
+                  <div class="me-zone-nudge" role="group" aria-label="ปรับเปอร์เซ็นต์ทั้งโซนที่เลือก">
+                    <button type="button" class="btn sm me-zn-btn is-minus" data-zone-pct="-5" title="ลดโซนที่เลือก -5%">-5%</button>
+                    <button type="button" class="btn sm me-zn-btn is-minus" data-zone-pct="-2" title="ลดโซนที่เลือก -2%">-2%</button>
+                    <button type="button" class="btn sm me-zn-btn is-minus" data-zone-pct="-1" title="ลดโซนที่เลือก -1%">-1%</button>
+                    <button type="button" class="btn sm me-zn-btn is-plus" data-zone-pct="1" title="เพิ่มโซนที่เลือก +1%">+1%</button>
+                    <button type="button" class="btn sm me-zn-btn is-plus" data-zone-pct="2" title="เพิ่มโซนที่เลือก +2%">+2%</button>
+                    <button type="button" class="btn sm me-zn-btn is-plus" data-zone-pct="5" title="เพิ่มโซนที่เลือก +5%">+5%</button>
+                  </div>
+                  <button type="button" class="btn sm" id="meZoneSmoothEdgeBtn" title="เกลี่ยเฉพาะขอบรอยต่อระหว่างโซนให้เดินเรียบไม่สะดุด (Ctrl+Z ย้อนกลับได้)">🌊 เกลี่ยรอยต่อโซน</button>
+                  <label class="sw" style="font-size:11.5px;" title="แสดง/ซ่อนเส้นขอบสีแบ่งโซนบนตาราง 2D">
+                    <input type="checkbox" id="meZoneOverlayChk" checked />
+                    เส้นแบ่งโซน
+                  </label>
+                  <button type="button" class="btn sm" id="meZoneConfigBtn" title="ปรับช่วงรอบ RPM ของแต่ละโซนเอง">⚙️ ช่วงรอบ</button>
+                </div>
+              </div>
+
+              <!-- Collapsible Custom RPM Cutoff Row -->
+              <div class="me-zone-cfg hidden" id="meZoneCfgRow">
+                <span class="muted" style="font-size:11.5px;">ปรับช่วงรอบ RPM ของตารางนี้:</span>
+                <label class="me-zcfg-lbl">เดินเบา ≤ <input type="number" id="meZoneIdleMaxInp" class="me-zcfg-inp mono" step="100" min="500" max="6000" /></label>
+                <label class="me-zcfg-lbl">โซนต้น ≤ <input type="number" id="meZoneLowMaxInp" class="me-zcfg-inp mono" step="100" min="1500" max="10000" /></label>
+                <label class="me-zcfg-lbl">โซนกลาง ≤ <input type="number" id="meZoneMidMaxInp" class="me-zcfg-inp mono" step="100" min="3000" max="14000" /></label>
+                <span class="muted" style="font-size:11.5px;">(สูงกว่านี้ = <b style="color:#ef4444;">โซนปลาย</b>)</span>
+                <button type="button" class="btn sm" id="meZoneResetCutoffsBtn">รีเซ็ตอัตโนมัติ</button>
+              </div>
+            </div>
+
             <!-- AFR Live Collector Bar (Visible on 2D Tables) -->
             <div class="me-afr-bar" id="meAfrCollectBar">
               <div class="row" style="gap:6px; align-items:center; flex-wrap:wrap;">
@@ -1612,7 +1663,7 @@
             <div class="ecui-brand-copy">
               <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
                 <span class="wiz-kicker">PRONALUEDON MOTO • FLASH STUDIO</span>
-                <span class="ecui-ver-chip mono">v1.6.4 PRO</span>
+                <span class="ecui-ver-chip mono">v1.6.5 PRO</span>
               </div>
               <h2 id="rrModalTitle" class="ecui-hero-title">ดูด / อัดไฟล์กล่อง ECU</h2>
               <div class="wiz-sub hidden" id="rrModalSub">เชื่อมต่อสาย FTDI K-Line อ่านรหัสกล่องจริง ดูดไฟล์ .bin และอัดไฟล์พร้อมระบบกันกล่องหลับอัตโนมัติ</div>
@@ -2346,7 +2397,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="lockTitle">ProNaluedon Moto — ล็อกอินด้วยรหัสเครื่อง (HWID)</h2>
-            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.6.4</span>
+            <span class="welcome-ver-pill mono" id="lockVersionBadge">v1.6.5</span>
           </div>
           <p>คัดลอกรหัส HWID เครื่องของคุณส่งให้แอดมินเพื่อขอรับ License Key (รายเดือน หรือ ถาวร)</p>
         </div>
@@ -2439,7 +2490,7 @@
         <div class="welcome-hero-copy">
           <div class="row" style="gap:8px; align-items:center; flex-wrap:wrap;">
             <h2 id="updModalTitle">ศูนย์อัปเดตและเวอร์ชันโปรแกรม</h2>
-            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.6.4</span>
+            <span class="welcome-ver-pill mono" id="updModalStatusPill">v1.6.5</span>
           </div>
           <p id="updModalSubtitle">ตรวจสอบเวอร์ชันล่าสุด แนะนำการอัปเดต และอัปเกรดภายในโปรแกรมอัตโนมัติ</p>
         </div>
@@ -2449,7 +2500,7 @@
         <div class="upd-ver-compare">
           <div class="lic-info-cell">
             <span>เวอร์ชันที่ติดตั้งอยู่</span>
-            <strong class="mono" id="updModalCurVer">v1.6.4</strong>
+            <strong class="mono" id="updModalCurVer">v1.6.5</strong>
           </div>
           <div class="lic-info-cell">
             <span>เวอร์ชันล่าสุดที่พบ</span>
@@ -2585,8 +2636,8 @@
   <script src="../core/cuwParser.js?v=68"></script>
   <script src="../core/hondaRom.js?v=53"></script>
   <script src="../core/hondaEcuDb.js?v=53"></script>
-  <script src="../core/releaseConfig.js?v=81"></script>
-  <script src="../core/tuneEditorEngine.js?v=81"></script>
+  <script src="../core/releaseConfig.js?v=82"></script>
+  <script src="../core/tuneEditorEngine.js?v=82"></script>
   <script src="../core/logGridEngine.js?v=64"></script>
   <script src="../core/binMapScanner.js?v=64"></script>
   <script src="../core/webKlineFlasher.js?v=76"></script>
@@ -2594,6 +2645,6 @@
   <script src="charts.js?v=66"></script>
   <script src="webBridge.js?v=73"></script>
   <script src="app.js?v=81"></script>
-  <script src="mapEditor.js?v=81"></script>
+  <script src="mapEditor.js?v=82"></script>
 </body>
 </html>
